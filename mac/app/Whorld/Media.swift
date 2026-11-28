@@ -828,13 +828,17 @@ struct FrameSizePicker: View {
 	var body: some View {
 		LabeledContent(title) {
 			HStack(spacing: 8) {
+				// each item identified by its choice: two ForEach over
+				// indices gave the specials and the common sizes the same
+				// ids (0, 1...), and the menu showed 720p for the first
+				// special (seen in the video export dialog, 2026-11-28)
 				Picker(title, selection: Binding(get: { choice }, set: { pick($0) })) {
-					ForEach(specials.indices, id: \.self) { i in
-						Text(specials[i].title).tag(Choice.special(i))
+					ForEach(specials.indices.map { Choice.special($0) }, id: \.self) { c in
+						if case .special(let i) = c { Text(specials[i].title).tag(c) }
 					}
 					if !specials.isEmpty { Divider() }
-					ForEach(Self.presets.indices, id: \.self) { j in
-						Text(Self.presets[j].0).tag(Choice.preset(j))
+					ForEach(Self.presets.indices.map { Choice.preset($0) }, id: \.self) { c in
+						if case .preset(let j) = c { Text(Self.presets[j].0).tag(c) }
 					}
 					Divider()
 					Text("Custom").tag(Choice.custom)
