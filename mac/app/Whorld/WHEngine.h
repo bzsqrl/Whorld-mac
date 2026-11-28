@@ -457,7 +457,7 @@ typedef struct {
 	flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion;
 - (void)cancelMovieExport;
-// Video export (new in the Mac port): encodes the playing movie's frames
+// Video export (new in the Mac port): encodes a movie's frames
 // start..end to a QuickTime movie at the movie's frame rate.
 // codec: 0 H.264, 1 HEVC, 2 ProRes 422, 3 ProRes 4444. Cancel with
 // cancelMovieExport; a canceled export deletes the partial file.
@@ -467,9 +467,17 @@ typedef struct {
 /// cancelMovieExport cancels it. Completion's message is nil on success.
 - (void)exportAudioVideoToPath:(NSString *)path audio:(NSString *)audioPath options:(WHAudioVideoOptions *)options
 	progress:(void (^)(int64_t done, int64_t total))progress completion:(void (^)(NSString * _Nullable error))completion;
-- (void)exportMovieVideoToPath:(NSString *)path codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end
-	flags:(WHExportFlags)flags width:(int)width height:(int)height
+// It reads the movie file on an engine of its own, on a low-priority
+// thread, so it needn't be playing and the live view goes on (Phase 10.1);
+// the frames are drawn with the document's Fade and Invert Color, at the
+// movie's own zoom, as playing it shows them. It slows down while the live
+// view misses refreshes.
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path codec:(NSInteger)codec
+	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion;
+// A movie file's frame count, rate and size, from its header, without
+// playing it. NO, with the reason, if it can't be read.
++ (BOOL)movieInfoAtPath:(NSString *)path state:(WHMovieState *)state error:(NSString * _Nullable * _Nullable)error;
 // Movie errors from the render thread (OnMovieError), on the main thread.
 @property (nonatomic, copy, nullable) void (^movieErrorHandler)(NSString *message);
 // The movie opened, closed, or changed between playing and recording (it

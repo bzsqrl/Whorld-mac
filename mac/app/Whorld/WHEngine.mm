@@ -552,6 +552,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	int		_missed;	// refreshes this second with no new frame
 	BOOL	_presented;	// a frame has been shown
 	NSInteger	_missedFrames;
+	std::atomic<double>	_lastMissAt;	// when the live view last missed a refresh (CACurrentMediaTime): video exports yield
 	// Automatic quality: the step (0: the settings) and its window's counts
 	// (presenter thread), the render loop's frame times (under _mutex), and
 	// the step's effect, read by the render thread and the view
@@ -636,6 +637,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_shownImage = nullptr;
 		_missed = 0;
 		_missedFrames = 0;
+		_lastMissAt = 0;
 		_cancelExport = false;
 		__weak WHEngine	*weakSelf = self;
 		_engine->SetReplyCallback([weakSelf](const whorld::WhorldEngine::Reply& r) {
@@ -1608,33 +1610,93 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 	}).detach();
 }
 
-- (void)exportMovieVideoToPath:(NSString *)path codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end
-	flags:(WHExportFlags)flags width:(int)width height:(int)height
-	progress:(void (^)(int64_t))progress completion:(void (^)(NSString *))completion
+// Phase 10.1: a movie file to video on an engine of its own, on a
+// low-priority thread, as whorld-render does, so the movie needn't be
+// playing and the live view goes on. Set up as playing it would be in the
+// live engine: the document's patch (its Fade and Invert Color; zoom 1, as
+// snapshot mode sets it), the view's size, letterbox, the ring fade curve.
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path codec:(NSInteger)codec
+	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
+	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion
 {
 	progress = [progress copy];	// they outlive this call
 	completion = [completion copy];
+	std::string	sMovie = moviePath.fileSystemRepresentation;
 	std::string	sPath = path.fileSystemRepresentation;
-	whorld::WhorldEngine	*pEngine = _engine.get();
+	whorld::Patch	patch = _preSnapshotPatch ? *_preSnapshotPatch : _doc;	// the document, not a snapshot's
+	patch.m_master.fZoom = 1;
+	CGSize	view = self.viewSize;
+	bool	bLetterbox, bFadeEased, bHueFromPatch;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		bLetterbox = _letterbox;
+		bFadeEased = _ringFadeEased;
+		bHueFromPatch = _hueFromPatch;
+	}
 	std::atomic<bool>	*pCancel = &_cancelExport;
+	std::atomic<double>	*pLastMiss = &_lastMissAt;
 	_cancelExport = false;
-	[self pushJob:[pEngine, sPath, codec, start, end, flags, width, height, progress, completion, pCancel] {
-		whorld::VideoExportOptions	opts;
-		opts.codec = static_cast<whorld::VideoWriter::Codec>(codec);
-		opts.nFlags = flags;
-		opts.szImage = whorld::IntSize{width, height};
-		opts.nStartFrame = start;
-		opts.nEndFrame = end;
+	std::thread([=] {
+		pthread_setname_np("Whorld video export");
+		pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);	// the live view first
 		std::string	sErr;
-		bool	bOk = whorld::ExportMovieVideo(*pEngine, sPath, opts, [&](int64_t nDone, int64_t) {
-			auto	fn = progress;	// its own reference: the block mustn't capture the lambda's
-			dispatch_async(dispatch_get_main_queue(), ^{ fn(nDone); });
-			return !*pCancel;
-		}, &sErr);
+		bool	bOk = false;
+		{
+			whorld::WhorldEngine	eng;
+			eng.OnResize(whorld::SizeF{float(view.width > 0 ? view.width : 1280), float(view.height > 0 ? view.height : 720)});
+			eng.SetSnapshotLetterbox(bLetterbox);
+			eng.SetRingFadeEased(bFadeEased);
+			eng.SetHueFromPatch(bHueFromPatch);
+			eng.OnSetPatch(patch);
+			eng.OnMoviePlay(&sMovie, true);	// paused; enters snapshot mode
+			if (eng.GetMovieState().nIOState != whorld::SnapMovie::IO_READ) {
+				whorld::SnapMovie	probe;	// the reason
+				sErr = probe.Open(sMovie, false) ? "The movie can't be read." : probe.GetLastError();
+			} else {
+				whorld::VideoExportOptions	opts;
+				opts.codec = static_cast<whorld::VideoWriter::Codec>(codec);
+				opts.nFlags = flags;
+				opts.szImage = whorld::IntSize{width, height};
+				opts.nStartFrame = start;
+				opts.nEndFrame = end;
+				auto	lastReport = std::chrono::steady_clock::now();
+				bOk = whorld::ExportMovieVideo(eng, sPath, opts, [&](int64_t nDone, int64_t nTotal) {
+					auto	now = std::chrono::steady_clock::now();
+					if (nDone == nTotal || now - lastReport > std::chrono::milliseconds(100)) {
+						lastReport = now;
+						auto	fn = progress;	// its own reference: the block mustn't capture the lambda's
+						dispatch_async(dispatch_get_main_queue(), ^{ fn(nDone); });
+					}
+					if (CACurrentMediaTime() - pLastMiss->load() < 0.5)	// the live view is struggling: give it room
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
+					return !*pCancel;
+				}, &sErr);
+			}
+		}
 		NSString	*msg = bOk ? nil : ToNS(sErr);
 		auto	fn = completion;	// its own reference: the block mustn't capture the lambda's
 		dispatch_async(dispatch_get_main_queue(), ^{ fn(msg); });
-	}];
+	}).detach();
+}
+
++ (BOOL)movieInfoAtPath:(NSString *)path state:(WHMovieState *)state error:(NSString **)error
+{
+	whorld::SnapMovie	movie;
+	if (!movie.Open(path.fileSystemRepresentation, false)) {
+		if (error)
+			*error = ToNS(movie.GetLastError());
+		return NO;
+	}
+	if (state) {
+		state->io = WHMovieIOClosed;
+		state->frameCount = movie.GetFrameCount();
+		state->frame = 0;
+		state->frameRate = movie.GetFrameRate();
+		state->frameSize = CGSizeMake(movie.GetTargetSize().width, movie.GetTargetSize().height);
+		state->paused = YES;
+	}
+	movie.Close();
+	return YES;
 }
 
 - (void)cancelMovieExport
@@ -2493,15 +2555,6 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			fModHue = _engine->GetHueModulation();
 		}
 		whorld::WhorldEngine::MovieState	movieState = _engine->GetMovieState();
-		if (movieState.nIOState != _lastMovieIO) {	// tell the main thread (the movie bar)
-			_lastMovieIO = movieState.nIOState;
-			__weak WHEngine	*weakSelf = self;
-			dispatch_async(dispatch_get_main_queue(), ^{
-				WHEngine	*strong = weakSelf;
-				if (strong.movieStateHandler)
-					strong.movieStateHandler();
-			});
-		}
 		{
 			std::lock_guard<std::mutex>	lock(_mutex);
 			_liveOrigin = ptOrigin;
@@ -2522,6 +2575,15 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_aqRenderFrames++;
 			_statFrames++;
 			_statRings = nRings;
+		}
+		if (movieState.nIOState != _lastMovieIO) {	// tell the main thread (the movie bar), once movieState shows it
+			_lastMovieIO = movieState.nIOState;
+			__weak WHEngine	*weakSelf = self;
+			dispatch_async(dispatch_get_main_queue(), ^{
+				WHEngine	*strong = weakSelf;
+				if (strong.movieStateHandler)
+					strong.movieStateHandler();
+			});
 		}
 		// Core Graphics: hand the frame to the next refresh (presentFrame)
 		if (!bMetal)
@@ -2766,6 +2828,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		_presented = YES;
 	} else if (_presented) {
 		_missed++;	// still drawing (not counted before the first frame)
+		_lastMissAt = CACurrentMediaTime();
 	}
 	CFTimeInterval	now = CACurrentMediaTime();
 	[self autoQualityRefresh:!image && _presented now:now];

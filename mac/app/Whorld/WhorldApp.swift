@@ -281,13 +281,14 @@ final class AppModel: ObservableObject {
 		}
 		engine.modulationOscHandler = { kind, value in ModMap.shared.osc(kind: kind, value: value) }
 		engine.midiInputName = Preferences.midiInputName
-		engine.movieErrorHandler = { message in
+		engine.movieErrorHandler = { [weak self] message in
+			self?.recordingMovieURL = nil	// a failed recording isn't offered for export
 			let alert = NSAlert()
 			alert.messageText = "Movie error"
 			alert.informativeText = message
 			alert.runModal()
 		}
-		engine.movieStateHandler = { [weak self] in self?.changed() }	// the movie bar
+		engine.movieStateHandler = { [weak self] in self?.movieStateChanged() }	// the movie bar; the offer to export
 		engine.midiHandler = { [weak self] kind, value in
 			self?.onMidi(kind: kind, value: value)
 		}
@@ -324,6 +325,18 @@ final class AppModel: ObservableObject {
 	/// or an arrow in the list redraws the Playlist alone (2026-11-25)
 	var playlistSelection: Set<Int> { get { cue.selection } set { cue.selection = newValue } }
 	@Published var movieExportProgress: (done: Int64, total: Int64)? = nil
+	/// Video exports (Phase 10.1, Media.swift): the one running, those
+	/// waiting, and those finished since the queue was last empty, shown
+	/// in the movie bar for 30 seconds or until dismissed
+	@Published var videoExporting: VideoExportJob?
+	@Published var videoExportQueue: [VideoExportJob] = []
+	@Published var exportedVideos: [URL] = []
+	var exportedVideosShownAt = Date.distantPast
+	/// the movie playing (Movie as Video exports it), and the one being
+	/// recorded (offered for export when it stops)
+	var playingMovieURL: URL?
+	var recordingMovieURL: URL?
+	var lastMovieIO = WHMovieIO.closed
 
 	/// Mapping rows selected in the MIDI Mapping window, for learn.
 	@Published var mappingSelection = Set<Int>() {

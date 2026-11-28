@@ -27,6 +27,7 @@ enum Preferences {
 			"Export_bUseViewSize": true,
 			"Export_nScaleToFit": 0,
 			"Export_bPromptUser": true,
+			"Movie_bOfferVideo": true,	// Phase 10.1: after recording, offer to export the movie as a video
 			"Snapshot_bLetterbox": true,
 			"Snapshot_iLegacySize": 1,
 			"Midi_sInputDevice": "",
@@ -381,6 +382,7 @@ struct PreferencesView: View {
 	@AppStorage("Export_bUseViewSize") private var useViewSize = true
 	@AppStorage("Export_nScaleToFit") private var scaleToFit = 0
 	@AppStorage("Export_bPromptUser") private var promptUser = true
+	@AppStorage("Movie_bOfferVideo") private var offerVideo = true
 	@AppStorage("Snapshot_bLetterbox") private var letterbox = true
 	@AppStorage("Snapshot_iLegacySize") private var legacySize = 1
 
@@ -767,6 +769,8 @@ struct PreferencesView: View {
 					Text("Both").tag(3)
 				}
 				Toggle("Ask for export options each time", isOn: $promptUser)
+				Toggle("Offer to export a movie as a video after recording", isOn: $offerVideo)
+					.disabled(!promptUser)
 			} header: {
 				Text("Images and videos")
 			} footer: {

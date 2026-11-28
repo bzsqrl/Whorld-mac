@@ -160,8 +160,10 @@ struct WhorldCommands: Commands {
 					.disabled(!model.hasSnapshots)
 				Divider()
 				let ms = model.engine.movieState
+				// the playing movie, or movies chosen; queued behind a video
+				// export already running (Phase 10.1)
 				Button("Movie as Video…") { model.exportMovieVideo() }	// (Mac addition)
-					.disabled(ms.io != .reading || model.movieExportProgress != nil)
+					.disabled(model.movieExportProgress != nil && model.videoExporting == nil)
 				Button("Movie as Image Sequence…") { model.exportMovie() }	// Windows' Movie > Export
 					.disabled(ms.io != .reading || model.movieExportProgress != nil)
 				Divider()
