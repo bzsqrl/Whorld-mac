@@ -447,6 +447,10 @@ typedef struct {
 
 // Movies (CMainFrame::RecordMovie, PlayMovie, PauseMovie; MovieBar)
 - (void)recordMovieToPath:(nullable NSString *)path;	// nil stops recording
+// Records a movie that stops by itself after `frames` frames, or after
+// `seconds` at the movie's frame rate (the display's); 0 for both records
+// until stopped (Phase 10.2). It stops on exactly that frame.
+- (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds;
 - (void)playMovieAtPath:(nullable NSString *)path paused:(BOOL)paused;	// nil stops playback
 - (void)pauseMovie:(BOOL)pause;
 - (void)seekMovie:(int64_t)frame;

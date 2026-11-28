@@ -282,7 +282,7 @@ final class AppModel: ObservableObject {
 		engine.modulationOscHandler = { kind, value in ModMap.shared.osc(kind: kind, value: value) }
 		engine.midiInputName = Preferences.midiInputName
 		engine.movieErrorHandler = { [weak self] message in
-			self?.recordingMovieURL = nil	// a failed recording isn't offered for export
+			self?.recordPlan = nil	// a failed recording isn't offered for export
 			let alert = NSAlert()
 			alert.messageText = "Movie error"
 			alert.informativeText = message
@@ -332,11 +332,17 @@ final class AppModel: ObservableObject {
 	@Published var videoExportQueue: [VideoExportJob] = []
 	@Published var exportedVideos: [URL] = []
 	var exportedVideosShownAt = Date.distantPast
-	/// the movie playing (Movie as Video exports it), and the one being
-	/// recorded (offered for export when it stops)
+	/// the movie playing (Movie as Video exports it)
 	var playingMovieURL: URL?
-	var recordingMovieURL: URL?
 	var lastMovieIO = WHMovieIO.closed
+	/// Record Movie (Recording.swift): the recording from Record until it
+	/// ends, what it waits for before it starts, and when one of so many
+	/// bars stops (the beat count; the time, should the beat go)
+	var recordPlan: RecordPlan?
+	@Published var recordWait: RecordWait?
+	var recordStopBeat: Int?
+	var recordStopBy: Date?
+	var recordStopSent = false
 
 	/// Mapping rows selected in the MIDI Mapping window, for learn.
 	@Published var mappingSelection = Set<Int>() {

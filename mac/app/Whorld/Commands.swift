@@ -141,7 +141,7 @@ struct WhorldCommands: Commands {
 				// "Movie" named in each item (the user's request, 2026-11-22): a
 				// movie is Whorld's own replayable recording (.whm); a video is
 				// what Export makes of it
-				Button(ms.io == .writing ? "Stop Recording" : "Record Movie…") { model.toggleRecordMovie() }
+				Button(model.recordWait != nil ? "Cancel Recording" : ms.io == .writing ? "Stop Recording" : "Record Movie…") { model.toggleRecordMovie() }
 					.keyboardShortcut("r")	// R for Record, free since Origin Random left it (2026-11-21); the user's request, 2026-11-22, in place of a Perform Bar button
 					.disabled(ms.io == .reading)
 				Button(ms.io == .reading ? "Stop Playing" : "Play Movie…") { model.togglePlayMovie() }

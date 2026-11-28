@@ -277,27 +277,7 @@ extension AppModel {
 
 	var movieState: WHMovieState { engine.movieState }
 
-	// CMainFrame::OnMovieRecord
-	func toggleRecordMovie() {
-		if movieState.io != .closed {	// if movie is open
-			if movieState.io == .writing { engine.recordMovie(toPath: nil) }	// stop recording
-			changed()
-			return
-		}
-		// into Documents/Whorld/Movies, where it's there (the user's request,
-		// 2026-11-22), as snapshots
-		let url: URL?
-		if promptingForExport {
-			url = savePanel(.whorldMovie, title: "Movie Save As", name: "Untitled.whm", in: WhorldFolders.start(.movies))
-			if let url { WhorldFolders.used(.movies, url) }
-		} else {
-			url = makeUniqueExportPath("whm", in: WhorldFolders.existing(.movies))
-		}
-		guard let url else { return }
-		recordingMovieURL = url	// offered for export when it stops (Phase 10.1)
-		engine.recordMovie(toPath: url.path)	// start recording
-		changed()
-	}
+	// CMainFrame::OnMovieRecord: toggleRecordMovie, in Recording.swift
 
 	// CMainFrame::OnMoviePlay
 	func togglePlayMovie() {
@@ -482,7 +462,7 @@ extension AppModel {
 
 	/// name.mov in the folder, or name 2.mov and so on: neither an existing
 	/// file nor one an export is about to write
-	private func uniqueVideoURL(in folder: URL, named name: String) -> URL {
+	func uniqueVideoURL(in folder: URL, named name: String) -> URL {
 		let taken = Set(videoExportQueue.map { $0.output.path } + [videoExporting?.output.path].compactMap { $0 })
 		var url = folder.appendingPathComponent(name + ".mov")
 		var n = 2
@@ -494,24 +474,22 @@ extension AppModel {
 	}
 
 	/// The movie state changed (WHEngine movieStateHandler): when a
-	/// recording stops, offer to export it.
+	/// recording stops, what its plan says (Recording.swift).
 	func movieStateChanged() {
 		changed()
 		let io = movieState.io
-		if lastMovieIO == .writing, io != .writing, let movie = recordingMovieURL {
-			recordingMovieURL = nil
-			DispatchQueue.main.async { [weak self] in self?.offerVideoExport(movie) }
+		if lastMovieIO == .writing, io != .writing, let plan = recordPlan {
+			recordPlan = nil
+			DispatchQueue.main.async { [weak self] in self?.recordingEnded(plan) }
 		}
 		lastMovieIO = io
 	}
 
-	/// After recording: export the movie as a video, to the export folder?
-	/// Not when export options aren't asked for (or full screen on the only
-	/// screen), nor once turned off (Settings > Export).
+	/// After recording (Record's When It Ends: Ask): export the movie as a
+	/// video, to the export folder? Not when export options aren't asked
+	/// for, or full screen on the only screen.
 	func offerVideoExport(_ movie: URL) {
-		Preferences.register()
-		guard promptingForExport, Preferences.defaults.bool(forKey: "Movie_bOfferVideo"),
-			let ms = movieInfo(movie, quiet: true) else { return }
+		guard promptingForExport, let ms = movieInfo(movie, quiet: true) else { return }
 		var opts = MovieExportOptions.video(ms)
 		let folder = exportFolder
 		let a = NSAlert()
@@ -524,8 +502,8 @@ extension AppModel {
 		a.showsSuppressionButton = true
 		a.suppressionButton?.title = "Don't ask after recording"
 		let response = a.runModal()
-		if a.suppressionButton?.state == .on {
-			Preferences.defaults.set(false, forKey: "Movie_bOfferVideo")
+		if a.suppressionButton?.state == .on {	// When It Ends: Do Nothing
+			Preferences.defaults.set(RecordOptions.WhenDone.nothing.rawValue, forKey: RecordOptions.whenDoneKey)
 		}
 		guard response == .alertFirstButtonReturn else { return }
 		var isDir: ObjCBool = false
@@ -572,6 +550,9 @@ extension AppModel {
 					}
 				} else {
 					self.exportedVideos.append(job.output)
+					if job.trashMovie {
+						try? FileManager.default.trashItem(at: job.movie, resultingItemURL: nil)
+					}
 				}
 				if self.videoExportQueue.isEmpty {
 					let shownAt = Date()
@@ -1212,6 +1193,7 @@ struct VideoExportJob {
 	let movie: URL
 	let output: URL
 	let options: MovieExportOptions
+	var trashMovie = false	// recorded and exported in one go, the movie not kept (Phase 10.2)
 }
 
 struct MovieExportOptions {
@@ -1224,6 +1206,7 @@ struct MovieExportOptions {
 	var showsCodec = false
 	var codec = 0	// VideoWriter::Codec
 	var batch = false	// several movies: each its own size, all its frames
+	var showsRange = true	// false: all frames, not asked (a movie yet to be recorded)
 	var start: Int64 = 0
 	var end: Int64
 	let frameCount: Int64
@@ -1299,6 +1282,18 @@ struct MovieExportOptionsView: View {
 	@Binding var options: MovieExportOptions
 	let viewSize: CGSize
 
+	var body: some View {
+		Form { MovieExportRows(options: $options, viewSize: viewSize) }
+			.padding(4)
+	}
+}
+
+/// the movie export options' rows, for a Form of their own or Record
+/// Movie's (Phase 10.2)
+struct MovieExportRows: View {
+	@Binding var options: MovieExportOptions
+	let viewSize: CGSize
+
 	// CMovieExportDlg::FrameToTimeString
 	private func time(_ frame: Int64) -> String {
 		guard options.frameRate > 0 else { return "" }
@@ -1307,7 +1302,7 @@ struct MovieExportOptionsView: View {
 	}
 
 	var body: some View {
-		Form {
+		Group {
 			FrameSizePicker(title: "Frame size",
 				specials: [(options.batch ? "Same as each movie" : "Same as the movie", options.movieSize), ("Same as the view", viewSize)],
 				special: Binding(get: { options.frameSize == .movie ? 0 : options.frameSize == .view ? 1 : nil },
@@ -1327,10 +1322,10 @@ struct MovieExportOptionsView: View {
 					Text("ProRes 4444 (best for fine lines)").tag(3)
 				}
 			}
-			if !options.batch {
+			if !options.batch && options.showsRange {
 				Toggle("All \(options.frameCount) frames (\(time(options.frameCount)))", isOn: $options.allFrames)
 			}
-			if !options.allFrames && !options.batch {
+			if !options.allFrames && !options.batch && options.showsRange {
 				HStack {
 					TextField("Start frame", value: $options.start, format: .number.grouping(.never))
 					Text("to")
@@ -1338,7 +1333,6 @@ struct MovieExportOptionsView: View {
 				}
 			}
 		}
-		.padding(4)
 	}
 }
 
@@ -1368,7 +1362,7 @@ struct MovieBar: View {
 	}
 
 	private func isActive(_ ms: WHMovieState) -> Bool {
-		ms.io != .closed || model.movieExportProgress != nil || !model.exportedVideos.isEmpty
+		ms.io != .closed || model.movieExportProgress != nil || !model.exportedVideos.isEmpty || model.recordWait != nil
 	}
 
 	// Phase 10.1: an export goes on beside the movie playing or recording,
@@ -1380,7 +1374,7 @@ struct MovieBar: View {
 					} else if !model.exportedVideos.isEmpty {
 						exportedRow(model.exportedVideos)
 					}
-					if ms.io != .closed {
+					if ms.io != .closed || model.recordWait != nil {
 						movieRow(ms)
 					}
 				}
@@ -1426,9 +1420,15 @@ struct MovieBar: View {
 
 	private func movieRow(_ ms: WHMovieState) -> some View {
 				HStack(spacing: 10) {
-					if ms.io == .writing {
+					if model.recordWait != nil {	// waiting for the countdown or the beat (Phase 10.2)
+						Circle().strokeBorder(.red, lineWidth: 2).frame(width: 10, height: 10)
+						Text(model.recordingStatus(ms))
+							.monospacedDigit()
+						Button("Cancel") { model.cancelRecordWait() }
+					} else if ms.io == .writing {
 						Circle().fill(.red).frame(width: 10, height: 10)
-						Text("Recording · \(ms.frame) frames")
+						Text(model.recordingStatus(ms))
+							.monospacedDigit()
 						Button("Stop") { model.toggleRecordMovie() }
 					} else {
 						Button {

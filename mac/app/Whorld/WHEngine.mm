@@ -502,6 +502,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	int		_syphonWidth, _syphonHeight;	// fixed size in pixels, or 0: the output's own
 	int		_curRate;
 	int		_lastMovieIO;	// render thread: for movieStateHandler
+	int64_t	_recordLimit;	// render thread: frames to record before stopping (0: until stopped)
 	whorld::Modulator	_modulator;	// render thread
 	whorld::AutoAdvance	_autoAdvance;	// render thread
 	bool	_aaHasLast;		// render thread
@@ -615,6 +616,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_liveOrigin = whorld::DPoint(0.5, 0.5);
 		_curRate = 0;
 		_lastMovieIO = whorld::SnapMovie::IO_CLOSED;
+		_recordLimit = 0;
 		_surfWidth = _surfHeight = 0;
 		_surfScale = 0;
 		_engine = std::make_unique<whorld::WhorldEngine>();
@@ -1469,6 +1471,16 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 	RenderCmd	cmd(WhorldBase::RC_MOVIE_RECORD);
 	cmd.m_prop.byref = path ? new std::string(path.fileSystemRepresentation) : nullptr;
 	[self pushCommand:cmd];
+}
+
+- (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds
+{
+	std::string	sPath = path.fileSystemRepresentation;
+	[self pushJob:[self, sPath, frames, seconds] {
+		_engine->OnMovieRecord(&sPath);	// as RC_MOVIE_RECORD
+		uint32_t	nRate = _engine->GetFrameRate();	// the movie's (OnMovieRecord)
+		_recordLimit = frames > 0 ? frames : seconds > 0 ? std::max<int64_t>(std::llround(seconds * nRate), 1) : 0;
+	}];
 }
 
 // ported from MainFrm.cpp CMainFrame::PlayMovie
@@ -2555,6 +2567,15 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			fModHue = _engine->GetHueModulation();
 		}
 		whorld::WhorldEngine::MovieState	movieState = _engine->GetMovieState();
+		if (_recordLimit > 0) {	// Phase 10.2: a recording's length; Draw wrote this frame
+			if (movieState.nIOState != whorld::SnapMovie::IO_WRITE) {
+				_recordLimit = 0;	// stopped, or failed to open
+			} else if (movieState.iFrame >= _recordLimit) {
+				_recordLimit = 0;
+				_engine->OnMovieRecord(nullptr);	// stop recording
+				movieState = _engine->GetMovieState();
+			}
+		}
 		{
 			std::lock_guard<std::mutex>	lock(_mutex);
 			_liveOrigin = ptOrigin;
