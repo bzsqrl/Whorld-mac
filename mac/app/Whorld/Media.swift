@@ -393,6 +393,13 @@ extension AppModel {
 		}
 	}
 
+	/// A movie's recorded sound (Phase 10.3): the WAV beside it, named as
+	/// it is, if there's one
+	static func soundURL(of movie: URL) -> URL? {
+		let url = movie.deletingPathExtension().appendingPathExtension("wav")
+		return FileManager.default.fileExists(atPath: url.path) ? url : nil
+	}
+
 	/// A movie file's frame count, rate and size, or nil (with an alert
 	/// unless quiet) if it can't be read or has no frames.
 	func movieInfo(_ url: URL, quiet: Bool = false) -> WHMovieState? {
@@ -423,13 +430,14 @@ extension AppModel {
 	private func exportVideo(of movie: URL) {
 		guard let ms = movieInfo(movie) else { return }
 		var opts = MovieExportOptions.video(ms)
+		opts.hasSound = Self.soundURL(of: movie) != nil
 		let panel = NSSavePanel()
 		panel.title = "Export Movie as Video"
 		panel.message = String(format: "Frames are encoded at the movie's rate, %g fps.", ms.frameRate)
 		panel.allowedContentTypes = [.quickTimeMovie]
 		panel.nameFieldStringValue = movie.deletingPathExtension().lastPathComponent + ".mov"
 		panel.directoryURL = exportFolder
-		panel.accessoryView = videoOptionsView(opts, height: 150) { opts = $0 }
+		panel.accessoryView = videoOptionsView(opts, height: 180) { opts = $0 }
 		guard panel.runModal() == .OK, let url = panel.url else { return }
 		opts.saveVideo()
 		enqueueVideo(VideoExportJob(movie: movie, output: url, options: opts))
@@ -442,6 +450,7 @@ extension AppModel {
 		guard let first = infos.first else { return }
 		var opts = MovieExportOptions.video(first.1)
 		opts.batch = true
+		opts.hasSound = infos.contains { Self.soundURL(of: $0.0) != nil }
 		let panel = NSOpenPanel()
 		panel.title = "Export Movies as Videos"
 		panel.message = "Choose a folder for the \(infos.count) videos. Each is named after its movie, at its movie's rate."
@@ -450,7 +459,7 @@ extension AppModel {
 		panel.canChooseFiles = false
 		panel.canCreateDirectories = true
 		panel.directoryURL = exportFolder
-		panel.accessoryView = videoOptionsView(opts, height: 120) { opts = $0 }
+		panel.accessoryView = videoOptionsView(opts, height: 140) { opts = $0 }
 		panel.isAccessoryViewDisclosed = true
 		guard panel.runModal() == .OK, let folder = panel.url else { return }
 		opts.saveVideo()
@@ -491,12 +500,13 @@ extension AppModel {
 	func offerVideoExport(_ movie: URL) {
 		guard promptingForExport, let ms = movieInfo(movie, quiet: true) else { return }
 		var opts = MovieExportOptions.video(ms)
+		opts.hasSound = Self.soundURL(of: movie) != nil
 		let folder = exportFolder
 		let a = NSAlert()
 		a.messageText = "Export “\(movie.deletingPathExtension().lastPathComponent)” as a video?"
 		a.informativeText = String(format: "The movie is saved in %@. The video goes to %@, at the movie's rate, %g fps.",
 			movie.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent, ms.frameRate)
-		a.accessoryView = videoOptionsView(opts, height: 150) { opts = $0 }
+		a.accessoryView = videoOptionsView(opts, height: 180) { opts = $0 }
 		a.addButton(withTitle: "Export Video")
 		a.addButton(withTitle: "Not Now")
 		a.showsSuppressionButton = true
@@ -532,7 +542,8 @@ extension AppModel {
 		let (start, end) = o.range
 		let total = end - start + 1
 		movieExportProgress = (0, total)
-		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, codec: o.codec, start: start, end: end,
+		let sound = o.includeSound ? Self.soundURL(of: job.movie)?.path : nil	// Phase 10.3
+		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound, codec: o.codec, start: start, end: end,
 			flags: o.flags, width: Int32(o.size.width), height: Int32(o.size.height),
 			progress: { [weak self] done in
 				guard let self, self.videoExporting?.output == job.output else { return }
@@ -552,6 +563,9 @@ extension AppModel {
 					self.exportedVideos.append(job.output)
 					if job.trashMovie {
 						try? FileManager.default.trashItem(at: job.movie, resultingItemURL: nil)
+						if let sound = Self.soundURL(of: job.movie) {	// and its sound
+							try? FileManager.default.trashItem(at: sound, resultingItemURL: nil)
+						}
 					}
 				}
 				if self.videoExportQueue.isEmpty {
@@ -1207,6 +1221,8 @@ struct MovieExportOptions {
 	var codec = 0	// VideoWriter::Codec
 	var batch = false	// several movies: each its own size, all its frames
 	var showsRange = true	// false: all frames, not asked (a movie yet to be recorded)
+	var hasSound = false	// Phase 10.3: a sound file beside the movie (one of them, for a batch)
+	var includeSound = true	// the sound in the video, where there is one
 	var start: Int64 = 0
 	var end: Int64
 	let frameCount: Int64
@@ -1233,6 +1249,7 @@ struct MovieExportOptions {
 			o.height = d.integer(forKey: "Video_nHeight")
 		}
 		o.scaleToFit = d.integer(forKey: "Video_nScaleToFit")
+		o.includeSound = d.object(forKey: "Video_bIncludeSound") as? Bool ?? true
 		return o
 	}
 
@@ -1243,6 +1260,7 @@ struct MovieExportOptions {
 		d.set(width, forKey: "Video_nWidth")
 		d.set(height, forKey: "Video_nHeight")
 		d.set(scaleToFit, forKey: "Video_nScaleToFit")
+		d.set(includeSound, forKey: "Video_bIncludeSound")
 	}
 
 	/// the same choices for another movie (a batch): its size and all its frames
@@ -1254,6 +1272,7 @@ struct MovieExportOptions {
 		o.scaleToFit = scaleToFit
 		o.showsCodec = showsCodec
 		o.codec = codec
+		o.includeSound = includeSound
 		return o
 	}
 
@@ -1321,6 +1340,9 @@ struct MovieExportRows: View {
 					Text("ProRes 422").tag(2)
 					Text("ProRes 4444 (best for fine lines)").tag(3)
 				}
+			}
+			if options.hasSound {
+				Toggle(options.batch ? "Include each movie's sound" : "Include the movie's sound", isOn: $options.includeSound)
 			}
 			if !options.batch && options.showsRange {
 				Toggle("All \(options.frameCount) frames (\(time(options.frameCount)))", isOn: $options.allFrames)

@@ -103,6 +103,18 @@ typedef struct {
 - (void)shiftHalfBeat;
 /// Half Beat Back (-1) or Forward (+1), as steps (BeatTracker::ShiftHalfBeats).
 - (void)shiftHalfBeats:(NSInteger)halves;
+
+// A movie's sound (PORT_PLAN Phase 10.3): the input's first two chosen
+// channels (one: on both sides), raw, into a 24-bit WAV, from the movie's
+// first frame to its end (the times WHAudioInputMovieStarted and Stopped
+// give). Main thread.
+@property (readonly) BOOL canRecordSound;	// the input is running
+// Creates the file and waits for the movie's times: nil, or why it can't.
+- (nullable NSString *)startSoundRecordingToPath:(NSString *)path;
+// The block runs on the main thread once the file is finished (at once
+// if there's none); its error is nil on success.
+- (void)whenSoundRecordingEnds:(void (^)(NSString * _Nullable error))block;
+- (void)cancelSoundRecording;
 @end
 
 NS_ASSUME_NONNULL_END
@@ -112,4 +124,8 @@ NS_ASSUME_NONNULL_END
 // The latest analysis as modulation sources, for the render thread (one
 // reader; lock-free). Silence (and unchanged hit counts) when no input runs.
 void WHAudioInputRead(whorld::ModSources& sources);
+// The render thread: the movie's first frame was drawn at this host time
+// (mach_absolute_time), and it ends at this one (the first plus its frames)
+void WHAudioInputMovieStarted(uint64_t nHostTime);
+void WHAudioInputMovieStopped(uint64_t nHostTime);
 #endif

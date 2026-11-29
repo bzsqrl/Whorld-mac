@@ -41,6 +41,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <mach/mach_time.h>
 #include <pthread.h>
 #include <thread>
 #include <vector>
@@ -503,6 +504,9 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	int		_curRate;
 	int		_lastMovieIO;	// render thread: for movieStateHandler
 	int64_t	_recordLimit;	// render thread: frames to record before stopping (0: until stopped)
+	uint64_t	_recordStartHost;	// render thread: when the recording's first frame was drawn (mach_absolute_time; 0: not recording)
+	float	_recordRate;	// its frame rate
+	int64_t	_recordFrames;	// its frames so far
 	whorld::Modulator	_modulator;	// render thread
 	whorld::AutoAdvance	_autoAdvance;	// render thread
 	bool	_aaHasLast;		// render thread
@@ -617,6 +621,9 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_curRate = 0;
 		_lastMovieIO = whorld::SnapMovie::IO_CLOSED;
 		_recordLimit = 0;
+		_recordStartHost = 0;
+		_recordRate = 0;
+		_recordFrames = 0;
 		_surfWidth = _surfHeight = 0;
 		_surfScale = 0;
 		_engine = std::make_unique<whorld::WhorldEngine>();
@@ -1466,6 +1473,19 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 
 #pragma mark - Movies
 
+// host time (mach_absolute_time) to seconds and back, for a recording's frames
+static double HostSeconds(uint64_t nTicks)
+{
+	static mach_timebase_info_data_t	tb = [] { mach_timebase_info_data_t t; mach_timebase_info(&t); return t; }();
+	return double(nTicks) * tb.numer / tb.denom * 1e-9;
+}
+
+static uint64_t SecondsToHost(double fSeconds)
+{
+	static mach_timebase_info_data_t	tb = [] { mach_timebase_info_data_t t; mach_timebase_info(&t); return t; }();
+	return uint64_t(fSeconds * 1e9 * tb.denom / tb.numer);
+}
+
 - (void)recordMovieToPath:(NSString *)path
 {
 	RenderCmd	cmd(WhorldBase::RC_MOVIE_RECORD);
@@ -1627,7 +1647,7 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 // playing and the live view goes on. Set up as playing it would be in the
 // live engine: the document's patch (its Fade and Invert Color; zoom 1, as
 // snapshot mode sets it), the view's size, letterbox, the ring fade curve.
-- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path codec:(NSInteger)codec
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(NSString *)soundPath codec:(NSInteger)codec
 	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion
 {
@@ -1635,6 +1655,7 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 	completion = [completion copy];
 	std::string	sMovie = moviePath.fileSystemRepresentation;
 	std::string	sPath = path.fileSystemRepresentation;
+	std::string	sSound = soundPath ? soundPath.fileSystemRepresentation : "";
 	whorld::Patch	patch = _preSnapshotPatch ? *_preSnapshotPatch : _doc;	// the document, not a snapshot's
 	patch.m_master.fZoom = 1;
 	CGSize	view = self.viewSize;
@@ -1671,6 +1692,7 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 				opts.szImage = whorld::IntSize{width, height};
 				opts.nStartFrame = start;
 				opts.nEndFrame = end;
+				opts.sAudioPath = sSound;
 				auto	lastReport = std::chrono::steady_clock::now();
 				bOk = whorld::ExportMovieVideo(eng, sPath, opts, [&](int64_t nDone, int64_t nTotal) {
 					auto	now = std::chrono::steady_clock::now();
@@ -2499,6 +2521,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			continue;	// can't allocate; skip this frame
 		}
 		auto	t0 = std::chrono::steady_clock::now();
+		uint64_t	nDrawHost = mach_absolute_time();	// Phase 10.3: a recording's frame times
 		IOSurfaceRef	image = pSurf->surface;
 		IOSurfaceIncrementUseCount(image);	// claimed until replaced on the layer
 		CFRetain(image);
@@ -2567,6 +2590,25 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			fModHue = _engine->GetHueModulation();
 		}
 		whorld::WhorldEngine::MovieState	movieState = _engine->GetMovieState();
+		if (movieState.nIOState == whorld::SnapMovie::IO_WRITE) {	// Phase 10.3: real time
+			if (!_recordStartHost) {	// its first frame, just written: the sound starts here
+				_recordStartHost = nDrawHost;
+				_recordRate = movieState.fFrameRate;
+				WHAudioInputMovieStarted(nDrawHost);
+			} else if (_recordRate > 0) {
+				// frames due by this one's time; missed ones are this frame
+				// again, so the movie lasts as long as it was recorded
+				int64_t	nDue = int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
+				int64_t	nBehind = nDue - movieState.iFrame;
+				if (_recordLimit > 0)
+					nBehind = std::min(nBehind, _recordLimit - movieState.iFrame);
+				if (nBehind > 0 && nBehind < 1000000) {
+					_engine->RepeatMovieFrame(int(nBehind));
+					movieState = _engine->GetMovieState();
+				}
+			}
+			_recordFrames = movieState.iFrame;
+		}
 		if (_recordLimit > 0) {	// Phase 10.2: a recording's length; Draw wrote this frame
 			if (movieState.nIOState != whorld::SnapMovie::IO_WRITE) {
 				_recordLimit = 0;	// stopped, or failed to open
@@ -2575,6 +2617,11 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 				_engine->OnMovieRecord(nullptr);	// stop recording
 				movieState = _engine->GetMovieState();
 			}
+		}
+		if (movieState.nIOState != whorld::SnapMovie::IO_WRITE && _recordStartHost) {	// it stopped: the sound too, at its last frame's end
+			if (_recordRate > 0)
+				WHAudioInputMovieStopped(_recordStartHost + SecondsToHost(double(_recordFrames) / _recordRate));
+			_recordStartHost = 0;
 		}
 		{
 			std::lock_guard<std::mutex>	lock(_mutex);

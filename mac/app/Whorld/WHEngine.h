@@ -476,7 +476,8 @@ typedef struct {
 // the frames are drawn with the document's Fade and Invert Color, at the
 // movie's own zoom, as playing it shows them. It slows down while the live
 // view misses refreshes.
-- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path codec:(NSInteger)codec
+// soundPath (Phase 10.3): the movie's recorded sound, as the video's; nil for none.
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(nullable NSString *)soundPath codec:(NSInteger)codec
 	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion;
 // A movie file's frame count, rate and size, from its header, without

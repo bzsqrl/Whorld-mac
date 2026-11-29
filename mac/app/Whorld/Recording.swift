@@ -28,6 +28,7 @@ struct RecordOptions {
 	var start = Start.now
 	var whenDone = WhenDone.ask
 	var keepMovie = true
+	var sound = false	// Phase 10.3: Window > Modulation's input, into a WAV beside the movie
 	/// the video's size and format, for Export a Video (Video export's own,
 	/// shared with File > Export > Movie as Video)
 	var video: MovieExportOptions
@@ -50,6 +51,7 @@ struct RecordOptions {
 		o.start = Start(rawValue: d.integer(forKey: "Record_iStart")) ?? .now
 		o.whenDone = WhenDone(rawValue: d.integer(forKey: whenDoneKey)) ?? .ask
 		o.keepMovie = d.bool(forKey: "Record_bKeepMovie")
+		o.sound = d.bool(forKey: "Record_bSound")
 		return o
 	}
 
@@ -62,6 +64,7 @@ struct RecordOptions {
 		d.set(start.rawValue, forKey: "Record_iStart")
 		d.set(whenDone.rawValue, forKey: Self.whenDoneKey)
 		d.set(keepMovie, forKey: "Record_bKeepMovie")
+		d.set(sound, forKey: "Record_bSound")
 		video.saveVideo()
 	}
 }
@@ -71,6 +74,7 @@ struct RecordOptionsView: View {
 	@Binding var options: RecordOptions
 	let viewSize: CGSize
 	let hasBeat: Bool
+	let canRecordSound: Bool
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -103,6 +107,13 @@ struct RecordOptionsView: View {
 					Text("There's no beat now (Link or Window > Modulation's input): without one, recording starts at once and bars are timed at the last tempo.")
 						.font(.caption).foregroundStyle(.secondary)
 						.fixedSize(horizontal: false, vertical: true)
+				}
+				Toggle("Record sound from Window › Modulation's input", isOn: Binding(
+					get: { options.sound && canRecordSound }, set: { options.sound = $0 }))
+					.disabled(!canRecordSound)
+				if !canRecordSound {
+					Text("To record sound, choose an input in Window › Modulation.")
+						.font(.caption).foregroundStyle(.secondary)
 				}
 				Picker("When it ends", selection: $options.whenDone) {
 					Text("Do nothing").tag(RecordOptions.WhenDone.nothing)
@@ -211,10 +222,11 @@ extension AppModel {
 		var o = opts
 		let viewSize = engine.viewSize
 		let hasBeat = CueBeat.now() != nil
+		let canRecordSound = WHAudioInput.shared.canRecordSound
 		let host = NSHostingView(rootView: AccessoryState(o, onChange: { o = $0 }) {
-			RecordOptionsView(options: $0, viewSize: viewSize, hasBeat: hasBeat)
+			RecordOptionsView(options: $0, viewSize: viewSize, hasBeat: hasBeat, canRecordSound: canRecordSound)
 		})
-		host.frame = NSRect(x: 0, y: 0, width: 460, height: 250)
+		host.frame = NSRect(x: 0, y: 0, width: 460, height: 290)
 		panel.accessoryView = host
 		guard panel.runModal() == .OK, let url = panel.url else { return nil }
 		opts = o
@@ -263,6 +275,12 @@ extension AppModel {
 		recordStopSent = false
 		let o = plan.options
 		let path = plan.url.path
+		if o.sound {	// Phase 10.3: the sound starts at the first frame (the render thread says when)
+			let wav = plan.url.deletingPathExtension().appendingPathExtension("wav")
+			if let why = WHAudioInput.shared.startSoundRecording(toPath: wav.path) {
+				StripFeed.shared.setReadout("Recording without sound: " + why)
+			}
+		}
 		switch o.length {
 		case .untilStopped:
 			engine.recordMovie(toPath: path)
@@ -351,10 +369,17 @@ extension AppModel {
 	/// the plan's already gone): nothing, the offer, or the export
 	func recordingEnded(_ plan: RecordPlan) {
 		RecordClock.shared.stop()
-		switch plan.options.whenDone {
-		case .nothing: break
-		case .ask: offerVideoExport(plan.url)
-		case .export: exportRecording(plan)
+		// once its sound is written (moments later), if it has one
+		WHAudioInput.shared.whenSoundRecordingEnds { [weak self] error in
+			guard let self else { return }
+			if let error, error != "Canceled." {
+				StripFeed.shared.setReadout("The movie's sound: " + error)
+			}
+			switch plan.options.whenDone {
+			case .nothing: break
+			case .ask: self.offerVideoExport(plan.url)
+			case .export: self.exportRecording(plan)
+			}
 		}
 	}
 

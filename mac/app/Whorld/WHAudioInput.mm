@@ -37,6 +37,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
+#include <string>
+#include <mach/mach_time.h>
 #include <thread>
 #include <vector>
 
@@ -91,6 +93,10 @@ public:
 			m_buf[(w + i) & m_mask] = p[i];
 		m_write.store(w + n, std::memory_order_release);
 	}
+	size_t	Size() const
+	{
+		return m_write.load(std::memory_order_acquire) - m_read.load(std::memory_order_acquire);
+	}
 	size_t	Pop(float* p, size_t nMax)
 	{
 		size_t	w = m_write.load(std::memory_order_acquire);
@@ -109,6 +115,250 @@ private:
 	std::atomic<size_t>	m_read{0};
 };
 
+// A movie's sound (PORT_PLAN Phase 10.3): the chosen channels as stereo
+// (one channel on both sides), from the movie's first frame to its end,
+// into a 24-bit WAV beside it. The IO thread pushes each buffer with its
+// host time (lock-free); a writer thread drains it to the file; the render
+// thread gives the movie's start and stop host times. Sample 0 of the file
+// is the first frame's time: a gap (no sound yet, or a device restart) is
+// written as silence, and the file ends at the stop time.
+class SoundRecorder {
+public:
+	// IO thread
+	bool	Armed() const { return m_bArmed.load(std::memory_order_acquire); }
+	void	Push(const float* pStereo, UInt32 nFrames, uint64_t nHost, double fRate)
+	{
+		if (fRate != m_fRate)
+			return;	// the device changed rate: no more
+		uint64_t	nIdx = m_nPushed.load(std::memory_order_relaxed);
+		uint64_t	nAnchorHost = m_nAnchorHost.load(std::memory_order_relaxed);
+		if (nHost && nAnchorHost) {	// a gap (buffers lost, the device restarted): silence, so what follows keeps its time
+			uint64_t	nAnchorIdx = m_nAnchorIdx.load(std::memory_order_relaxed);
+			double	fGap = (HostSeconds(int64_t(nHost) - int64_t(nAnchorHost)) - double(nIdx - nAnchorIdx) / fRate) * fRate;
+			if (fGap > 64 && fGap < 10 * fRate) {
+				static const float	kZero[2 * 256] = {};
+				for (int64_t nLeft = std::llround(fGap); nLeft > 0; ) {
+					size_t	n = size_t(std::min<int64_t>(nLeft, 256));
+					m_ring.Push(kZero, 2 * n);
+					nLeft -= int64_t(n);
+					nIdx += n;
+				}
+			}
+		}
+		if (nHost) {	// anchor: the host time of sample nIdx (a seqlock: idx, then host)
+			m_nAnchorSeq.fetch_add(1, std::memory_order_acq_rel);
+			m_nAnchorIdx.store(nIdx, std::memory_order_relaxed);
+			m_nAnchorHost.store(nHost, std::memory_order_relaxed);
+			m_nAnchorSeq.fetch_add(1, std::memory_order_acq_rel);
+		}
+		m_ring.Push(pStereo, size_t(nFrames) * 2);
+		m_nPushed.store(nIdx + nFrames, std::memory_order_release);
+	}
+	// any thread
+	void	SetStart(uint64_t nHost) { if (Armed()) m_nStartHost.store(nHost, std::memory_order_release); }
+	void	SetStop(uint64_t nHost) { if (Armed()) m_nStopHost.store(nHost, std::memory_order_release); }
+	// main thread: creates the file and starts writing; false, with the
+	// reason, if it can't
+	bool	Arm(NSString *path, double fRate, std::string& sErr)
+	{
+		if (m_bBusy) {
+			sErr = "A movie's sound is still being written.";
+			return false;
+		}
+		AudioStreamBasicDescription	file = {};
+		file.mSampleRate = fRate;
+		file.mFormatID = kAudioFormatLinearPCM;
+		file.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+		file.mChannelsPerFrame = 2;
+		file.mBitsPerChannel = 24;
+		file.mBytesPerFrame = file.mBytesPerPacket = 6;
+		file.mFramesPerPacket = 1;
+		ExtAudioFileRef	ref = nullptr;
+		OSStatus	err = ExtAudioFileCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], kAudioFileWAVEType,
+			&file, nullptr, kAudioFileFlags_EraseFile, &ref);
+		if (err != noErr) {
+			sErr = "The sound file couldn't be made (error " + std::to_string(int(err)) + ").";
+			return false;
+		}
+		AudioStreamBasicDescription	client = {};
+		client.mSampleRate = fRate;
+		client.mFormatID = kAudioFormatLinearPCM;
+		client.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+		client.mChannelsPerFrame = 2;
+		client.mBitsPerChannel = 32;
+		client.mBytesPerFrame = client.mBytesPerPacket = 8;
+		client.mFramesPerPacket = 1;
+		ExtAudioFileSetProperty(ref, kExtAudioFileProperty_ClientDataFormat, sizeof(client), &client);
+		m_file = ref;
+		m_fRate = fRate;
+		m_nStartHost = 0;
+		m_nStopHost = 0;
+		m_bBusy = true;
+		m_done = nil;
+		m_sError.clear();
+		m_bArmed.store(true, std::memory_order_release);
+		std::thread([this] {
+			pthread_setname_np("Whorld movie sound");
+			WriteLoop();
+		}).detach();
+		return true;
+	}
+	// main thread: calls the block (on the main thread) once the file is
+	// finished, or now if there's none
+	void	WhenDone(void (^block)(NSString *))
+	{
+		std::lock_guard<std::mutex>	lock(m_mutex);
+		if (!m_bBusy) {	// finished already (its error, once), or none
+			NSString	*err = m_sError.empty() ? nil : @(m_sError.c_str());
+			m_sError.clear();
+			dispatch_async(dispatch_get_main_queue(), ^{ block(err); });
+			return;
+		}
+		m_done = [block copy];
+	}
+	void	Cancel() { m_bCancel = true; }
+	bool	Busy() const { return m_bBusy; }
+
+private:
+	static double	HostSeconds(int64_t nTicks)
+	{
+		static mach_timebase_info_data_t	tb = [] { mach_timebase_info_data_t t; mach_timebase_info(&t); return t; }();
+		return double(nTicks) * tb.numer / tb.denom * 1e-9;
+	}
+	// the sample index at a host time, from the latest anchor; false if none yet
+	bool	IndexAt(uint64_t nHost, int64_t& nIdx) const
+	{
+		for (;;) {
+			uint64_t	s0 = m_nAnchorSeq.load(std::memory_order_acquire);
+			uint64_t	idx = m_nAnchorIdx.load(std::memory_order_relaxed);
+			uint64_t	host = m_nAnchorHost.load(std::memory_order_relaxed);
+			uint64_t	s1 = m_nAnchorSeq.load(std::memory_order_acquire);
+			if (s0 != s1 || (s0 & 1))
+				continue;
+			if (!host)
+				return false;
+			nIdx = int64_t(idx) + std::llround(HostSeconds(int64_t(nHost) - int64_t(host)) * m_fRate);
+			return true;
+		}
+	}
+	void	Write(const float* p, size_t nFrames)
+	{
+		if (!nFrames || !m_sError.empty())
+			return;
+		AudioBufferList	abl = {1, {{2, UInt32(nFrames * 8), const_cast<float *>(p)}}};
+		OSStatus	err = ExtAudioFileWrite(m_file, UInt32(nFrames), &abl);
+		if (err != noErr)
+			m_sError = "The sound file couldn't be written (error " + std::to_string(int(err)) + ").";
+	}
+	void	WriteSilence(int64_t nFrames)
+	{
+		std::vector<float>	zero(2 * 4096, 0.0f);
+		while (nFrames > 0) {
+			size_t	n = size_t(std::min<int64_t>(nFrames, 4096));
+			Write(zero.data(), n);
+			nFrames -= int64_t(n);
+		}
+	}
+	void	WriteLoop()
+	{
+		std::vector<float>	buf(2 * 8192);
+		int64_t	nPopped = 0;	// index of the next sample in the ring
+		int64_t	nWritten = 0;	// samples in the file
+		int64_t	nStartIdx = -1;	// the first frame's sample, once known
+		int64_t	nLength = -1;	// the file's length, once the stop's known
+		double	fIdle = 0;	// seconds with nothing new, after the stop
+		while (!m_bCancel) {
+			uint64_t	nStart = m_nStartHost.load(std::memory_order_acquire);
+			uint64_t	nStop = m_nStopHost.load(std::memory_order_acquire);
+			if (nStart && nStartIdx < 0) {
+				int64_t	i;
+				if (IndexAt(nStart, i))
+					nStartIdx = i;
+			}
+			if (nStart && nStop && nLength < 0)
+				nLength = std::max<int64_t>(std::llround(HostSeconds(int64_t(nStop) - int64_t(nStart)) * m_fRate), 0);
+			size_t	nAvail = m_ring.Size() / 2;
+			if (!nStart) {	// not started: keep half a second, for a start in the recent past
+				size_t	nKeep = size_t(m_fRate / 2);
+				while (nAvail > nKeep) {
+					size_t	n = m_ring.Pop(buf.data(), std::min(nAvail - nKeep, buf.size() / 2) * 2) / 2;
+					nPopped += int64_t(n);
+					nAvail -= n;
+				}
+			} else if (nStartIdx >= 0 && nAvail > (nLength >= 0 ? 0 : size_t(m_fRate / 2))) {
+				// until the stop's known, half a second stays in the ring, so
+				// nothing past the stop is written
+				size_t	nMay = nLength >= 0 ? nAvail : nAvail - size_t(m_fRate / 2);
+				size_t	n = m_ring.Pop(buf.data(), std::min(nMay, buf.size() / 2) * 2) / 2;
+				int64_t	a = nPopped, b = nPopped + int64_t(n);	// this chunk's samples
+				nPopped = b;
+				int64_t	nFrom = std::max(a, nStartIdx + nWritten);	// what's due next
+				int64_t	nTo = nLength >= 0 ? std::min(b, nStartIdx + nLength) : b;
+				if (nFrom < nTo) {
+					WriteSilence(nFrom - (nStartIdx + nWritten));	// a gap before it
+					nWritten = nFrom - nStartIdx;
+					Write(buf.data() + 2 * (nFrom - a), size_t(nTo - nFrom));
+					nWritten += nTo - nFrom;
+				}
+				fIdle = 0;
+			}
+			if (nLength >= 0 && nWritten >= nLength)
+				break;	// all of it
+			if (nStop) {
+				if (!nAvail) {
+					fIdle += 0.01;
+					if (fIdle > 1)	// no sound coming (the device stopped): silence to the end
+						break;
+				}
+			}
+			if (!nAvail || (nLength < 0 && nAvail <= size_t(m_fRate / 2)))
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		m_bArmed.store(false, std::memory_order_release);
+		if (!m_bCancel && nLength > nWritten)
+			WriteSilence(nLength - nWritten);
+		ExtAudioFileDispose(m_file);
+		m_file = nullptr;
+		while (m_ring.Size())	// what's left, for next time
+			m_ring.Pop(buf.data(), buf.size());
+		m_nPushed.store(0, std::memory_order_release);
+		m_nAnchorHost.store(0, std::memory_order_release);
+		if (m_bCancel)
+			m_sError = "Canceled.";
+		m_bCancel = false;
+		void	(^done)(NSString *) = nil;
+		NSString	*err = m_sError.empty() ? nil : @(m_sError.c_str());
+		{
+			std::lock_guard<std::mutex>	lock(m_mutex);
+			m_bBusy = false;
+			done = m_done;
+			m_done = nil;
+			if (done)
+				m_sError.clear();	// reported below
+		}
+		if (done)
+			dispatch_async(dispatch_get_main_queue(), ^{ done(err); });
+	}
+
+	SampleRing	m_ring{size_t(1) << 20};	// interleaved stereo, about 10 s at 48 kHz
+	std::atomic<bool>	m_bArmed{false};
+	std::atomic<bool>	m_bBusy{false};
+	std::atomic<bool>	m_bCancel{false};
+	std::atomic<uint64_t>	m_nPushed{0};
+	std::atomic<uint64_t>	m_nAnchorSeq{0};
+	std::atomic<uint64_t>	m_nAnchorIdx{0};
+	std::atomic<uint64_t>	m_nAnchorHost{0};
+	std::atomic<uint64_t>	m_nStartHost{0};
+	std::atomic<uint64_t>	m_nStopHost{0};
+	double	m_fRate = 0;
+	ExtAudioFileRef	m_file = nullptr;
+	std::mutex	m_mutex;
+	void	(^m_done)(NSString *) = nil;
+	std::string	m_sError;
+};
+
+SoundRecorder	gSoundRecorder;	// one, for the app's one input
+
 // What the IO callback needs; set up before the unit starts, torn down
 // after it stops.
 struct Capture {
@@ -122,6 +372,8 @@ struct Capture {
 	UInt32	nCount = 0;
 	SampleRing	*ring = nullptr;
 	dispatch_semaphore_t	sem = nullptr;
+	std::vector<float>	stereo;	// the movie's sound (Phase 10.3), interleaved
+	double	fRate = 0;
 };
 
 OSStatus InputProc(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
@@ -151,6 +403,17 @@ OSStatus InputProc(void *ref, AudioUnitRenderActionFlags *flags, const AudioTime
 			mix[i] *= fScale;
 	}
 	c->ring->Push(mix, nFrames);
+	if (gSoundRecorder.Armed()) {	// a movie's sound: the first two chosen channels
+		const float	*l = first;
+		const float	*r = c->nCount > 1 ? static_cast<const float *>(c->abl->mBuffers[c->iFirst + 1].mData) : first;
+		float	*st = c->stereo.data();
+		for (UInt32 i = 0; i < nFrames; i++) {
+			st[2 * i] = l[i];
+			st[2 * i + 1] = r[i];
+		}
+		uint64_t	nHost = (ts->mFlags & kAudioTimeStampHostTimeValid) ? ts->mHostTime : 0;
+		gSoundRecorder.Push(st, nFrames, nHost, c->fRate);
+	}
 	dispatch_semaphore_signal(c->sem);
 	return noErr;
 }
@@ -919,6 +1182,8 @@ NSString *RateText(double fRate)
 	_capture.nCount = nCount;
 	_capture.data.assign(size_t(nCh) * nMax, 0);
 	_capture.mix.assign(nMax, 0);
+	_capture.stereo.assign(size_t(2) * nMax, 0);
+	_capture.fRate = hw.mSampleRate;
 	_capture.abl = static_cast<AudioBufferList *>(std::calloc(1, offsetof(AudioBufferList, mBuffers) + sizeof(AudioBuffer) * nCh));
 	_capture.abl->mNumberBuffers = nCh;
 	for (UInt32 i = 0; i < nCh; i++) {
@@ -1030,7 +1295,44 @@ NSString *RateText(double fRate)
 		[self notify];
 }
 
+// MARK: A movie's sound (Phase 10.3)
+
+- (BOOL)canRecordSound
+{
+	return _state == WHAudioStateRunning && _capture.unit && _capture.fRate > 0;
+}
+
+- (NSString *)startSoundRecordingToPath:(NSString *)path
+{
+	if (![self canRecordSound])
+		return @"Window > Modulation's input isn't running.";
+	std::string	sErr;
+	if (!gSoundRecorder.Arm(path, _capture.fRate, sErr))
+		return @(sErr.c_str());
+	return nil;
+}
+
+- (void)whenSoundRecordingEnds:(void (^)(NSString *))block
+{
+	gSoundRecorder.WhenDone(block);
+}
+
+- (void)cancelSoundRecording
+{
+	gSoundRecorder.Cancel();
+}
+
 @end
+
+void WHAudioInputMovieStarted(uint64_t nHostTime)
+{
+	gSoundRecorder.SetStart(nHostTime);
+}
+
+void WHAudioInputMovieStopped(uint64_t nHostTime)
+{
+	gSoundRecorder.SetStop(nHostTime);
+}
 
 void WHAudioInputRead(whorld::ModSources& sources)
 {

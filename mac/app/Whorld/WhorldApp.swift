@@ -283,6 +283,7 @@ final class AppModel: ObservableObject {
 		engine.midiInputName = Preferences.midiInputName
 		engine.movieErrorHandler = { [weak self] message in
 			self?.recordPlan = nil	// a failed recording isn't offered for export
+			WHAudioInput.shared.cancelSoundRecording()	// nor its sound kept going
 			let alert = NSAlert()
 			alert.messageText = "Movie error"
 			alert.informativeText = message
