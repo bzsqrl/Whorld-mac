@@ -173,6 +173,7 @@ TEST(EveryMidiTargetHasAnAddress) {
 	CHECK_EQ(OscRemote::Find("/w/p/rg", iProp), 0);	// shorthand for the value
 	CHECK_EQ(iProp, int(WhorldBase::PARAM_PROP_Val));
 	CHECK_EQ(OscRemote::Find("/w/m/fd", iProp), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_Fade);
+	CHECK_EQ(OscRemote::Find("/w/movie/record", iProp), int(MappingBase::TARGET_RecordMovie));	// Phase 10.4
 	CHECK_EQ(OscRemote::Find("/w/nope", iProp), -1);
 }
 

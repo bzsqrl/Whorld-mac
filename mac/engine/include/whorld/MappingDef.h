@@ -136,6 +136,8 @@ MAPPINGDEF_MISC_TARGET(Pad15,			ACTION)
 MAPPINGDEF_MISC_TARGET(Pad16,			ACTION)
 // Whorld 1's X-Ray, the XRay draw mode switch (DM_XRAY; 2026-11-26)
 MAPPINGDEF_MISC_TARGET(XRay,			BOOL)
+// Record Movie started (with the last options) and stopped: the app's (PORT_PLAN Phase 10.4)
+MAPPINGDEF_MISC_TARGET(RecordMovie,		BOOL)
 
 #undef MAPPINGDEF_MISC_TARGET
 #endif // MAPPINGDEF_MISC_TARGET

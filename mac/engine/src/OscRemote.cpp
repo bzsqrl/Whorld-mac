@@ -123,6 +123,7 @@ const char* const	kMiscName[] = {
 	"cue/pad15",
 	"cue/pad16",	// Pad1 to Pad16
 	"xray",		// XRay
+	"movie/record",	// RecordMovie (the app's state, sent by the app)
 };
 static_assert(sizeof(kMiscName) / sizeof(kMiscName[0]) == MappingBase::MISC_TARGETS, "a name per miscellaneous target");
 

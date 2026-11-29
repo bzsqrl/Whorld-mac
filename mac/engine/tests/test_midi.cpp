@@ -315,8 +315,11 @@ TEST(MappingDefaultsAndNames) {
 	// 17 miscellaneous targets on Windows, plus the Mac's Hue, Rotate Hue, Invert Color,
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
-	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, and XRay
-	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 55);
+	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, and Record Movie
+	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 56);
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_RecordMovie), std::string("Record Movie"));
+	CHECK_EQ(MB::GetTargetType(MB::TARGET_RecordMovie), int(MB::TT_BOOL));
+	CHECK(MB::IsMacOnlyTarget(MB::TARGET_RecordMovie));
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_ResetBars), std::string("Reset Bar Count"));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_ResetBars), int(MB::TT_ACTION));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_ResetBars));
@@ -565,6 +568,21 @@ TEST(BlackoutTarget) {
 	CHECK_EQ(sink.posts[0].iVal, 1);
 	sink.Clear();
 	mgr.DispatchTarget(MB::TARGET_Blackout, -1, 0);
+	CHECK_EQ(sink.posts[0].iVal, 0);
+}
+
+TEST(RecordMovieTarget) {
+	// Mac addition (Phase 10.4): Record Movie, by the app, as Blackout
+	RecordingSink	sink;
+	MidiManager	mgr(sink);
+	using Post = MidiManager::Post;
+	mgr.DispatchTarget(MB::TARGET_RecordMovie, -1, 1);
+	CHECK(sink.cmds.empty());
+	CHECK_EQ(sink.posts.size(), size_t(1));
+	CHECK_EQ(sink.posts[0].type, Post::RECORD);
+	CHECK_EQ(sink.posts[0].iVal, 1);
+	sink.Clear();
+	mgr.DispatchTarget(MB::TARGET_RecordMovie, -1, 0);
 	CHECK_EQ(sink.posts[0].iVal, 0);
 }
 

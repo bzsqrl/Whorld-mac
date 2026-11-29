@@ -49,6 +49,7 @@ public:
 			CLEAR,				// Mac addition: a notice, as RANDOM_PHASE
 			TOGGLE,				// Mac addition: a Toggle mapping pressed for a switch target, iVal: flip it (the main thread knows its state)
 			CUE,				// Mac addition, cue then go: iVal 0 Go, 1 Go Now, 2 Cue Next, 3 Cue Previous, 4 Bank Up, 5 Bank Down, 16 + n pad n (0 to 15)
+			RECORD,				// Mac addition: iVal 1 record a movie, 0 stop (Phase 10.4)
 		};
 		Type	type;
 		int		iParam = 0;

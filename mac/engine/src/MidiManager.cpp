@@ -301,6 +301,14 @@ void MidiManager::PushMiscTarget(int iMiscTarget, double fNormVal)
 			m_sink.PostToMain(post);
 		}
 		break;
+	case MT_RecordMovie:	// the app records (Phase 10.4)
+		{
+			Post	post;
+			post.type = Post::RECORD;
+			post.iVal = fNormVal != 0;
+			m_sink.PostToMain(post);
+		}
+		break;
 	}
 }
 
