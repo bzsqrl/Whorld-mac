@@ -336,6 +336,9 @@ final class AppModel: ObservableObject {
 	/// the movie playing (Movie as Video exports it), and its in and out
 	/// points (Phase 10.4: movie frames; Movie as Video exports between them)
 	var playingMovieURL: URL?
+	/// a loop recording's loop frames, after its lead-in (Movies.swift; its
+	/// sound starts at the first), or nil
+	var playingLoop: ClosedRange<Int64>?
 	@Published var movieIn: Int64? { didSet { syncMovieLoop() } }
 	@Published var movieOut: Int64? { didSet { syncMovieLoop() } }
 	/// play the movie round between its in and out points (Phase 10.4; an app setting)
@@ -345,6 +348,13 @@ final class AppModel: ObservableObject {
 			syncMovieLoop()
 		}
 	}
+	/// the playing movie's recorded sound (Movies.swift), and whether it's
+	/// heard (the movie bar's speaker; an app setting)
+	let movieSound = MovieSound()
+	@Published var movieSoundOn = UserDefaults.standard.object(forKey: AppModel.movieSoundKey) as? Bool ?? true {
+		didSet { UserDefaults.standard.set(movieSoundOn, forKey: AppModel.movieSoundKey) }
+	}
+	static let movieSoundKey = "Movie_bSound"
 	/// the movie bar's frame readout is a field to type a frame or time in (Phase 10.4)
 	@Published var editingMovieTime = false
 	var lastMovieIO = WHMovieIO.closed
@@ -353,9 +363,6 @@ final class AppModel: ObservableObject {
 	/// bars stops (the beat count; the time, should the beat go)
 	var recordPlan: RecordPlan?
 	@Published var recordWait: RecordWait?
-	var recordStopBeat: Int?
-	var recordStopBy: Date?
-	var recordStopSent = false
 
 	/// Mapping rows selected in the MIDI Mapping window, for learn.
 	@Published var mappingSelection = Set<Int>() {
@@ -1519,6 +1526,12 @@ struct WhorldApp: App {
 		}
 		.commandsRemoved()
 		.defaultSize(width: 320, height: 520)
+
+		Window("Movies", id: PanelID.movies.rawValue) {
+			FloatingPanel(id: .movies).environmentObject(model)
+		}
+		.commandsRemoved()
+		.defaultSize(width: 420, height: 520)
 
 		Window("Key Map", id: PanelID.keymap.rawValue) {
 			FloatingPanel(id: .keymap).environmentObject(model)

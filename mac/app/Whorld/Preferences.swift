@@ -270,6 +270,7 @@ enum WhorldFolders {
 			}
 		}
 		PatchBrowserStore.shared.whorldFolderMoved()
+		MovieBrowserStore.shared.whorldFolderMoved()
 		AppModel.shared.forgetPatchPaths()	// entries are looked for in its Patches folder
 		AppModel.shared.changes.playlist.bump()
 	}

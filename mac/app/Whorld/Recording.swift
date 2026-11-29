@@ -29,6 +29,15 @@ struct RecordOptions {
 	var whenDone = WhenDone.ask
 	var keepMovie = true
 	var sound = false	// Phase 10.3: Window > Modulation's input, into a WAV beside the movie
+	/// Seamless loop (2026-11-29): bars only, with sound: so many beats
+	/// before the downbeat (a lead-in), which a video export fades its end
+	/// into (the user's choice, 2026-11-29: the fade at the end); the sound is
+	/// exactly the bars, so its length says where the loop ends
+	var loop = false
+	var loopLead = 1.0	// beats
+	static let loopLeads: [(beats: Double, name: String)] = [(0.25, "¼ beat"), (0.5, "½ beat"), (1, "1 beat"), (2, "2 beats"), (4, "1 bar")]
+	/// a seamless loop is recorded: bars, sound, and loop on
+	var recordsLoop: Bool { loop && sound && length == .bars }
 	/// the video's size and format, for Export a Video (Video export's own,
 	/// shared with File > Export > Movie as Video)
 	var video: MovieExportOptions
@@ -53,6 +62,8 @@ struct RecordOptions {
 		o.whenDone = WhenDone(rawValue: d.integer(forKey: whenDoneKey)) ?? .ask
 		o.keepMovie = d.bool(forKey: "Record_bKeepMovie")
 		o.sound = d.bool(forKey: "Record_bSound")
+		o.loop = d.bool(forKey: "Record_bLoop")
+		if d.double(forKey: "Record_fLoopFade") > 0 { o.loopLead = d.double(forKey: "Record_fLoopFade") }
 		return o
 	}
 
@@ -66,6 +77,8 @@ struct RecordOptions {
 		d.set(whenDone.rawValue, forKey: Self.whenDoneKey)
 		d.set(keepMovie, forKey: "Record_bKeepMovie")
 		d.set(sound, forKey: "Record_bSound")
+		d.set(loop, forKey: "Record_bLoop")
+		d.set(loopLead, forKey: "Record_fLoopFade")
 		video.saveVideo()
 	}
 }
@@ -115,6 +128,27 @@ struct RecordOptionsView: View {
 				if !canRecordSound {
 					Text("To record sound, choose an input in Window › Modulation.")
 						.font(.caption).foregroundStyle(.secondary)
+				}
+				if options.length == .bars {	// Seamless loop (2026-11-29)
+					LabeledContent("Seamless loop") {
+						HStack(spacing: 8) {
+							Toggle("Seamless loop", isOn: $options.loop)
+								.labelsHidden()
+								.disabled(!(options.sound && canRecordSound))
+							Picker("Crossfade", selection: $options.loopLead) {
+								ForEach(RecordOptions.loopLeads, id: \.beats) { Text("crossfade " + $0.name).tag($0.beats) }
+							}
+							.labelsHidden()
+							.fixedSize()
+							.disabled(!options.loop || !(options.sound && canRecordSound))
+						}
+					}
+					.help("Starts recording this much before the bars' downbeat; a video export starts on the downbeat and fades its end into what came before it, so the picture loops without a jump. The sound is exactly the bars long, from the downbeat")
+					if options.loop && !(options.sound && canRecordSound) {
+						Text("A seamless loop needs Record sound: the sound file keeps the loop's exact length.")
+							.font(.caption).foregroundStyle(.secondary)
+							.fixedSize(horizontal: false, vertical: true)
+					}
 				}
 				Picker("When it ends", selection: $options.whenDone) {
 					Text("Do nothing").tag(RecordOptions.WhenDone.nothing)
@@ -246,7 +280,7 @@ extension AppModel {
 		let host = NSHostingView(rootView: AccessoryState(o, onChange: { o = $0 }) {
 			RecordOptionsView(options: $0, viewSize: viewSize, hasBeat: hasBeat, canRecordSound: canRecordSound)
 		})
-		host.frame = NSRect(x: 0, y: 0, width: 460, height: 350)
+		host.frame = NSRect(x: 0, y: 0, width: 460, height: 380)
 		panel.accessoryView = host
 		guard panel.runModal() == .OK, let url = panel.url else { return nil }
 		opts = o
@@ -264,14 +298,25 @@ extension AppModel {
 			recordWait = .countdown(Date().addingTimeInterval(RecordOptions.countdown))
 			RecordClock.shared.start()
 		case .beat, .bar:
+			// the render thread starts it on the frame nearest the beat
+			// (2026-11-29: it was this thread's tick, a few ms out)
 			guard let b = CueBeat.now() else { return beginRecording() }
-			recordWait = .beat(from: b.count, period: plan.options.start == .beat ? 1 : 4)
-			RecordClock.shared.start()
+			let period = plan.options.start == .beat ? 1 : 4
+			beginRecording(every: period)
+			recordWait = .beat(from: b.count, period: period)	// until it's writing (movieStateChanged)
 		}
 		changed()
 	}
 
 	func cancelRecordWait() {
+		if case .beat = recordWait, let plan = recordPlan {	// the render thread's waiting, the sound armed
+			engine.recordMovie(toPath: nil)
+			if plan.options.sound {
+				let wav = plan.url.deletingPathExtension().appendingPathExtension("wav")
+				WHAudioInput.shared.cancelSoundRecording()
+				WHAudioInput.shared.whenSoundRecordingEnds { _ in try? FileManager.default.removeItem(at: wav) }
+			}
+		}
 		recordWait = nil
 		recordPlan = nil
 		RecordClock.shared.stop()
@@ -287,12 +332,9 @@ extension AppModel {
 		return t > 0 ? t : 120
 	}
 
-	private func beginRecording() {
+	private func beginRecording(every: Int = 0) {
 		guard let plan = recordPlan else { return }
 		recordWait = nil
-		recordStopBeat = nil
-		recordStopBy = nil
-		recordStopSent = false
 		let o = plan.options
 		let path = plan.url.path
 		if o.sound {	// Phase 10.3: the sound starts at the first frame (the render thread says when)
@@ -301,54 +343,28 @@ extension AppModel {
 				StripFeed.shared.setReadout("Recording without sound: " + why)
 			}
 		}
+		// all on the render thread, to the frame (2026-11-29): bars are so
+		// many frames at the tempo, and their sound exactly that long
+		var frames: Int64 = 0, seconds = 0.0, beats = 0.0, lead = 0.0
 		switch o.length {
-		case .untilStopped:
-			engine.recordMovie(toPath: path)
-			RecordClock.shared.stop()
-		case .seconds:
-			engine.recordMovie(toPath: path, frames: 0, seconds: max(o.seconds, 0.01))	// stops on that frame
-			RecordClock.shared.stop()
-		case .frames:
-			engine.recordMovie(toPath: path, frames: Int64(max(o.frames, 1)), seconds: 0)
-			RecordClock.shared.stop()
-		case .bars:	// on the beat clock; at the tempo if the beat goes
-			engine.recordMovie(toPath: path)
-			let beats = max(o.bars, 1) * 4
-			if let b = CueBeat.now() { recordStopBeat = b.count + beats }
-			recordStopBy = Date().addingTimeInterval(Double(beats) * 60 / recordTempo)
-			RecordClock.shared.start()
+		case .untilStopped: break
+		case .seconds: seconds = max(o.seconds, 0.01)
+		case .frames: frames = Int64(max(o.frames, 1))
+		case .bars:
+			beats = Double(max(o.bars, 1) * 4)
+			if o.recordsLoop { lead = o.loopLead }	// a seamless loop's lead-in
 		}
+		engine.recordMovie(toPath: path, frames: frames, seconds: seconds, beats: beats, leadBeats: lead,
+			startEvery: Int32(every), tempo: recordTempo)
+		RecordClock.shared.stop()
 		changed()
 	}
 
-	/// RecordClock's tick: starts a waiting recording when it's time, and
-	/// stops one of so many bars at its last
+	/// RecordClock's tick: starts a recording when its countdown ends (a
+	/// beat's wait and a length in bars are the render thread's)
 	func recordTick() {
-		if let wait = recordWait {
-			switch wait {
-			case .countdown(let at):
-				if Date() >= at { beginRecording() }
-			case .beat(let from, let period):
-				guard let b = CueBeat.now() else { return beginRecording() }	// the beat's lost: now
-				if b.count != from, b.place % period == 0 { beginRecording() }
-			}
-			return
-		}
-		guard let plan = recordPlan, plan.options.length == .bars, !recordStopSent else {
-			return RecordClock.shared.stop()
-		}
-		var done = false
-		if let stop = recordStopBeat, let b = CueBeat.now() {
-			done = b.count >= stop
-			if !done { recordStopBy = Date().addingTimeInterval(Double(stop - b.count) * 60 / recordTempo) }	// if the beat goes now
-		} else if let by = recordStopBy {
-			done = Date() >= by
-		}
-		if done, movieState.io == .writing {
-			recordStopSent = true
-			engine.recordMovie(toPath: nil)
-			RecordClock.shared.stop()
-		}
+		guard case .countdown(let at) = recordWait else { return RecordClock.shared.stop() }
+		if Date() >= at { beginRecording() }
 	}
 
 	/// The movie bar's line while recording or waiting to
@@ -368,12 +384,16 @@ extension AppModel {
 			case .seconds: s += " of " + Self.clock(o.seconds)
 			case .frames: return s + " · \(ms.frame) of \(o.frames) frames"
 			case .bars:
-				if let stop = recordStopBeat, let b = CueBeat.now() {
-					let bars = max(o.bars, 1)
-					let bar = min(max((b.count - (stop - bars * 4)) / 4 + 1, 1), bars)
-					s += " · bar \(bar) of \(bars)"
+				let bars = max(o.bars, 1)
+				let loop = engine.recordLoopFrames, lead = engine.recordLeadFrames
+				if loop > 0 {
+					if ms.frame < lead {
+						s += " · the lead-in, before bar 1"
+					} else {
+						s += " · bar \(min(Int((ms.frame - lead) * Int64(bars) / loop) + 1, bars)) of \(bars)"
+					}
 				} else {
-					s += " · \(o.bars) bars"
+					s += " · \(bars) bars"
 				}
 			}
 		}

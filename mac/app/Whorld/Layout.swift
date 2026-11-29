@@ -27,6 +27,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 	case modulation	// the Modulation window, a panel since 2026-11-18 (the user's request)
 	case mapping
 	case keymap		// the Key Map window, a panel since 2026-11-18 (the user's request); its raw value is the window's id
+	case movies		// the movie browser (Movies.swift; the user's request, 2026-11-29): last, so the others keep their keys
 
 	var id: String { rawValue }
 
@@ -41,6 +42,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 		case .modulation: "Modulation"
 		case .keymap: "Key Map"
 		case .patches: "Patches"
+		case .movies: "Movies"
 		}
 	}
 
@@ -78,6 +80,8 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 			"Hold a key with the pointer over the picture and scroll (two fingers up or down, or the mouse wheel) to move its control; up increases. Press ` (left of 1) over the picture to show them all on a keyboard, and again to hide it."
 		case .patches:
 			"The patches in Documents › Whorld › Patches (or a folder you choose) and its subfolders. Click one to play it; the arrow keys play each in turn. Drag patches into the Playlist to add them."
+		case .movies:
+			"The movies in Documents › Whorld › Movies (or a folder you choose) and its subfolders: each one's picture, length and whether it has sound. Double-click one (or press Return) to play it; right-click to export it as a video."
 		}
 	}
 
@@ -108,7 +112,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 		switch self {
 		case .params, .mapping, .modulation: .bottom
 		case .master, .globals, .keymap: .right
-		case .properties, .playlist, .patches: .left
+		case .properties, .playlist, .patches, .movies: .left
 		}
 	}
 
@@ -127,7 +131,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 
 	/// Tables scroll themselves (both ways); the others are forms the
 	/// workspace scrolls.
-	var scrollsItself: Bool { self == .playlist || self == .mapping || self == .modulation || self == .keymap || self == .patches }
+	var scrollsItself: Bool { self == .playlist || self == .mapping || self == .modulation || self == .keymap || self == .patches || self == .movies }
 
 	/// A form's narrowest width: it stretches to fill a wider pane (its
 	/// sliders widen) and scrolls sideways in a narrower one.
@@ -150,6 +154,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 		case .modulation: CGSize(width: 640, height: 0)	// its own content sets its height (one row of the table)
 		case .keymap: CGSize(width: 460, height: 360)	// (its window's smallest)
 		case .patches: CGSize(width: 240, height: 240)
+		case .movies: CGSize(width: 280, height: 240)
 		default: CGSize(width: 0, height: 0)
 		}
 	}

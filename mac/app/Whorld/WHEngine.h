@@ -451,6 +451,20 @@ typedef struct {
 // `seconds` at the movie's frame rate (the display's); 0 for both records
 // until stopped (Phase 10.2). It stops on exactly that frame.
 - (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds;
+// Seamless loops (2026-11-29): records starting on the frame nearest the
+// next beat (everyBeats 1) or bar (4), or now (0, or no beat), timed on the
+// render thread. Its length: frames, seconds, or beats at the beat's tempo
+// (or `tempo` without one); a recording in beats can start leadBeats
+// before the downbeat (a seamless loop's lead-in, which its end fades
+// into), and has sound exactly the beats long from the downbeat.
+// recordMovieToPath:nil calls off one still waiting.
+- (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds
+	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo;
+// the recording's frames: the loop's (0 if not in beats), its lead-in's,
+// and in all (0: until stopped)
+@property (readonly) int64_t recordLoopFrames;
+@property (readonly) int64_t recordLeadFrames;
+@property (readonly) int64_t recordTotalFrames;
 - (void)playMovieAtPath:(nullable NSString *)path paused:(BOOL)paused;	// nil stops playback
 - (void)pauseMovie:(BOOL)pause;
 - (void)seekMovie:(int64_t)frame;
@@ -483,12 +497,22 @@ typedef struct {
 // the video's; nil for none. soundStart (Phase 10.4): where in it the first
 // frame is, in seconds (-1: the frame's time in the movie, for its own).
 // frameRate: the video's, below the movie's (0: the movie's).
+// crossfade, duration, pcm (seamless loops, 2026-11-29): the range's last
+// `crossfade` frames faded over its first, the video exactly `duration`
+// seconds (0: its frames'), the sound uncompressed.
 - (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(nullable NSString *)soundPath soundStart:(double)soundStart
+	crossfade:(int64_t)crossfade duration:(double)duration pcm:(BOOL)pcm
 	frameRate:(double)frameRate codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion;
 // A movie file's frame count, rate and size, from its header, without
 // playing it. NO, with the reason, if it can't be read.
 + (BOOL)movieInfoAtPath:(NSString *)path state:(WHMovieState *)state error:(NSString * _Nullable * _Nullable)error;
+// The Movies panel (2026-11-29): one frame of a movie file drawn to fit
+// within width x height, keeping the movie's shape; NULL if it can't be read.
+// Slow (opens the movie and draws a frame): call it off the main thread,
+// one at a time.
++ (nullable CGImageRef)movieThumbnailAtPath:(NSString *)path frame:(int64_t)frame
+	width:(int)width height:(int)height CF_RETURNS_RETAINED;
 // Movie errors from the render thread (OnMovieError), on the main thread.
 @property (nonatomic, copy, nullable) void (^movieErrorHandler)(NSString *message);
 // The movie opened, closed, or changed between playing and recording (it

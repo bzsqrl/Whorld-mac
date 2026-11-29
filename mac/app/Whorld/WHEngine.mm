@@ -508,6 +508,21 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	uint64_t	_recordStartHost;	// render thread: when the recording's first frame was drawn (mach_absolute_time; 0: not recording)
 	float	_recordRate;	// its frame rate
 	int64_t	_recordFrames;	// its frames so far
+	// Seamless loops (2026-11-29): a recording waiting for its downbeat
+	// (render thread), and the exact sound of one timed in beats
+	struct PendingRecord {
+		bool	bActive = false;
+		std::string	sPath;
+		int64_t	nFrames = 0;
+		double	fSeconds = 0, fBeats = 0, fLeadBeats = 0;
+		int		nEvery = 0;	// beats between the starts it may take (1 a beat, 4 a bar; 0 now)
+		double	fTempo = 120;	// without a beat
+		double	fTarget = -1;	// the beat it starts on, once chosen
+	} _pendingRecord;
+	int64_t	_recordTotal;	// render thread: the frames it was set to record (0: until stopped)
+	uint64_t	_recordSoundHost;	// render thread: where its sound starts (the downbeat), or 0 for its first frame
+	double	_recordSoundSeconds;	// render thread: its sound's exact length (bars), or 0 for its frames'
+	std::atomic<int64_t>	_recordLoopShown, _recordLeadShown, _recordTotalShown;	// for the movie bar: the loop's frames, its lead-in's, and all of them
 	whorld::Modulator	_modulator;	// render thread
 	whorld::AutoAdvance	_autoAdvance;	// render thread
 	bool	_aaHasLast;		// render thread
@@ -622,6 +637,12 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_curRate = 0;
 		_lastMovieIO = whorld::SnapMovie::IO_CLOSED;
 		_recordLimit = 0;
+		_recordTotal = 0;
+		_recordSoundHost = 0;
+		_recordSoundSeconds = 0;
+		_recordLoopShown = 0;
+		_recordLeadShown = 0;
+		_recordTotalShown = 0;
 		_loopIn = -1;
 		_loopOut = INT64_MAX;
 		_recordStartHost = 0;
@@ -1491,6 +1512,8 @@ static uint64_t SecondsToHost(double fSeconds)
 
 - (void)recordMovieToPath:(NSString *)path
 {
+	if (!path)	// stops one waiting for its downbeat too
+		[self pushJob:[self] { _pendingRecord = PendingRecord(); }];
 	RenderCmd	cmd(WhorldBase::RC_MOVIE_RECORD);
 	cmd.m_prop.byref = path ? new std::string(path.fileSystemRepresentation) : nullptr;
 	[self pushCommand:cmd];
@@ -1500,10 +1523,90 @@ static uint64_t SecondsToHost(double fSeconds)
 {
 	std::string	sPath = path.fileSystemRepresentation;
 	[self pushJob:[self, sPath, frames, seconds] {
+		_pendingRecord = PendingRecord();
 		_engine->OnMovieRecord(&sPath);	// as RC_MOVIE_RECORD
 		uint32_t	nRate = _engine->GetFrameRate();	// the movie's (OnMovieRecord)
 		_recordLimit = frames > 0 ? frames : seconds > 0 ? std::max<int64_t>(std::llround(seconds * nRate), 1) : 0;
+		_recordTotal = _recordLimit;
+		_recordSoundHost = 0;
+		_recordSoundSeconds = 0;
+		_recordLoopShown = 0;
+		_recordLeadShown = 0;
+		_recordTotalShown = _recordTotal;
 	}];
+}
+
+- (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds
+	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo
+{
+	PendingRecord	rec;
+	rec.bActive = true;
+	rec.sPath = path.fileSystemRepresentation;
+	rec.nFrames = frames;
+	rec.fSeconds = seconds;
+	rec.fBeats = beats;
+	rec.fLeadBeats = leadBeats;
+	rec.nEvery = everyBeats;
+	rec.fTempo = tempo > 0 ? tempo : 120;
+	[self pushJob:[self, rec] {
+		_pendingRecord = rec;	// started by the frame nearest its downbeat
+	}];
+}
+
+- (int64_t)recordLoopFrames { return _recordLoopShown; }
+- (int64_t)recordLeadFrames { return _recordLeadShown; }
+- (int64_t)recordTotalFrames { return _recordTotalShown; }
+
+// Render thread, before Draw: a recording waiting for its downbeat starts
+// on the frame nearest it, so that frame is its first; one in beats is
+// that many frames at the tempo, and its sound exactly that long from the
+// downbeat (the sound recorder keeps half a second from before it). A
+// seamless loop's lead-in starts that many beats before the downbeat, the
+// sound still from the downbeat (a start a moment ahead, which the
+// recorder waits for).
+- (void)startPendingRecord:(uint64_t)nDrawHost
+{
+	PendingRecord&	rec = _pendingRecord;
+	whorld::ModSources	src;
+	WHAudioInputRead(src);
+	WHLinkRead(src);
+	bool	bBeat = src.bBeat && src.fTempo > 0;
+	double	fTempo = bBeat ? src.fTempo : rec.fTempo;
+	double	fRate = std::max<double>(_engine->GetFrameRate(), 1);
+	double	fLead = rec.fBeats > 0 ? std::max(rec.fLeadBeats, 0.0) : 0;	// beats before the downbeat
+	double	fAhead = fLead * 60 / fTempo;	// seconds from this frame to the downbeat
+	if (rec.nEvery > 0 && bBeat) {
+		double	fPos = src.fBeatPos;
+		double	fHalf = 0.5 * fTempo / 60 / fRate;	// half a frame, in beats
+		if (rec.fTarget < 0)	// the first downbeat whose lead-in this frame or later could start
+			rec.fTarget = std::ceil((fPos - fHalf + fLead) / rec.nEvery) * rec.nEvery;
+		double	fStart = rec.fTarget - fLead;
+		if (fPos < fStart - fHalf && fPos > fStart - 2.0 * rec.nEvery)	// not yet (a beat moved far back: now)
+			return;
+		fAhead = (rec.fTarget - fPos) * 60 / fTempo;	// (negative: just past)
+	}
+	int64_t	nSoundOffset = fAhead >= 0 ? int64_t(SecondsToHost(fAhead)) : -int64_t(SecondsToHost(-fAhead));
+	std::string	sPath = rec.sPath;
+	_engine->OnMovieRecord(&sPath);	// as RC_MOVIE_RECORD
+	fRate = std::max<double>(_engine->GetFrameRate(), 1);	// the movie's
+	int64_t	nLoop = 0, nLead = 0;
+	if (rec.nFrames > 0)
+		_recordLimit = rec.nFrames;
+	else if (rec.fSeconds > 0)
+		_recordLimit = std::max<int64_t>(std::llround(rec.fSeconds * fRate), 1);
+	else if (rec.fBeats > 0) {
+		nLead = std::max<int64_t>(std::llround(fAhead * fRate), 0);	// the frame nearest the downbeat
+		nLoop = std::max<int64_t>(std::llround(rec.fBeats * 60 / fTempo * fRate), 1);
+		_recordLimit = nLead + nLoop;
+	} else
+		_recordLimit = 0;
+	_recordTotal = _recordLimit;
+	_recordSoundHost = uint64_t(int64_t(nDrawHost) + nSoundOffset);
+	_recordSoundSeconds = rec.fBeats > 0 ? rec.fBeats * 60 / fTempo : 0;
+	_recordLoopShown = nLoop;
+	_recordLeadShown = nLead;
+	_recordTotalShown = _recordTotal;
+	rec = PendingRecord();
 }
 
 // ported from MainFrm.cpp CMainFrame::PlayMovie
@@ -1657,6 +1760,7 @@ static uint64_t SecondsToHost(double fSeconds)
 // live engine: the document's patch (its Fade and Invert Color; zoom 1, as
 // snapshot mode sets it), the view's size, letterbox, the ring fade curve.
 - (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(NSString *)soundPath soundStart:(double)soundStart
+	crossfade:(int64_t)crossfade duration:(double)duration pcm:(BOOL)pcm
 	frameRate:(double)frameRate codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion
 {
@@ -1704,6 +1808,9 @@ static uint64_t SecondsToHost(double fSeconds)
 				opts.sAudioPath = sSound;
 				opts.fAudioStart = soundStart;
 				opts.fFrameRate = frameRate;
+				opts.nCrossfade = crossfade;
+				opts.fDuration = duration;
+				opts.bAudioPCM = pcm;
 				auto	lastReport = std::chrono::steady_clock::now();
 				bOk = whorld::ExportMovieVideo(eng, sPath, opts, [&](int64_t nDone, int64_t nTotal) {
 					auto	now = std::chrono::steady_clock::now();
@@ -1742,6 +1849,57 @@ static uint64_t SecondsToHost(double fSeconds)
 	}
 	movie.Close();
 	return YES;
+}
+
++ (CGImageRef)movieThumbnailAtPath:(NSString *)path frame:(int64_t)frame width:(int)width height:(int)height
+{
+	// as whorld-render's --frame, at the movie's own view size, scaled to fit
+	std::string	sMovie = path.fileSystemRepresentation;
+	whorld::SnapMovie	probe;
+	if (!probe.Open(sMovie, false))
+		return NULL;
+	whorld::SizeF	szView = probe.GetTargetSize();
+	int64_t	nFrames = probe.GetFrameCount();
+	probe.Close();
+	if (nFrames <= 0 || !(szView.width > 0) || !(szView.height > 0) || width <= 0 || height <= 0)
+		return NULL;
+	// drawn at up to 480 wide, then scaled down: drawn small, the lines'
+	// smallest width fills the picture in black
+	double	fScale = std::min(width / szView.width, height / szView.height);
+	double	fDraw = std::max(fScale, std::min(480.0 / szView.width, 1.0));
+	int	w = std::max(int(std::lround(szView.width * fDraw)), 1);
+	int	h = std::max(int(std::lround(szView.height * fDraw)), 1);
+	int	tw = std::max(int(std::lround(szView.width * fScale)), 1);
+	int	th = std::max(int(std::lround(szView.height * fScale)), 1);
+	whorld::WhorldEngine	eng;
+	eng.OnResize(szView);
+	eng.OnMoviePlay(&sMovie, true);	// paused; enters snapshot mode
+	if (eng.GetMovieState().nIOState != whorld::SnapMovie::IO_READ)
+		return NULL;
+	int64_t	iFrame = std::min(std::max<int64_t>(frame, 0), nFrames - 1);
+	if (!eng.MovieExportStart(iFrame) || !eng.MovieExportStep())
+		return NULL;
+	uint32_t	nFlags = whorld::WhorldBase::EF_SCALE_FIT_BOTH;
+	whorld::IntSize	sz = eng.GetCaptureSize(nFlags, whorld::IntSize{w, h});
+	whorld::CGBitmapRenderer	r(sz.cx, sz.cy, 1);
+	r.BeginFrame();
+	eng.DrawCapture(r, nFlags, whorld::IntSize{w, h});
+	r.EndFrame();
+	CGImageRef	drawn = CGBitmapContextCreateImage(r.GetContext());
+	if (!drawn || (tw == w && th == h))
+		return drawn;
+	CGColorSpaceRef	cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	CGContextRef	ctx = CGBitmapContextCreate(NULL, tw, th, 8, 0, cs, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+	CGColorSpaceRelease(cs);
+	CGImageRef	thumb = NULL;
+	if (ctx) {
+		CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+		CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), drawn);
+		thumb = CGBitmapContextCreateImage(ctx);
+		CGContextRelease(ctx);
+	}
+	CGImageRelease(drawn);
+	return thumb;
 }
 
 - (void)cancelMovieExport
@@ -2553,6 +2711,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		}
 		auto	t0 = std::chrono::steady_clock::now();
 		uint64_t	nDrawHost = mach_absolute_time();	// Phase 10.3: a recording's frame times
+		if (_pendingRecord.bActive)
+			[self startPendingRecord:nDrawHost];
 		IOSurfaceRef	image = pSurf->surface;
 		IOSurfaceIncrementUseCount(image);	// claimed until replaced on the layer
 		CFRetain(image);
@@ -2625,7 +2785,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			if (!_recordStartHost) {	// its first frame, just written: the sound starts here
 				_recordStartHost = nDrawHost;
 				_recordRate = movieState.fFrameRate;
-				WHAudioInputMovieStarted(nDrawHost);
+				WHAudioInputMovieStarted(_recordSoundHost ? _recordSoundHost : nDrawHost);
 			} else if (_recordRate > 0) {
 				// frames due by this one's time; missed ones are this frame
 				// again, so the movie lasts as long as it was recorded
@@ -2650,9 +2810,13 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			}
 		}
 		if (movieState.nIOState != whorld::SnapMovie::IO_WRITE && _recordStartHost) {	// it stopped: the sound too, at its last frame's end
-			if (_recordRate > 0)
-				WHAudioInputMovieStopped(_recordStartHost + SecondsToHost(double(_recordFrames) / _recordRate));
+			if (_recordSoundSeconds > 0 && _recordTotal > 0 && _recordFrames >= _recordTotal)	// all its bars: exactly
+				WHAudioInputMovieStopped(_recordSoundHost + SecondsToHost(_recordSoundSeconds));
+			else if (_recordRate > 0)
+				WHAudioInputMovieStopped((_recordSoundHost ? _recordSoundHost : _recordStartHost) + SecondsToHost(double(_recordFrames) / _recordRate));
 			_recordStartHost = 0;
+			_recordSoundHost = 0;
+			_recordSoundSeconds = 0;
 		}
 		{
 			std::lock_guard<std::mutex>	lock(_mutex);

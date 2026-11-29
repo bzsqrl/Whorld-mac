@@ -8,6 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 import AppKit
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -306,6 +307,17 @@ extension AppModel {
 		movieIn = nil
 		movieOut = nil
 		engine.playMovie(atPath: url.path, paused: false)	// start playback
+		noteRecentMovie(url)	// File > Movie > Recent Movies
+		// a loop recording's last loop frame: Loop goes round the loop alone
+		var ms = WHMovieState()
+		if WHEngine.movieInfo(atPath: url.path, state: &ms, error: nil),
+			let info = MovieExportOptions.loopInfo(of: url, frameCount: ms.frameCount, frameRate: ms.frameRate) {
+			playingLoop = info.crossfade...(ms.frameCount - 1)	// after the lead-in
+		} else {
+			playingLoop = nil
+		}
+		syncMovieLoop()
+		movieSound.start(url)	// its recorded sound, if any
 		changed()
 	}
 
@@ -335,12 +347,35 @@ extension AppModel {
 	static let movieLoopKey = "Movie_bLoop"
 
 	/// the bridge loops the playing movie between the points, or all of it
+	/// (a loop recording: its loop, without the lead-in recorded to fade into)
 	func syncMovieLoop() {
 		if movieLoop {
-			engine.setMovieLoopFrom(movieIn ?? 0, to: movieOut ?? Int64.max)
+			engine.setMovieLoopFrom(movieIn ?? playingLoop?.lowerBound ?? 0, to: movieOut ?? Int64.max)
 		} else {
 			engine.setMovieLoopFrom(-1, to: Int64.max)
 		}
+	}
+
+	/// The movie's sound keeps a loop's time (MovieSound): the picture's
+	/// next wrap a frame sooner (1: it's behind) or later (-1); false if it
+	/// can't (the movie has no frame past the out point)
+	func nudgeMovieLoop(_ frames: Int) -> Bool {
+		guard movieLoop else { return false }
+		let a = movieIn ?? playingLoop?.lowerBound ?? 0
+		let b = movieOut ?? max(movieState.frameCount - 1, 0)
+		if frames > 0 {
+			guard a + 1 <= b else { return false }
+			engine.setMovieLoopFrom(a + 1, to: b)
+		} else {
+			if b + 1 < movieState.frameCount {
+				engine.setMovieLoopFrom(a, to: b + 1)
+			} else if a > 0 {
+				engine.setMovieLoopFrom(a - 1, to: b)
+			} else {
+				return false
+			}
+		}
+		return true
 	}
 
 	/// the movie frame showing
@@ -472,6 +507,15 @@ extension AppModel {
 		}
 	}
 
+	/// The Movies panel's Export as Video: one movie's dialog, or the batch
+	func exportMovieVideos(_ movies: [URL]) {
+		if movies.count == 1 {
+			exportVideo(of: movies[0])
+		} else if !movies.isEmpty {
+			exportVideos(of: movies)
+		}
+	}
+
 	/// A movie's recorded sound (Phase 10.3): the WAV beside it, named as
 	/// it is, if there's one
 	nonisolated static func soundURL(of movie: URL) -> URL? {
@@ -510,6 +554,7 @@ extension AppModel {
 		guard let ms = movieInfo(movie) else { return }
 		var opts = MovieExportOptions.video(ms)
 		opts.hasSound = Self.soundURL(of: movie) != nil
+		opts.loopInfo = MovieExportOptions.loopInfo(of: movie, frameCount: ms.frameCount, frameRate: ms.frameRate)
 		if movie == playingMovieURL, movieIn != nil || movieOut != nil {	// between the in and out points
 			opts.allFrames = false
 			opts.start = movieIn ?? 0
@@ -521,7 +566,7 @@ extension AppModel {
 		panel.allowedContentTypes = [.quickTimeMovie]
 		panel.nameFieldStringValue = movie.deletingPathExtension().lastPathComponent + ".mov"
 		panel.directoryURL = exportFolder
-		panel.accessoryView = videoOptionsView(opts, height: 180) { opts = $0 }
+		panel.accessoryView = videoOptionsView(opts, height: 230) { opts = $0 }
 		guard panel.runModal() == .OK, let url = panel.url else { return }
 		opts.saveVideo()
 		enqueueVideo(VideoExportJob(movie: movie, output: url, options: opts))
@@ -535,6 +580,7 @@ extension AppModel {
 		var opts = MovieExportOptions.video(first.1)
 		opts.batch = true
 		opts.hasSound = infos.contains { Self.soundURL(of: $0.0) != nil }
+		opts.loopInfo = infos.lazy.compactMap { MovieExportOptions.loopInfo(of: $0.0, frameCount: $0.1.frameCount, frameRate: $0.1.frameRate) }.first
 		let panel = NSOpenPanel()
 		panel.title = "Export Movies as Videos"
 		panel.message = "Choose a folder for the \(infos.count) videos. Each is named after its movie."
@@ -543,7 +589,7 @@ extension AppModel {
 		panel.canChooseFiles = false
 		panel.canCreateDirectories = true
 		panel.directoryURL = exportFolder
-		panel.accessoryView = videoOptionsView(opts, height: 140) { opts = $0 }
+		panel.accessoryView = videoOptionsView(opts, height: 190) { opts = $0 }
 		panel.isAccessoryViewDisclosed = true
 		guard panel.runModal() == .OK, let folder = panel.url else { return }
 		opts.saveVideo()
@@ -574,7 +620,15 @@ extension AppModel {
 		if io != .reading, movieIn != nil || movieOut != nil {	// the movie closed: its points go
 			clearMovieInOut()
 		}
-		if io != .reading { editingMovieTime = false }
+		if io != .reading {
+			editingMovieTime = false
+			movieSound.stop()
+		}
+		if io == .writing, case .beat = recordWait { recordWait = nil }	// its downbeat came
+		if lastMovieIO == .writing, io != .writing {	// a new movie: the Movies panel and Recent Movies
+			if let url = recordPlan?.url, FileManager.default.fileExists(atPath: url.path) { noteRecentMovie(url) }
+			MovieBrowserStore.shared.reload()
+		}
 		if lastMovieIO == .writing, io != .writing, let plan = recordPlan {
 			recordPlan = nil
 			DispatchQueue.main.async { [weak self] in self?.recordingEnded(plan) }
@@ -589,12 +643,13 @@ extension AppModel {
 		guard promptingForExport, let ms = movieInfo(movie, quiet: true) else { return }
 		var opts = MovieExportOptions.video(ms)
 		opts.hasSound = Self.soundURL(of: movie) != nil
+		opts.loopInfo = MovieExportOptions.loopInfo(of: movie, frameCount: ms.frameCount, frameRate: ms.frameRate)
 		let folder = exportFolder
 		let a = NSAlert()
 		a.messageText = "Export “\(movie.deletingPathExtension().lastPathComponent)” as a video?"
 		a.informativeText = String(format: "The movie is saved in %@. The video goes to %@.",
 			movie.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
-		a.accessoryView = videoOptionsView(opts, height: 180) { opts = $0 }
+		a.accessoryView = videoOptionsView(opts, height: 230) { opts = $0 }
 		a.addButton(withTitle: "Export Video")
 		a.addButton(withTitle: "Not Now")
 		a.showsSuppressionButton = true
@@ -626,12 +681,26 @@ extension AppModel {
 		guard videoExporting == nil, movieExportProgress == nil, !videoExportQueue.isEmpty else { return }
 		let job = videoExportQueue.removeFirst()
 		videoExporting = job
-		let o = job.options
-		let (start, end) = o.range
-		let total = o.videoFrames(start, end)	// at its frame rate (Phase 10.4)
+		var o = job.options
+		o.hasSound = Self.soundURL(of: job.movie) != nil
+		o.loopInfo = MovieExportOptions.loopInfo(of: job.movie, frameCount: o.frameCount, frameRate: o.frameRate)
+		var (start, end) = o.range
+		var total = o.videoFrames(start, end)	// at its frame rate (Phase 10.4)
+		var fade: Int64 = 0, duration = 0.0
+		if o.makesLoop, let info = o.loopInfo {	// a seamless loop (2026-11-29): all of it
+			(start, end) = (0, max(o.frameCount - 1, 0))
+			fade = info.crossfade
+			duration = info.seconds
+			total = o.loopVideoFrames(info)
+		}
 		movieExportProgress = (0, total)
 		let sound = o.soundFile(for: job.movie)	// the movie's (10.3), or music (10.4)
-		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound?.path, soundStart: sound?.start ?? -1,
+		var soundStart = sound?.start ?? -1
+		if soundStart < 0, !o.makesLoop, let info = o.loopInfo, o.frameRate > 0 {	// a loop recording's sound starts after its lead-in
+			soundStart = max(Double(start - info.crossfade) / Double(o.frameRate), 0)
+		}
+		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound?.path, soundStart: soundStart,
+			crossfade: fade, duration: duration, pcm: o.makesLoop || o.uncompressedSound,
 			frameRate: o.effectiveRate, codec: o.codec, start: start, end: end,
 			flags: o.flags, width: Int32(o.size.width), height: Int32(o.size.height),
 			progress: { [weak self] done in
@@ -1316,6 +1385,22 @@ struct MovieExportOptions {
 	var musicPath = ""
 	var musicStart = 0.0	// seconds into the music at the first frame
 	var outRate = 0.0	// Phase 10.4: the video's frame rate, below the movie's; 0: the movie's
+	/// Seamless loops (2026-11-29): a loop recording's end faded into its
+	/// lead-in, the video exactly its sound's length (an app setting)
+	var loop = true
+	/// the movie's loop, if it's a loop recording (one of them, for a batch)
+	var loopInfo: LoopInfo?
+	/// uncompressed sound (always for a loop: AAC pads its ends)
+	var uncompressedSound = false
+	/// a loop recording, found from its sound: the sound is exactly the
+	/// loop, from the downbeat; the frames before it the lead-in recorded
+	/// for its end to fade into
+	struct LoopInfo {
+		let crossfade: Int64	// frames
+		let seconds: Double	// the loop's exact length
+	}
+	/// the export makes a seamless loop: on, a loop recording, its own sound
+	var makesLoop: Bool { loop && loopInfo != nil && sound == .movie && hasSound }
 	var start: Int64 = 0
 	var end: Int64
 	let frameCount: Int64
@@ -1346,7 +1431,30 @@ struct MovieExportOptions {
 		o.musicPath = d.string(forKey: "Video_sMusicPath") ?? ""
 		o.musicStart = d.double(forKey: "Video_fMusicStart")
 		o.outRate = d.double(forKey: "Video_fFrameRate")
+		o.loop = d.object(forKey: "Video_bLoop") as? Bool ?? true
+		o.uncompressedSound = d.bool(forKey: "Video_bUncompressedSound")
 		return o
+	}
+
+	/// A loop recording's loop (Record Movie's Seamless loop): its sound
+	/// shorter than its frames by the lead-in; nil for any other movie
+	nonisolated static func loopInfo(of movie: URL, frameCount: Int64, frameRate: Float) -> LoopInfo? {
+		guard frameRate > 0, let wav = AppModel.soundURL(of: movie),
+			let file = try? AVAudioFile(forReading: wav), file.fileFormat.sampleRate > 0 else { return nil }
+		let seconds = Double(file.length) / file.fileFormat.sampleRate
+		let loopFrames = Int64((seconds * Double(frameRate)).rounded())
+		let lead = frameCount - loopFrames
+		return lead >= 2 && loopFrames >= 2 ? LoopInfo(crossfade: lead, seconds: seconds) : nil
+	}
+
+	/// a loop's video frames, as ExportMovieVideo counts them
+	func loopVideoFrames(_ info: LoopInfo) -> Int64 {
+		let rate = Double(frameRate)
+		let r = effectiveRate > 0 ? effectiveRate : rate
+		let loopFrames = frameCount - info.crossfade
+		let fit = Int64((info.seconds * r - 1e-9).rounded(.up))
+		let have = Int64((Double(loopFrames - 1) / (rate / r) + 1e-9).rounded(.down)) + 1
+		return max(min(fit, have), 1)
 	}
 
 	/// The frame rates a video can have, below the movie's (0: the movie's)
@@ -1384,6 +1492,8 @@ struct MovieExportOptions {
 		d.set(musicPath, forKey: "Video_sMusicPath")
 		d.set(musicStart, forKey: "Video_fMusicStart")
 		d.set(outRate, forKey: "Video_fFrameRate")
+		d.set(loop, forKey: "Video_bLoop")
+		d.set(uncompressedSound, forKey: "Video_bUncompressedSound")
 	}
 
 	/// the same choices for another movie (a batch): its size and all its frames
@@ -1399,6 +1509,8 @@ struct MovieExportOptions {
 		o.musicPath = musicPath
 		o.musicStart = musicStart
 		o.outRate = outRate
+		o.loop = loop
+		o.uncompressedSound = uncompressedSound
 		return o
 	}
 
@@ -1498,6 +1610,18 @@ struct MovieExportRows: View {
 					Text("A music file").tag(MovieExportOptions.Sound.music)
 					Text("None").tag(MovieExportOptions.Sound.none)
 				}
+				if options.sound != .none && (options.sound == .music || options.hasSound) {
+					Toggle(options.makesLoop ? "Uncompressed sound (a loop always is)" : "Uncompressed sound", isOn: Binding(
+						get: { options.uncompressedSound || options.makesLoop }, set: { options.uncompressedSound = $0 }))
+						.disabled(options.makesLoop)
+						.help("Linear PCM, not AAC: larger, but exact to the sample, with no padding at its ends")
+				}
+				if let info = options.loopInfo, options.sound == .movie, options.hasSound {	// a loop recording (2026-11-29)
+					Toggle(options.batch ? "Seamless loops, for loop recordings" :
+						String(format: "Seamless loop: fade the last %lld frames (%.2f s) into the lead-in", info.crossfade, Double(info.crossfade) / Double(max(options.frameRate, 1))),
+						isOn: $options.loop)
+						.help("The movie was recorded as a seamless loop: the video starts on the downbeat, its end fades into the lead-in recorded before it, and it's exactly the bars long, so it loops without a jump or a stumble")
+				}
 				if options.sound == .music {
 					LabeledContent("Music") {
 						HStack(spacing: 8) {
@@ -1516,10 +1640,10 @@ struct MovieExportRows: View {
 					}
 				}
 			}
-			if !options.batch && options.showsRange {
+			if !options.batch && options.showsRange && !options.makesLoop {	// a loop is all of it
 				Toggle("All \(options.frameCount) frames (\(time(options.frameCount)))", isOn: $options.allFrames)
 			}
-			if !options.allFrames && !options.batch && options.showsRange {
+			if !options.allFrames && !options.batch && options.showsRange && !options.makesLoop {
 				LabeledContent("Frames") {	// a set width, so the options fit their dialog (Phase 10.4)
 					HStack(spacing: 6) {
 						TextField("Start frame", value: $options.start, format: .number.grouping(.never))
@@ -1669,6 +1793,14 @@ struct MovieBar: View {
 								.buttonStyle(.borderless)
 								.help("Clear the in and out points")
 								.accessibilityLabel("Clear the in and out points")
+						}
+						if model.movieSound.hasSound {	// the movie's recorded sound, on or off
+							Toggle(isOn: $model.movieSoundOn) {
+								Image(systemName: model.movieSoundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+							}
+							.toggleStyle(.button)
+							.help(model.movieSoundOn ? "Mute the movie's sound" : "Play the movie's sound")
+							.accessibilityLabel("Movie sound")
 						}
 						Toggle(isOn: $model.movieLoop) { Image(systemName: "repeat") }
 							.toggleStyle(.button)

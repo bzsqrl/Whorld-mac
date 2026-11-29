@@ -33,6 +33,7 @@ struct PanelBody: View {
 		case .modulation: ModulationView()
 		case .keymap: KeyMapView()
 		case .patches: PatchBrowserPanel()
+		case .movies: MoviesPanel()
 		}
 	}
 }

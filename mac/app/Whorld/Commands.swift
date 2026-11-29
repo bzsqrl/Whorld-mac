@@ -147,6 +147,17 @@ struct WhorldCommands: Commands {
 				Button(ms.io == .reading ? "Stop Playing" : "Play Movie…") { model.togglePlayMovie() }
 					.keyboardShortcut("r", modifiers: [.command, .shift])	// beside Record's Command-R (the user's shortcut review, 2026-11-24)
 					.disabled(ms.io == .writing)
+				// played or recorded lately (Movies.swift; the user's request, 2026-11-29)
+				Menu("Recent Movies") {
+					let recent = model.recentMovies
+					ForEach(recent, id: \.self) { url in
+						Button(url.deletingPathExtension().lastPathComponent) { model.playMovie(url) }
+					}
+					Divider()
+					Button("Clear Menu") { model.clearRecentMovies() }
+						.disabled(recent.isEmpty)
+				}
+				.disabled(ms.io == .writing)
 				Button("Rewind") { model.rewindMovie() }
 					.keyboardShortcut(.home, modifiers: .command)
 					.disabled(ms.io != .reading)
@@ -176,6 +187,7 @@ struct WhorldCommands: Commands {
 					.disabled(ms.io != .reading)
 				Button("Clear In and Out") { model.clearMovieInOut() }
 					.disabled(ms.io != .reading || (model.movieIn == nil && model.movieOut == nil))
+				Toggle("Play Movie Sound", isOn: Binding(get: { model.movieSoundOn }, set: { model.movieSoundOn = $0 }))
 				Toggle("Loop Between In and Out", isOn: Binding(get: { model.movieLoop }, set: { model.movieLoop = $0 }))
 					.keyboardShortcut("l", modifiers: .option)
 			}
