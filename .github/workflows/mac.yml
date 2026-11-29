@@ -15,6 +15,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Submodules for HAP export
+        # the renderer compiles them (mac/renderer/hap/HapLibraries.cpp);
+        # Syphon and Link are the app's alone
+        run: git submodule update --init mac/third_party/hap mac/third_party/snappy mac/third_party/bc7enc
       - name: Configure
         run: cmake -S mac -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build

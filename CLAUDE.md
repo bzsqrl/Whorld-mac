@@ -21,7 +21,7 @@ License: GPLv3. Every new file gets a GPLv3 header and keeps the original copyri
 
 These commands are created in Phase 0 of the plan. Keep this section accurate as the build changes.
 
-- Engine + tests: `cmake -S mac -B build && cmake --build build && ctest --test-dir build --output-on-failure` (`build/` defaults to Debug)
+- Engine + tests: `cmake -S mac -B build && cmake --build build && ctest --test-dir build --output-on-failure` (`build/` defaults to Debug); on macOS the renderer needs the HAP submodules (`git submodule update --init mac/third_party/hap mac/third_party/snappy mac/third_party/bc7enc`)
 - Timing: use an optimized tree, `cmake -S mac -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release`; Debug CPU code runs about 10× slower. Metal timings: `build-release/renderer/tests/spike_metal --samples 0 --no-golden --patches name1,name2` (full screen; `--aa 1` forces antialiasing; see PORT_PLAN Phase 8)
 - Metal tests: `test_metal` checks the Windows golden images and every sample patch against Core Graphics (every third patch in a Debug build); it skips where there's no Apple GPU; `WHORLD_NO_METAL=1` (tests or app) acts as if there were none, to try the Intel fallback
 - Render a frame: `build/tools/whorld-render <file.whp|file.whs> --out frame.png` (run with no arguments for options); `--metal` draws it with Metal, `--antialias 0|1` overrides antialiasing, and a snapshot with `--as-shown --size WxH` is drawn as the window shows it (not as an export, which always antialiases)
