@@ -472,4 +472,148 @@ TEST(MovieSoundStartsAtTheFirstFrame) {
 	fs::remove(out);
 }
 
+// Seamless loops (2026-11-29): 144 frames of the 144 fps sample, the first
+// 24 a lead-in before the downbeat, are a 120-frame video from movie frame
+// 24, exactly the loop's length (between frames, so the last is held to
+// it); its last 24 fade into the lead-in: frame 108 about half movie frame
+// 12 over 132, frame 119 mostly 23 (which leads to the first, 24)
+TEST(SeamlessLoopFadesIntoTheLeadIn) {
+	if (!fs::exists(SampleMovie()))
+		return;
+	fs::path	out = fs::temp_directory_path() / "whorld_test_loop.mov";
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{256, 192});
+	std::string	sPath = SampleMovie().string();
+	eng.OnMoviePlay(&sPath, true);
+	VideoExportOptions	opts;
+	opts.codec = VideoWriter::CODEC_PRORES_4444;
+	opts.bMetal = CanUseMetal();
+	opts.nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	opts.szImage = IntSize{256, 192};
+	opts.nStartFrame = 0;
+	opts.nEndFrame = 143;
+	opts.nCrossfade = 24;
+	opts.fDuration = 120.4 / 144;
+	std::string	err;
+	int64_t	nTotal = 0;
+	bool	bOk = ExportMovieVideo(eng, out.string(), opts, [&](int64_t, int64_t t) { nTotal = t; return true; }, &err);
+	if (!bOk)
+		std::fprintf(stderr, "  %s\n", err.c_str());
+	CHECK(bOk);
+	CHECK_EQ(nTotal, int64_t(120));
+	IntSize	sz{256, 192};
+	uint32_t	nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	auto	movie = [&](int64_t i) { return RenderMovieFrame(i, sz, nFlags, opts.bMetal); };
+	auto	frame = [&](int i) { VideoInfo info; CHECK(ReadVideo(out, i, info)); return info; };
+	VideoInfo	first = frame(0);
+	CHECK_EQ(first.nFrames, 120);
+	std::printf("  loop: %d frames, %.4f s (wanted %.4f)\n", first.nFrames, first.fDuration, opts.fDuration);
+	CHECK_NEAR(first.fDuration, opts.fDuration, 1e-3);
+	ImageDiff	d0 = CompareImages(movie(24), first.frame, 32);
+	std::printf("  frame 0 vs movie frame 24 (the downbeat): mean %.2f\n", d0.fMeanAbs);
+	CHECK(d0.fMeanAbs <= 4);	// ProRes at this small size: about 3
+	ImageDiff	d30 = CompareImages(movie(54), frame(30).frame, 32);
+	std::printf("  frame 30 vs movie frame 54: mean %.2f\n", d30.fMeanAbs);
+	CHECK(d30.fMeanAbs <= 4);
+	ImageRGBA	m12 = movie(12), m132 = movie(132);	// 12.5 / 24 = 52% of frame 12 over frame 132
+	ImageRGBA	mix = m132;
+	for (size_t i = 0; i < mix.aPixel.size(); i++)
+		mix.aPixel[i] = uint8_t(std::lround(m132.aPixel[i] + (double(m12.aPixel[i]) - m132.aPixel[i]) * (12.5 / 24)));
+	ImageRGBA	f108 = frame(108).frame;
+	ImageDiff	dMix = CompareImages(mix, f108, 32), dPlain = CompareImages(m132, f108, 32);
+	std::printf("  frame 108 vs the blend: mean %.2f; vs movie frame 132 alone: mean %.2f\n", dMix.fMeanAbs, dPlain.fMeanAbs);
+	CHECK(dMix.fMeanAbs <= 4);
+	CHECK(dMix.fMeanAbs < dPlain.fMeanAbs);
+	ImageRGBA	f119 = frame(119).frame;
+	ImageDiff	dLead = CompareImages(movie(23), f119, 32), dLoop = CompareImages(movie(143), f119, 32);
+	std::printf("  frame 119 vs movie frame 23 (the lead-in's last): mean %.2f; vs 143: mean %.2f\n", dLead.fMeanAbs, dLoop.fMeanAbs);
+	CHECK(dLead.fMeanAbs <= 4);
+	CHECK(dLead.fMeanAbs * 3 < dLoop.fMeanAbs);
+	fs::remove(out);
+}
+
+// Seamless loops: uncompressed sound, exactly the loop's length (AAC's
+// padding would leave a gap where a player loops it)
+TEST(LoopSoundIsUncompressedAndExact) {
+	if (!fs::exists(SampleMovie()))
+		return;
+	fs::path	wav = fs::temp_directory_path() / "whorld_test_loop.wav";
+	fs::path	out = fs::temp_directory_path() / "whorld_test_loop_sound.mov";
+	const double	fRate = 48000, fLength = 120.4 / 144;
+	{
+		AVAudioFormat	*fmt = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:fRate channels:2];
+		NSError	*err = nil;
+		AVAudioFile	*file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:@(wav.c_str())]
+			settings:@{AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(fRate), AVNumberOfChannelsKey: @2,
+				AVLinearPCMBitDepthKey: @24, AVLinearPCMIsFloatKey: @NO} error:&err];
+		CHECK(file != nil);
+		AVAudioFrameCount	n = AVAudioFrameCount(std::llround(fLength * fRate));
+		AVAudioPCMBuffer	*buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:fmt frameCapacity:n];
+		buf.frameLength = n;
+		for (AVAudioFrameCount i = 0; i < n; i++)
+			buf.floatChannelData[0][i] = buf.floatChannelData[1][i] = float(0.5 * std::sin(2 * M_PI * 440 * i / fRate));
+		CHECK([file writeFromBuffer:buf error:&err]);
+	}
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{256, 192});
+	std::string	sPath = SampleMovie().string();
+	eng.OnMoviePlay(&sPath, true);
+	VideoExportOptions	opts;
+	opts.codec = VideoWriter::CODEC_H264;
+	opts.bMetal = CanUseMetal();
+	opts.nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	opts.szImage = IntSize{256, 192};
+	opts.nStartFrame = 0;
+	opts.nEndFrame = 143;
+	opts.nCrossfade = 24;
+	opts.fDuration = fLength;
+	opts.sAudioPath = wav.string();
+	opts.bAudioPCM = true;
+	std::string	err;
+	bool	bOk = ExportMovieVideo(eng, out.string(), opts, nullptr, &err);
+	if (!bOk)
+		std::fprintf(stderr, "  %s\n", err.c_str());
+	CHECK(bOk);
+	AVURLAsset	*asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(out.c_str())] options:nil];
+	__block NSArray<AVAssetTrack *>	*tracks = nil;
+	dispatch_semaphore_t	done = dispatch_semaphore_create(0);
+	[asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *a, NSError *) {
+		tracks = a;
+		dispatch_semaphore_signal(done);
+	}];
+	dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+	CHECK_EQ(int(tracks.count), 1);
+	if (tracks.count != 1)
+		return;
+	CMFormatDescriptionRef	desc = (__bridge CMFormatDescriptionRef)tracks[0].formatDescriptions.firstObject;
+	CHECK_EQ(int(CMFormatDescriptionGetMediaSubType(desc)), int(kAudioFormatLinearPCM));
+	AVAssetReader	*reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
+	AVAssetReaderTrackOutput	*output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:tracks[0] outputSettings:@{
+		AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(fRate), AVNumberOfChannelsKey: @1,
+		AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO}];
+	[reader addOutput:output];
+	CHECK([reader startReading]);
+	size_t	nSamples = 0;
+	float	fFirst = 0;
+	while (CMSampleBufferRef sb = [output copyNextSampleBuffer]) {
+		CMBlockBufferRef	block = CMSampleBufferGetDataBuffer(sb);
+		if (nSamples == 0 && CMBlockBufferGetDataLength(block) >= 8 * sizeof(float)) {
+			float	a[8];
+			CMBlockBufferCopyDataBytes(block, 0, sizeof(a), a);
+			fFirst = std::fabs(a[4]);	// the tone from its first sample: no priming silence
+		}
+		nSamples += CMBlockBufferGetDataLength(block) / sizeof(float);
+		CFRelease(sb);
+	}
+	VideoInfo	info;
+	CHECK(ReadVideo(out, 0, info));
+	std::printf("  loop sound: %zu samples (wanted %lld), video %.4f s, first samples %.3f\n",
+		nSamples, std::llround(fLength * fRate), info.fDuration, fFirst);
+	CHECK(std::llabs(int64_t(nSamples) - std::llround(fLength * fRate)) <= 1);
+	CHECK_NEAR(info.fDuration, fLength, 1e-3);
+	CHECK(fFirst > 0.05);
+	fs::remove(wav);
+	fs::remove(out);
+}
+
 int main() { return RunAllTests(); }

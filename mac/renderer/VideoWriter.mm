@@ -32,6 +32,8 @@ struct VideoWriter::Impl {
 	int64_t	nTicksPerFrame = 0;
 	int64_t	iFrame = 0;
 	CVPixelBufferRef	pixelBuffer = nullptr;	// frame being drawn
+	bool	bFrameDone = false;	// its drawing finished (BeginBlend)
+	CVPixelBufferRef	blendBuffer = nullptr;	// the picture BeginBlend draws, to mix over it
 	std::unique_ptr<CGBitmapRenderer>	renderer;	// Core Graphics: one per frame, over its pixel buffer
 	std::unique_ptr<MetalRenderer>	metal;	// Metal: one for the whole movie, drawing into each pixel buffer's IOSurface
 	AVAssetWriterInput	*audioInput = nil;
@@ -67,6 +69,40 @@ struct VideoWriter::Impl {
 		audioQueue.clear();
 	}
 
+	// the drawing into a pixel buffer done (Core Graphics unlocks it)
+	void FinishDrawing(CVPixelBufferRef buffer)
+	{
+		if (renderer) {
+			renderer->EndFrame();
+			renderer.reset();
+			CVPixelBufferUnlockBaseAddress(buffer, 0);
+		} else if (metal) {
+			metal->EndFrame();
+			metal->WaitUntilDone();	// the frame is in the pixel buffer
+			metal->SetTargetSurface(nullptr);
+		}
+	}
+
+	// a renderer drawing into a pixel buffer, its frame begun
+	IRenderer* StartDrawing(CVPixelBufferRef buffer)
+	{
+		if (metal) {	// the pixel buffers are IOSurface-backed BGRA (see Open)
+			IOSurfaceRef	surface = CVPixelBufferGetIOSurface(buffer);
+			if (surface && metal->SetTargetSurface(surface)) {
+				metal->BeginFrame();
+				return metal.get();
+			}
+			metal.reset();	// can't draw into it: Core Graphics from here on
+		}
+		CVPixelBufferLockBaseAddress(buffer, 0);
+		renderer = std::make_unique<CGBitmapRenderer>(
+			static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(buffer)), nWidth, nHeight,
+			CVPixelBufferGetBytesPerRow(buffer), 1);
+		renderer->SetDeferred(true);
+		renderer->BeginFrame();
+		return renderer.get();
+	}
+
 	static bool Fail(std::string* pError, NSString *msg)
 	{
 		if (pError)
@@ -99,7 +135,7 @@ int VideoWriter::GetWidth() const { return m_pImpl->nWidth; }
 int VideoWriter::GetHeight() const { return m_pImpl->nHeight; }
 
 bool VideoWriter::Open(const std::string& sPath, int nWidth, int nHeight, double fFrameRate, Codec codec,
-	std::string* pError, double fAudioRate, bool bAllowMetal)
+	std::string* pError, double fAudioRate, bool bAllowMetal, bool bAudioPCM)
 {
 	Impl&	d = *m_pImpl;
 	d.nWidth = nWidth & ~1;
@@ -163,13 +199,23 @@ bool VideoWriter::Open(const std::string& sPath, int nWidth, int nHeight, double
 	if (fAudioRate > 0) {
 		AudioChannelLayout	layout = {};
 		layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo;
-		d.audioInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{
+		NSDictionary	*audio = bAudioPCM ? @{	// uncompressed: sample-exact ends
+			AVFormatIDKey: @(kAudioFormatLinearPCM),
+			AVSampleRateKey: @(fAudioRate),
+			AVNumberOfChannelsKey: @2,
+			AVChannelLayoutKey: [NSData dataWithBytes:&layout length:sizeof(layout)],
+			AVLinearPCMBitDepthKey: @24,
+			AVLinearPCMIsFloatKey: @NO,
+			AVLinearPCMIsBigEndianKey: @NO,
+			AVLinearPCMIsNonInterleaved: @NO,
+		} : @{
 			AVFormatIDKey: @(kAudioFormatMPEG4AAC),
 			AVSampleRateKey: @(fAudioRate),
 			AVNumberOfChannelsKey: @2,
 			AVChannelLayoutKey: [NSData dataWithBytes:&layout length:sizeof(layout)],
 			AVEncoderBitRateKey: @256000,
-		}];
+		};
+		d.audioInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:audio];
 		d.audioInput.expectsMediaDataInRealTime = NO;
 		if (![d.writer canAddInput:d.audioInput])
 			return Impl::Fail(pError, @"Can't add the audio track.");
@@ -198,21 +244,50 @@ IRenderer* VideoWriter::BeginFrame()
 	CVPixelBufferPoolRef	pool = d.adaptor.pixelBufferPool;
 	if (!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &d.pixelBuffer) != kCVReturnSuccess)
 		return nullptr;
-	if (d.metal) {	// the pixel buffers are IOSurface-backed BGRA (see Open)
-		IOSurfaceRef	surface = CVPixelBufferGetIOSurface(d.pixelBuffer);
-		if (surface && d.metal->SetTargetSurface(surface)) {
-			d.metal->BeginFrame();
-			return d.metal.get();
-		}
-		d.metal.reset();	// can't draw into it: Core Graphics from here on
+	d.bFrameDone = false;
+	return d.StartDrawing(d.pixelBuffer);
+}
+
+IRenderer* VideoWriter::BeginBlend()
+{
+	Impl&	d = *m_pImpl;
+	if (!d.pixelBuffer || d.bFrameDone || d.blendBuffer)
+		return nullptr;
+	d.FinishDrawing(d.pixelBuffer);
+	d.bFrameDone = true;
+	CVPixelBufferPoolRef	pool = d.adaptor.pixelBufferPool;
+	if (!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &d.blendBuffer) != kCVReturnSuccess) {
+		d.blendBuffer = nullptr;
+		return nullptr;
 	}
+	return d.StartDrawing(d.blendBuffer);
+}
+
+bool VideoWriter::EndBlend(double fWeight, std::string* pError)
+{
+	Impl&	d = *m_pImpl;
+	if (!d.blendBuffer)
+		return Impl::Fail(pError, @"No blend was begun.");
+	d.FinishDrawing(d.blendBuffer);
+	// frame = frame + (blend - frame) * weight, per byte (premultiplied BGRA)
+	int	nWeight = int(std::lround(std::min(std::max(fWeight, 0.0), 1.0) * 256));
 	CVPixelBufferLockBaseAddress(d.pixelBuffer, 0);
-	d.renderer = std::make_unique<CGBitmapRenderer>(
-		static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(d.pixelBuffer)), d.nWidth, d.nHeight,
-		CVPixelBufferGetBytesPerRow(d.pixelBuffer), 1);
-	d.renderer->SetDeferred(true);
-	d.renderer->BeginFrame();
-	return d.renderer.get();
+	CVPixelBufferLockBaseAddress(d.blendBuffer, kCVPixelBufferLock_ReadOnly);
+	uint8_t	*pDst = static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(d.pixelBuffer));
+	const uint8_t	*pSrc = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(d.blendBuffer));
+	size_t	nDstStride = CVPixelBufferGetBytesPerRow(d.pixelBuffer);
+	size_t	nSrcStride = CVPixelBufferGetBytesPerRow(d.blendBuffer);
+	for (int y = 0; y < d.nHeight; y++) {
+		uint8_t	*pD = pDst + y * nDstStride;
+		const uint8_t	*pS = pSrc + y * nSrcStride;
+		for (int x = 0; x < d.nWidth * 4; x++)
+			pD[x] = uint8_t(pD[x] + (((int(pS[x]) - int(pD[x])) * nWeight + 128) >> 8));
+	}
+	CVPixelBufferUnlockBaseAddress(d.blendBuffer, kCVPixelBufferLock_ReadOnly);
+	CVPixelBufferUnlockBaseAddress(d.pixelBuffer, 0);
+	CVPixelBufferRelease(d.blendBuffer);
+	d.blendBuffer = nullptr;
+	return true;
 }
 
 bool VideoWriter::EndFrame(std::string* pError)
@@ -220,15 +295,9 @@ bool VideoWriter::EndFrame(std::string* pError)
 	Impl&	d = *m_pImpl;
 	if (!d.pixelBuffer)
 		return Impl::Fail(pError, @"No frame was begun.");
-	if (d.renderer) {
-		d.renderer->EndFrame();
-		d.renderer.reset();
-		CVPixelBufferUnlockBaseAddress(d.pixelBuffer, 0);
-	} else if (d.metal) {
-		d.metal->EndFrame();
-		d.metal->WaitUntilDone();	// the frame is in the pixel buffer
-		d.metal->SetTargetSurface(nullptr);
-	}
+	if (!d.bFrameDone)
+		d.FinishDrawing(d.pixelBuffer);
+	d.bFrameDone = false;
 	// offline encoding: wait until the encoder can take another frame
 	d.PumpAudio();
 	while (!d.input.readyForMoreMediaData && d.writer.status == AVAssetWriterStatusWriting) {
@@ -263,7 +332,7 @@ void VideoWriter::EndAudio()
 	d.PumpAudio();
 }
 
-bool VideoWriter::Close(std::string* pError)
+bool VideoWriter::Close(std::string* pError, double fEndSeconds)
 {
 	Impl&	d = *m_pImpl;
 	if (!d.writer)
@@ -279,6 +348,8 @@ bool VideoWriter::Close(std::string* pError)
 		if (!d.bAudioFinished)
 			[d.audioInput markAsFinished];
 	}
+	if (fEndSeconds > 0 && d.writer.status == AVAssetWriterStatusWriting)	// exactly this long (a loop)
+		[d.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(fEndSeconds, 48000 * 1000)];
 	dispatch_semaphore_t	done = dispatch_semaphore_create(0);
 	[d.writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
 	dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
@@ -294,8 +365,22 @@ bool VideoWriter::Close(std::string* pError)
 void VideoWriter::Cancel()
 {
 	Impl&	d = *m_pImpl;
-	if (d.pixelBuffer) {
+	if (d.blendBuffer) {	// drawing the blend's picture: its renderer's
 		if (d.renderer) {
+			d.renderer.reset();
+			CVPixelBufferUnlockBaseAddress(d.blendBuffer, 0);
+		} else if (d.metal) {
+			d.metal->EndFrame();
+			d.metal->WaitUntilDone();
+			d.metal->SetTargetSurface(nullptr);
+		}
+		CVPixelBufferRelease(d.blendBuffer);
+		d.blendBuffer = nullptr;
+	}
+	if (d.pixelBuffer) {
+		if (d.bFrameDone) {
+			// its drawing's finished
+		} else if (d.renderer) {
 			d.renderer.reset();
 			CVPixelBufferUnlockBaseAddress(d.pixelBuffer, 0);
 		} else if (d.metal) {
@@ -305,6 +390,7 @@ void VideoWriter::Cancel()
 		}
 		CVPixelBufferRelease(d.pixelBuffer);
 		d.pixelBuffer = nullptr;
+		d.bFrameDone = false;
 	}
 	d.ClearAudio();
 	if (d.writer) {
@@ -341,23 +427,37 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 	sz.cy &= ~1;
 	uint32_t	nFlags = opts.nFlags & ~uint32_t(WhorldBase::EF_USE_VIEW_SIZE);
 	int64_t	nFrames = nEnd - nStart + 1;	// movie frames
+	// a seamless loop (2026-11-29): the first nCrossfade are its lead-in,
+	// which its last frames fade into; the video is the rest, from the
+	// downbeat
+	int64_t	nFade = std::min(std::max<int64_t>(opts.nCrossfade, 0), nFrames - 1);
+	int64_t	nLoop = nFrames - nFade;	// movie frames the video shows
+	int64_t	nFirst = nStart + nFade;	// its first
 	// Phase 10.4: a lower frame rate takes the movie frame nearest each
 	// video frame's time (120 to 60 or 30: every second or fourth)
 	double	fRate = opts.fFrameRate > 0 && opts.fFrameRate < ms.fFrameRate ? opts.fFrameRate : ms.fFrameRate;
 	double	fStep = ms.fFrameRate > 0 ? ms.fFrameRate / fRate : 1;	// movie frames per video frame
-	int64_t	nTotal = std::max<int64_t>(int64_t(std::floor(double(nFrames) / fStep + 1e-9)), 1);	// video frames
+	int64_t	nTotal = std::max<int64_t>(int64_t(std::floor(double(nLoop) / fStep + 1e-9)), 1);	// video frames
+	double	fDuration = opts.fDuration > 0 ? opts.fDuration : 0;	// exact (a loop's sound's length)
+	if (fDuration > 0) {	// the frames that start before it, as far as the movie goes
+		int64_t	nFit = std::max<int64_t>(int64_t(std::ceil(fDuration * fRate - 1e-9)), 1);
+		int64_t	nHave = int64_t(std::floor(double(nLoop - 1) / fStep + 1e-9)) + 1;
+		nTotal = std::min(nFit, nHave);
+	}
 	// Phase 10.3: the recorded sound, from the first frame's time, as long
 	// as the frames; decoded ahead of them as the encoder wants
 	std::unique_ptr<AudioSource>	pAudio;
 	if (!opts.sAudioPath.empty() && ms.fFrameRate > 0) {
 		pAudio = std::make_unique<AudioSource>(false);
 		NSURL	*url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:opts.sAudioPath.c_str()]];
+		// the movie's own sound starts at its first frame, a loop's at its
+		// downbeat, after the lead-in: either way, the range's start
 		double	fAudioStart = opts.fAudioStart >= 0 ? opts.fAudioStart : double(nStart) / ms.fFrameRate;
-		if (!pAudio->Open(url, fAudioStart, double(nTotal) / fRate, pError))
+		if (!pAudio->Open(url, fAudioStart, fDuration > 0 ? fDuration : double(nTotal) / fRate, pError))
 			return false;
 	}
 	VideoWriter	writer;
-	if (!writer.Open(sPath, sz.cx, sz.cy, fRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal))
+	if (!writer.Open(sPath, sz.cx, sz.cy, fRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal, opts.bAudioPCM))
 		return false;
 	auto	decodeTo = [&](int64_t nUntil) {	// as ExportAudioReactiveVideo
 		while (pAudio && pAudio->Decoded() < nUntil && !pAudio->AtEnd()) {
@@ -369,7 +469,7 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 			}
 		}
 	};
-	if (!eng.MovieExportStart(nStart)) {	// pauses playback and seeks
+	if (!eng.MovieExportStart(nFirst)) {	// pauses playback and seeks
 		writer.Cancel();
 		if (pError)
 			*pError = "Can't seek to the first frame.";
@@ -379,8 +479,8 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 		// the encoder interleaves sound and picture and waits for sound
 		// ahead of the frames: keep it two seconds ahead
 		decodeTo(static_cast<int64_t>((double(i) / fRate + 2) * kAudioSourceRate));
-		if (fStep != 1) {	// a lower rate: to the nearest movie frame
-			int64_t	iFrame = std::min(nStart + std::llround(double(i) * fStep), nEnd);
+		int64_t	iFrame = std::min(nFirst + (fStep != 1 ? std::llround(double(i) * fStep) : i), nEnd);
+		if (fStep != 1 || nFade > 0) {	// a lower rate: to the nearest movie frame; a loop's lead-in moved it
 			if (!eng.MovieExportStart(iFrame)) {
 				writer.Cancel();
 				if (pError)
@@ -391,7 +491,7 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 		if (!eng.MovieExportStep()) {	// read exactly one frame
 			writer.Cancel();
 			if (pError)
-				*pError = "Can't read frame " + std::to_string(nStart + i) + ".";
+				*pError = "Can't read frame " + std::to_string(iFrame) + ".";
 			return false;
 		}
 		IRenderer	*pRenderer = writer.BeginFrame();
@@ -402,6 +502,23 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 			return false;
 		}
 		eng.DrawCapture(*pRenderer, nFlags, sz);
+		int64_t	iInFade = iFrame - nFirst - (nLoop - nFade);	// how far into the loop's last nFade frames
+		if (nFade > 0 && iInFade >= 0) {	// the loop's end: fading into the lead-in, which leads to its first frame
+			int64_t	iTail = nStart + iInFade;
+			double	fTail = (double(iInFade) + 0.5) / double(nFade);
+			IRenderer	*pBlend = nullptr;
+			if (!eng.MovieExportStart(iTail) || !eng.MovieExportStep() || !(pBlend = writer.BeginBlend())) {
+				writer.Cancel();
+				if (pError)
+					*pError = "Can't read frame " + std::to_string(iTail) + ".";
+				return false;
+			}
+			eng.DrawCapture(*pBlend, nFlags, sz);
+			if (!writer.EndBlend(fTail, pError)) {
+				writer.Cancel();
+				return false;
+			}
+		}
 		if (!writer.EndFrame(pError)) {
 			writer.Cancel();
 			return false;
@@ -417,7 +534,7 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 		decodeTo(INT64_MAX);
 		writer.EndAudio();
 	}
-	return writer.Close(pError);
+	return writer.Close(pError, fDuration);
 }
 
 } // namespace whorld

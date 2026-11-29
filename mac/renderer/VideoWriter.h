@@ -43,23 +43,32 @@ public:
 
 	// Width and height are made even (H.264 and HEVC need even sizes).
 	// With an audio sample rate (Mac port, 9.9), the movie gets a stereo
-	// AAC track, fed by AppendAudio. bAllowMetal false draws with Core
-	// Graphics even where Metal could.
+	// AAC track, fed by AppendAudio; bAudioPCM makes it uncompressed
+	// 24-bit instead (2026-11-29: AAC pads its ends, a gap where a player
+	// loops it). bAllowMetal false draws with Core Graphics even where
+	// Metal could.
 	bool	Open(const std::string& sPath, int nWidth, int nHeight, double fFrameRate, Codec codec,
-		std::string* pError = nullptr, double fAudioRate = 0, bool bAllowMetal = true);
+		std::string* pError = nullptr, double fAudioRate = 0, bool bAllowMetal = true, bool bAudioPCM = false);
 	int		GetWidth() const;
 	int		GetHeight() const;
 	// Returns a renderer that draws into the next frame's pixel buffer
 	// (DIP size = pixel size), its frame begun, or null on error. Draw, then
 	// call EndFrame, which finishes the drawing and appends the frame.
 	IRenderer*	BeginFrame();
+	// Seamless loops (2026-11-29): after drawing a frame, BeginBlend gives
+	// a renderer for a second picture, and EndBlend mixes it over the
+	// frame, fWeight of it (0 to 1); then EndFrame as usual
+	IRenderer*	BeginBlend();
+	bool	EndBlend(double fWeight, std::string* pError = nullptr);
 	bool	EndFrame(std::string* pError = nullptr);
 	bool	UsesMetal() const;
 	// Queues decoded audio (LPCM, presentation times from 0 like the
 	// frames'); it's written as the encoder interleaves it with the video.
 	void	AppendAudio(CMSampleBufferRef buffer);
 	void	EndAudio();	// no more audio: frames after it go on without sound
-	bool	Close(std::string* pError = nullptr);	// finishes the file
+	// finishes the file; fEndSeconds > 0 ends it exactly then (the last
+	// frame held, or cut short, to it), else after the last frame
+	bool	Close(std::string* pError = nullptr, double fEndSeconds = 0);
 	void	Cancel();	// stops and deletes the partial file
 
 	static const char*	CodecName(Codec codec);
@@ -79,6 +88,16 @@ struct VideoExportOptions {
 	std::string	sAudioPath;	// Phase 10.3: the movie's recorded sound (a WAV beside it), as the video's sound; empty for none
 	double	fAudioStart = -1;	// Phase 10.4: where in the sound file the first frame is, in seconds; -1: the first frame's time in the movie (its own sound)
 	double	fFrameRate = 0;	// Phase 10.4: the video's frame rate, below the movie's (each frame the nearest movie frame); 0: the movie's
+	// Seamless loops (2026-11-29): the range's first nCrossfade frames are
+	// a lead-in before the loop's downbeat; the video is the rest, and its
+	// last nCrossfade frames fade into the lead-in (the last mostly the
+	// lead-in's last, which leads to the video's first). fDuration > 0 is
+	// its exact length (the loop's sound's), its sound that long too, from
+	// fAudioStart (or the range's start's time: a loop's sound starts at its
+	// downbeat).
+	int64_t	nCrossfade = 0;
+	double	fDuration = 0;
+	bool	bAudioPCM = false;	// uncompressed sound (no AAC padding)
 };
 
 // Exports frames of the movie the engine is playing (OnMoviePlay) to a

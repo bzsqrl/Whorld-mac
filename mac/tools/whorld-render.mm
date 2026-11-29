@@ -47,6 +47,7 @@ int Usage()
 		"  whorld-render <movie.whm> [--size WxH] [--fit ...] [--use-view-size] [--start N] [--end N]\n"
 		"                --video out.mov [--codec h264|hevc|prores|prores4444] [--fps N] [--cg]   (or --frame N --out frame.png)\n"
 		"                [--sound sound.wav [--sound-start S]]   (the movie's sound; S: where the first frame is in it)\n"
+		"                [--crossfade N] [--duration S] [--pcm]   (a seamless loop: the last N frames faded into the start, exactly S seconds; uncompressed sound)\n"
 		"  whorld-render <patch.whp> --audio music.mp3 --video out.mov [--size WxH] [--fps N] [--codec ...]\n"
 		"                [--mod modulation.json] [--audio-start S] [--duration S] [--preroll S]\n"
 		"                [--tempo BPM] [--downbeat S] [--gain dB] [--range dB] [--auto-level] [--hits T] [--cg]\n"
@@ -178,6 +179,9 @@ int main(int argc, char** argv)
 	std::string	sVideo;
 	std::string	sSound;			// a movie's sound (Phase 10.3)
 	double	fSoundStart = -1;	// where its first frame is (Phase 10.4)
+	int64_t	nCrossfade = 0;		// a seamless loop's tail (2026-11-29)
+	double	fDuration = 0;
+	bool	bPCM = false;
 	double	fMovieFps = 0;		// a movie's video at a lower rate (Phase 10.4; 0: the movie's)
 	VideoWriter::Codec	codec = VideoWriter::CODEC_H264;
 	long long	nStart = 0, nEnd = -1, nFrame = -1;
@@ -259,6 +263,12 @@ int main(int argc, char** argv)
 			sSound = argv[++i];
 		else if (!std::strcmp(a, "--sound-start") && bHasArg)
 			fSoundStart = std::atof(argv[++i]);
+		else if (!std::strcmp(a, "--crossfade") && bHasArg)
+			nCrossfade = std::atoll(argv[++i]);
+		else if (!std::strcmp(a, "--duration") && bHasArg)
+			fDuration = std::atof(argv[++i]);
+		else if (!std::strcmp(a, "--pcm"))
+			bPCM = true;
 		else if (!std::strcmp(a, "--mod") && bHasArg)
 			sMod = argv[++i];
 		else if (!std::strcmp(a, "--fps") && bHasArg)
@@ -345,6 +355,9 @@ int main(int argc, char** argv)
 			opts.fFrameRate = fMovieFps;	// --fps: below the movie's
 			opts.sAudioPath = sSound;
 			opts.fAudioStart = fSoundStart;
+			opts.nCrossfade = nCrossfade;
+			opts.fDuration = fDuration;
+			opts.bAudioPCM = bPCM;
 			if (!ExportMovieVideo(eng, sVideo, opts, nullptr, &err)) {
 				std::fprintf(stderr, "%s\n", err.c_str());
 				return 1;
