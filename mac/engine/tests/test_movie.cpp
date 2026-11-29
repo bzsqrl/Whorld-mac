@@ -16,6 +16,7 @@
 #include "whorld/WhorldEngine.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -211,6 +212,52 @@ TEST(MovieErrorsAreReported) {
 	eng.OnRenderCommand(cmd);
 	CHECK(!sError.empty());
 	CHECK(!eng.IsSnapshotMode());
+}
+
+TEST(RepeatedFramesKeepRealTime) {
+	// Mac addition (Phase 10.3): a missed frame is written again, the same
+	fs::path	path = fs::temp_directory_path() / "whorld_repeat_movie.whm";
+	whorld::srand(1);
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{640, 480});
+	RecordingRenderer	rec;
+	CHECK(eng.RepeatMovieFrame(3));	// not recording: nothing
+	std::string	sPath = path.string();
+	eng.OnMovieRecord(&sPath);
+	std::vector<size_t>	aRings;
+	for (int i = 0; i < 10; i++) {
+		eng.Draw(rec);
+		aRings.push_back(eng.GetRingCount());
+		if (i == 4) {
+			CHECK(eng.RepeatMovieFrame(2));
+			aRings.push_back(eng.GetRingCount());
+			aRings.push_back(eng.GetRingCount());
+		}
+	}
+	CHECK_EQ(eng.GetMovieState().iFrame, int64_t(12));
+	eng.OnMovieRecord(nullptr);
+	SnapMovie	in;
+	CHECK(in.Open(sPath, false));
+	CHECK_EQ(in.GetFrameCount(), int64_t(12));
+	std::vector<std::unique_ptr<Snapshot>>	frames;
+	while (!in.IsEndOfFile())
+		frames.push_back(in.Read());
+	CHECK_EQ(frames.size(), size_t(12));
+	for (size_t i = 0; i < frames.size(); i++)
+		CHECK_EQ(size_t(frames[i]->m_drawState.nRings), aRings[i]);
+	auto	same = [&](size_t a, size_t b) {
+		if (frames[a]->m_aRing.size() != frames[b]->m_aRing.size())
+			return false;
+		for (size_t i = 0; i < frames[a]->m_aRing.size(); i++) {
+			if (std::memcmp(&frames[a]->m_aRing[i], &frames[b]->m_aRing[i], sizeof(frames[a]->m_aRing[i])) != 0)
+				return false;
+		}
+		return true;
+	};
+	CHECK(same(4, 5) && same(4, 6));	// the repeats are the frame they follow
+	CHECK(!same(6, 7));	// and the next is new
+	in.Close();
+	fs::remove(path);
 }
 
 int main() { return RunAllTests(); }

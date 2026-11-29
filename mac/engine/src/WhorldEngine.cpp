@@ -1595,6 +1595,21 @@ void WhorldEngine::OnMovieRecord(const std::string* psPath)
 	}
 }
 
+// Mac addition (Phase 10.3): see WhorldEngine.h
+bool WhorldEngine::RepeatMovieFrame(int nTimes)
+{
+	if (!m_movie.IsWriting() || nTimes <= 0)
+		return true;
+	std::unique_ptr<Snapshot>	pSnapshot = GetSnapshot();
+	for (int i = 0; i < nTimes; i++) {
+		if (!m_movie.Write(*pSnapshot)) {
+			OnMovieError(RC_MOVIE_RECORD);
+			return false;
+		}
+	}
+	return true;
+}
+
 // ported from WhorldThread.cpp CWhorldThread::OnMoviePlay
 void WhorldEngine::OnMoviePlay(const std::string* psPath, bool bPaused)
 {

@@ -165,6 +165,11 @@ public:
 	void	OnSetSnapshotSize(IntSize szSnapshot);
 	void	OnRotateHue(double fDegrees);	// Mac addition (V1's Rotate Hue)
 	void	OnMovieRecord(const std::string* psPath);	// null stops recording
+	// Mac addition (PORT_PLAN Phase 10.3): writes the frame as it is now
+	// (the one just drawn and recorded) nTimes more, so a recording keeps
+	// real time when the app misses frames. Nothing unless recording;
+	// false, reported as a recording error, if a write fails.
+	bool	RepeatMovieFrame(int nTimes);
 	void	OnMoviePlay(const std::string* psPath, bool bPaused);	// null stops playback
 	void	OnMoviePause(bool bEnable);
 	void	OnMovieSeek(int64_t iFrame);
