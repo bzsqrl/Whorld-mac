@@ -76,11 +76,13 @@ struct VideoExportOptions {
 	IntSize	szImage = {0, 0};	// frame size, unless EF_USE_VIEW_SIZE
 	int64_t	nStartFrame = 0;	// inclusive range of movie frames
 	int64_t	nEndFrame = -1;		// -1: to the end
+	std::string	sAudioPath;	// Phase 10.3: the movie's recorded sound (a WAV beside it), as the video's sound; empty for none
 };
 
 // Exports frames of the movie the engine is playing (OnMoviePlay) to a
 // video, like CWhorldThread::OnMovieExport but encoding instead of writing
-// PNGs. The frame rate is the movie's. Progress is called after each frame
+// PNGs. The frame rate is the movie's. With sAudioPath, the sound from
+// the range's first frame's time goes with it. Progress is called after each frame
 // with the number done; returning false from it cancels. Runs on the
 // caller's thread (the render thread in the app).
 bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoExportOptions& opts,

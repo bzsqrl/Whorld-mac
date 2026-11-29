@@ -19,6 +19,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -309,6 +310,91 @@ TEST(ModulationFileReadsOscillatorRowsAndOlderSyncs) {
 	CHECK_NEAR(opts.aSync[1].fPhase, 0.25, 1e-12);
 	CHECK_NEAR(opts.aSync[1].fOffset, -0.02, 1e-12);
 	CHECK(opts.aSync[1].bOn);
+}
+
+// Phase 10.3: a movie's recorded sound goes with the frames exported, from
+// the first one's time. The sound is silent until frame 100's time, then a
+// tone; frames 100 to 243 (one second at the movie's 144 fps) should get one
+// second of sound, loud from its start.
+TEST(MovieSoundStartsAtTheFirstFrame) {
+	fs::path	wav = fs::temp_directory_path() / "whorld_test_sound.wav";
+	fs::path	out = fs::temp_directory_path() / "whorld_test_sound.mov";
+	const double	fRate = 48000, fToneAt = 100 / 144.0;
+	{
+		AVAudioFormat	*fmt = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:fRate channels:2];
+		NSError	*err = nil;
+		AVAudioFile	*file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:@(wav.c_str())]
+			settings:@{AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(fRate), AVNumberOfChannelsKey: @2,
+				AVLinearPCMBitDepthKey: @24, AVLinearPCMIsFloatKey: @NO} error:&err];
+		CHECK(file != nil);
+		AVAudioFrameCount	n = AVAudioFrameCount(3 * fRate);
+		AVAudioPCMBuffer	*buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:fmt frameCapacity:n];
+		buf.frameLength = n;
+		for (AVAudioFrameCount i = 0; i < n; i++) {
+			double	t = i / fRate;
+			float	v = t < fToneAt ? 0 : float(0.5 * std::sin(2 * M_PI * 440 * t));
+			buf.floatChannelData[0][i] = buf.floatChannelData[1][i] = v;
+		}
+		CHECK([file writeFromBuffer:buf error:&err]);
+	}
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{256, 192});
+	std::string	sPath = SampleMovie().string();
+	eng.OnMoviePlay(&sPath, true);
+	VideoExportOptions	opts;
+	opts.codec = VideoWriter::CODEC_H264;
+	opts.bMetal = CanUseMetal();
+	opts.nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	opts.szImage = IntSize{256, 192};
+	opts.nStartFrame = 100;
+	opts.nEndFrame = 243;
+	opts.sAudioPath = wav.string();
+	std::string	err;
+	bool	bOk = ExportMovieVideo(eng, out.string(), opts, nullptr, &err);
+	if (!bOk)
+		std::fprintf(stderr, "  %s\n", err.c_str());
+	CHECK(bOk);
+	AVURLAsset	*asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(out.c_str())] options:nil];
+	__block NSArray<AVAssetTrack *>	*tracks = nil;
+	dispatch_semaphore_t	done = dispatch_semaphore_create(0);
+	[asset loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *a, NSError *) {
+		tracks = a;
+		dispatch_semaphore_signal(done);
+	}];
+	dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+	CHECK_EQ(int(tracks.count), 1);
+	if (tracks.count != 1)
+		return;
+	AVAssetReader	*reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
+	AVAssetReaderTrackOutput	*output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:tracks[0] outputSettings:@{
+		AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(fRate), AVNumberOfChannelsKey: @1,
+		AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO}];
+	[reader addOutput:output];
+	CHECK([reader startReading]);
+	std::vector<float>	samples;
+	while (CMSampleBufferRef sb = [output copyNextSampleBuffer]) {
+		CMBlockBufferRef	block = CMSampleBufferGetDataBuffer(sb);
+		size_t	nBytes = CMBlockBufferGetDataLength(block);
+		size_t	n0 = samples.size();
+		samples.resize(n0 + nBytes / sizeof(float));
+		CMBlockBufferCopyDataBytes(block, 0, nBytes, samples.data() + n0);
+		CFRelease(sb);
+	}
+	double	fSeconds = samples.size() / fRate;
+	auto	rms = [&](double t0, double t1) {
+		size_t	a = size_t(t0 * fRate), b = std::min(samples.size(), size_t(t1 * fRate));
+		double	sum = 0;
+		for (size_t i = a; i < b; i++)
+			sum += double(samples[i]) * samples[i];
+		return b > a ? std::sqrt(sum / double(b - a)) : 0.0;
+	};
+	double	fStart = rms(0.02, 0.1), fMiddle = rms(0.4, 0.6);
+	std::printf("  sound: %.3f s for 1 s of frames; level %.2f at the start, %.2f in the middle\n", fSeconds, fStart, fMiddle);
+	CHECK_NEAR(fSeconds, 1.0, 0.05);	// AAC adds a little priming
+	CHECK(fStart > 0.2);	// the tone, not the silence before frame 100
+	CHECK(fMiddle > 0.2);
+	fs::remove(wav);
+	fs::remove(out);
 }
 
 int main() { return RunAllTests(); }

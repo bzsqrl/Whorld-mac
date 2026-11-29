@@ -8,6 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 #include "VideoWriter.h"
+#include "AudioSource.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -339,17 +340,39 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 	sz.cx &= ~1;
 	sz.cy &= ~1;
 	uint32_t	nFlags = opts.nFlags & ~uint32_t(WhorldBase::EF_USE_VIEW_SIZE);
+	int64_t	nTotal = nEnd - nStart + 1;
+	// Phase 10.3: the recorded sound, from the first frame's time, as long
+	// as the frames; decoded ahead of them as the encoder wants
+	std::unique_ptr<AudioSource>	pAudio;
+	if (!opts.sAudioPath.empty() && ms.fFrameRate > 0) {
+		pAudio = std::make_unique<AudioSource>(false);
+		NSURL	*url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:opts.sAudioPath.c_str()]];
+		if (!pAudio->Open(url, double(nStart) / ms.fFrameRate, double(nTotal) / ms.fFrameRate, pError))
+			return false;
+	}
 	VideoWriter	writer;
-	if (!writer.Open(sPath, sz.cx, sz.cy, ms.fFrameRate, opts.codec, pError, 0, opts.bMetal))
+	if (!writer.Open(sPath, sz.cx, sz.cy, ms.fFrameRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal))
 		return false;
+	auto	decodeTo = [&](int64_t nUntil) {	// as ExportAudioReactiveVideo
+		while (pAudio && pAudio->Decoded() < nUntil && !pAudio->AtEnd()) {
+			if (CMSampleBufferRef buf = pAudio->Next()) {
+				writer.AppendAudio(buf);
+				CFRelease(buf);
+			} else {
+				writer.EndAudio();
+			}
+		}
+	};
 	if (!eng.MovieExportStart(nStart)) {	// pauses playback and seeks
 		writer.Cancel();
 		if (pError)
 			*pError = "Can't seek to the first frame.";
 		return false;
 	}
-	int64_t	nTotal = nEnd - nStart + 1;
 	for (int64_t i = 0; i < nTotal; i++) {
+		// the encoder interleaves sound and picture and waits for sound
+		// ahead of the frames: keep it two seconds ahead
+		decodeTo(static_cast<int64_t>((double(i) / ms.fFrameRate + 2) * kAudioSourceRate));
 		if (!eng.MovieExportStep()) {	// read exactly one frame
 			writer.Cancel();
 			if (pError)
@@ -374,6 +397,10 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 				*pError = "Canceled.";
 			return false;
 		}
+	}
+	if (pAudio) {	// the rest of the range's sound, then no more
+		decodeTo(INT64_MAX);
+		writer.EndAudio();
 	}
 	return writer.Close(pError);
 }
