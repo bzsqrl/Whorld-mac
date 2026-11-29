@@ -312,6 +312,47 @@ TEST(ModulationFileReadsOscillatorRowsAndOlderSyncs) {
 	CHECK(opts.aSync[1].bOn);
 }
 
+// Phase 10.4: a lower frame rate takes the nearest movie frame: frames 100
+// to 159 of the 144 fps movie at 72 fps are 30 frames, every other one
+TEST(LowerFrameRateTakesEveryOtherFrame) {
+	if (!fs::exists(SampleMovie()))
+		return;
+	fs::path	out = fs::temp_directory_path() / "whorld_test_72fps.mov";
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{512, 384});
+	std::string	sPath = SampleMovie().string();
+	eng.OnMoviePlay(&sPath, true);
+	VideoExportOptions	opts;
+	opts.codec = VideoWriter::CODEC_PRORES_4444;
+	opts.bMetal = CanUseMetal();
+	opts.nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	opts.szImage = IntSize{512, 384};
+	opts.nStartFrame = 100;
+	opts.nEndFrame = 159;
+	opts.fFrameRate = 72;
+	int64_t	nLast = 0, nTotal = 0;
+	std::string	err;
+	CHECK(ExportMovieVideo(eng, out.string(), opts, [&](int64_t n, int64_t t) { nLast = n; nTotal = t; return true; }, &err));
+	CHECK_EQ(nLast, int64_t(30));
+	CHECK_EQ(nTotal, int64_t(30));
+	VideoInfo	info;
+	CHECK(ReadVideo(out, 15, info));	// video frame 15: movie frame 130
+	CHECK_EQ(info.nFrames, 30);
+	CHECK_NEAR(info.fFrameRate, 72, 0.5);
+	ImageRGBA	ref = RenderMovieFrame(130, IntSize{512, 384}, WhorldBase::EF_SCALE_FIT_BOTH, opts.bMetal);
+	ImageRGBA	wrong = RenderMovieFrame(131, IntSize{512, 384}, WhorldBase::EF_SCALE_FIT_BOTH, opts.bMetal);
+	ImageDiff	d = CompareImages(ref, info.frame, 32);
+	ImageDiff	dWrong = CompareImages(wrong, info.frame, 32);
+	std::printf("  72 fps: 30 frames; frame 15 vs movie frame 130: mean %.2f; vs 131: mean %.2f\n", d.fMeanAbs, dWrong.fMeanAbs);
+	CHECK(d.fMeanAbs <= 2);
+	CHECK(d.fMeanAbs < dWrong.fMeanAbs);
+	// a rate at or above the movie's is the movie's
+	opts.fFrameRate = 200;
+	CHECK(ExportMovieVideo(eng, out.string(), opts, [&](int64_t n, int64_t) { nLast = n; return true; }, &err));
+	CHECK_EQ(nLast, int64_t(60));
+	fs::remove(out);
+}
+
 // Phase 10.3: a movie's recorded sound goes with the frames exported, from
 // the first one's time. The sound is silent until frame 100's time, then a
 // tone; frames 100 to 243 (one second at the movie's 144 fps) should get one
@@ -393,6 +434,40 @@ TEST(MovieSoundStartsAtTheFirstFrame) {
 	CHECK_NEAR(fSeconds, 1.0, 0.05);	// AAC adds a little priming
 	CHECK(fStart > 0.2);	// the tone, not the silence before frame 100
 	CHECK(fMiddle > 0.2);
+	// Phase 10.4: a sound start (a music file's) instead: from the file's
+	// start, so the video opens with its silence, the tone from 0.69 s
+	opts.fAudioStart = 0;
+	CHECK(ExportMovieVideo(eng, out.string(), opts, nullptr, &err));
+	samples.clear();
+	{
+		AVURLAsset	*a2 = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(out.c_str())] options:nil];
+		__block NSArray<AVAssetTrack *>	*t2 = nil;
+		dispatch_semaphore_t	d2 = dispatch_semaphore_create(0);
+		[a2 loadTracksWithMediaType:AVMediaTypeAudio completionHandler:^(NSArray<AVAssetTrack *> *a, NSError *) {
+			t2 = a;
+			dispatch_semaphore_signal(d2);
+		}];
+		dispatch_semaphore_wait(d2, DISPATCH_TIME_FOREVER);
+		CHECK_EQ(int(t2.count), 1);
+		if (t2.count != 1)
+			return;
+		AVAssetReader	*r2 = [AVAssetReader assetReaderWithAsset:a2 error:nil];
+		AVAssetReaderTrackOutput	*o2 = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:t2[0] outputSettings:output.outputSettings];
+		[r2 addOutput:o2];
+		CHECK([r2 startReading]);
+		while (CMSampleBufferRef sb = [o2 copyNextSampleBuffer]) {
+			CMBlockBufferRef	block = CMSampleBufferGetDataBuffer(sb);
+			size_t	nBytes = CMBlockBufferGetDataLength(block);
+			size_t	n0 = samples.size();
+			samples.resize(n0 + nBytes / sizeof(float));
+			CMBlockBufferCopyDataBytes(block, 0, nBytes, samples.data() + n0);
+			CFRelease(sb);
+		}
+	}
+	double	fQuiet = rms(0.05, 0.6), fTone = rms(0.75, 0.95);
+	std::printf("  from 0 s: level %.2f before 0.69 s, %.2f after\n", fQuiet, fTone);
+	CHECK(fQuiet < 0.01);
+	CHECK(fTone > 0.2);
 	fs::remove(wav);
 	fs::remove(out);
 }

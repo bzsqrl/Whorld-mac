@@ -340,18 +340,24 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 	sz.cx &= ~1;
 	sz.cy &= ~1;
 	uint32_t	nFlags = opts.nFlags & ~uint32_t(WhorldBase::EF_USE_VIEW_SIZE);
-	int64_t	nTotal = nEnd - nStart + 1;
+	int64_t	nFrames = nEnd - nStart + 1;	// movie frames
+	// Phase 10.4: a lower frame rate takes the movie frame nearest each
+	// video frame's time (120 to 60 or 30: every second or fourth)
+	double	fRate = opts.fFrameRate > 0 && opts.fFrameRate < ms.fFrameRate ? opts.fFrameRate : ms.fFrameRate;
+	double	fStep = ms.fFrameRate > 0 ? ms.fFrameRate / fRate : 1;	// movie frames per video frame
+	int64_t	nTotal = std::max<int64_t>(int64_t(std::floor(double(nFrames) / fStep + 1e-9)), 1);	// video frames
 	// Phase 10.3: the recorded sound, from the first frame's time, as long
 	// as the frames; decoded ahead of them as the encoder wants
 	std::unique_ptr<AudioSource>	pAudio;
 	if (!opts.sAudioPath.empty() && ms.fFrameRate > 0) {
 		pAudio = std::make_unique<AudioSource>(false);
 		NSURL	*url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:opts.sAudioPath.c_str()]];
-		if (!pAudio->Open(url, double(nStart) / ms.fFrameRate, double(nTotal) / ms.fFrameRate, pError))
+		double	fAudioStart = opts.fAudioStart >= 0 ? opts.fAudioStart : double(nStart) / ms.fFrameRate;
+		if (!pAudio->Open(url, fAudioStart, double(nTotal) / fRate, pError))
 			return false;
 	}
 	VideoWriter	writer;
-	if (!writer.Open(sPath, sz.cx, sz.cy, ms.fFrameRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal))
+	if (!writer.Open(sPath, sz.cx, sz.cy, fRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal))
 		return false;
 	auto	decodeTo = [&](int64_t nUntil) {	// as ExportAudioReactiveVideo
 		while (pAudio && pAudio->Decoded() < nUntil && !pAudio->AtEnd()) {
@@ -372,7 +378,16 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 	for (int64_t i = 0; i < nTotal; i++) {
 		// the encoder interleaves sound and picture and waits for sound
 		// ahead of the frames: keep it two seconds ahead
-		decodeTo(static_cast<int64_t>((double(i) / ms.fFrameRate + 2) * kAudioSourceRate));
+		decodeTo(static_cast<int64_t>((double(i) / fRate + 2) * kAudioSourceRate));
+		if (fStep != 1) {	// a lower rate: to the nearest movie frame
+			int64_t	iFrame = std::min(nStart + std::llround(double(i) * fStep), nEnd);
+			if (!eng.MovieExportStart(iFrame)) {
+				writer.Cancel();
+				if (pError)
+					*pError = "Can't seek to frame " + std::to_string(iFrame) + ".";
+				return false;
+			}
+		}
 		if (!eng.MovieExportStep()) {	// read exactly one frame
 			writer.Cancel();
 			if (pError)

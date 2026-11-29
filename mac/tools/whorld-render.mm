@@ -45,7 +45,8 @@ int Usage()
 		"   set (default on), unlike an export, which always antialiases; --metal: drawn with Metal)\n"
 		"  whorld-render --compare a.png b.png [--threshold T] [--diff diff.png] [--region X,Y,W,H]\n"
 		"  whorld-render <movie.whm> [--size WxH] [--fit ...] [--use-view-size] [--start N] [--end N]\n"
-		"                --video out.mov [--codec h264|hevc|prores|prores4444] [--cg]   (or --frame N --out frame.png)\n"
+		"                --video out.mov [--codec h264|hevc|prores|prores4444] [--fps N] [--cg]   (or --frame N --out frame.png)\n"
+		"                [--sound sound.wav [--sound-start S]]   (the movie's sound; S: where the first frame is in it)\n"
 		"  whorld-render <patch.whp> --audio music.mp3 --video out.mov [--size WxH] [--fps N] [--codec ...]\n"
 		"                [--mod modulation.json] [--audio-start S] [--duration S] [--preroll S]\n"
 		"                [--tempo BPM] [--downbeat S] [--gain dB] [--range dB] [--auto-level] [--hits T] [--cg]\n"
@@ -175,6 +176,9 @@ int main(int argc, char** argv)
 	int		nRingFade = 0;
 	bool	bRingFadeEased = true;	// as the app's default (Settings > Rendering > Ring fade curve)
 	std::string	sVideo;
+	std::string	sSound;			// a movie's sound (Phase 10.3)
+	double	fSoundStart = -1;	// where its first frame is (Phase 10.4)
+	double	fMovieFps = 0;		// a movie's video at a lower rate (Phase 10.4; 0: the movie's)
 	VideoWriter::Codec	codec = VideoWriter::CODEC_H264;
 	long long	nStart = 0, nEnd = -1, nFrame = -1;
 	std::string	sAudio, sMod;
@@ -251,10 +255,14 @@ int main(int argc, char** argv)
 			nFrame = std::atoll(argv[++i]);
 		else if (!std::strcmp(a, "--audio") && bHasArg)
 			sAudio = argv[++i];
+		else if (!std::strcmp(a, "--sound") && bHasArg)
+			sSound = argv[++i];
+		else if (!std::strcmp(a, "--sound-start") && bHasArg)
+			fSoundStart = std::atof(argv[++i]);
 		else if (!std::strcmp(a, "--mod") && bHasArg)
 			sMod = argv[++i];
 		else if (!std::strcmp(a, "--fps") && bHasArg)
-			av.fFrameRate = std::atof(argv[++i]);
+			av.fFrameRate = fMovieFps = std::atof(argv[++i]);
 		else if (!std::strcmp(a, "--audio-start") && bHasArg)
 			av.fStart = std::atof(argv[++i]);
 		else if (!std::strcmp(a, "--duration") && bHasArg)
@@ -334,6 +342,9 @@ int main(int argc, char** argv)
 			opts.szImage = IntSize{w, h};
 			opts.nStartFrame = nStart;
 			opts.nEndFrame = nEnd;
+			opts.fFrameRate = fMovieFps;	// --fps: below the movie's
+			opts.sAudioPath = sSound;
+			opts.fAudioStart = fSoundStart;
 			if (!ExportMovieVideo(eng, sVideo, opts, nullptr, &err)) {
 				std::fprintf(stderr, "%s\n", err.c_str());
 				return 1;

@@ -77,12 +77,16 @@ struct VideoExportOptions {
 	int64_t	nStartFrame = 0;	// inclusive range of movie frames
 	int64_t	nEndFrame = -1;		// -1: to the end
 	std::string	sAudioPath;	// Phase 10.3: the movie's recorded sound (a WAV beside it), as the video's sound; empty for none
+	double	fAudioStart = -1;	// Phase 10.4: where in the sound file the first frame is, in seconds; -1: the first frame's time in the movie (its own sound)
+	double	fFrameRate = 0;	// Phase 10.4: the video's frame rate, below the movie's (each frame the nearest movie frame); 0: the movie's
 };
 
 // Exports frames of the movie the engine is playing (OnMoviePlay) to a
 // video, like CWhorldThread::OnMovieExport but encoding instead of writing
-// PNGs. The frame rate is the movie's. With sAudioPath, the sound from
-// the range's first frame's time goes with it. Progress is called after each frame
+// PNGs. The frame rate is the movie's, or a lower one (fFrameRate), each
+// video frame being the movie frame nearest its time. With sAudioPath, the
+// sound from the range's first frame's time (or fAudioStart) goes with it,
+// as long as the frames. Progress is called after each frame
 // with the number done; returning false from it cancels. Runs on the
 // caller's thread (the render thread in the app).
 bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoExportOptions& opts,
