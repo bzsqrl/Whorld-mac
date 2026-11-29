@@ -41,6 +41,7 @@ struct RecordOptions {
 		let d = Preferences.defaults
 		var ms = WHMovieState()
 		ms.frameSize = viewSize	// a movie is recorded at the view's size
+		ms.frameRate = Float(NSApp.mainWindow?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60)	// and the display's rate
 		var v = MovieExportOptions.video(ms)
 		v.showsRange = false
 		var o = RecordOptions(video: v)
@@ -121,7 +122,9 @@ struct RecordOptionsView: View {
 					Text("Export a video").tag(RecordOptions.WhenDone.export)
 				}
 				Group {	// the video's, for Export a Video
-					MovieExportRows(options: $options.video, viewSize: viewSize)
+					MovieExportRows(options: Binding(	// the movie's sound, when it's recorded
+						get: { var v = options.video; v.hasSound = options.sound && canRecordSound; return v },
+						set: { options.video = $0 }), viewSize: viewSize)
 					Toggle("Keep the movie after exporting it", isOn: $options.keepMovie)
 				}
 				.disabled(options.whenDone != .export)
@@ -203,6 +206,23 @@ extension AppModel {
 		startRecording(RecordPlan(url: url, options: opts))
 	}
 
+	/// MIDI and OSC's Record Movie target (Phase 10.4): 1 records, with the
+	/// last options and no dialog (named as Windows names exports), 0 stops
+	/// or calls off a wait, 2 the other way. A recording started so doesn't
+	/// ask to export when it ends (no dialog in a performance); Export a
+	/// Video still exports.
+	func remoteRecord(_ value: UInt32) {
+		let busy = recordWait != nil || movieState.io == .writing
+		let on = value == 2 ? !busy : value != 0
+		guard on != busy else { return }
+		guard on else { return toggleRecordMovie() }	// stops, or calls off the wait
+		guard movieState.io == .closed else { return }	// a movie's playing
+		var opts = RecordOptions.load(viewSize: engine.viewSize)
+		if opts.whenDone == .ask { opts.whenDone = .nothing }
+		guard let url = makeUniqueExportPath("whm", in: WhorldFolders.existing(.movies)) else { return }
+		startRecording(RecordPlan(url: url, options: opts))
+	}
+
 	/// "Whorld 2026-11-28 17.53.20", local time
 	static func recordingName(_ date: Date = Date()) -> String {
 		let f = DateFormatter()
@@ -226,7 +246,7 @@ extension AppModel {
 		let host = NSHostingView(rootView: AccessoryState(o, onChange: { o = $0 }) {
 			RecordOptionsView(options: $0, viewSize: viewSize, hasBeat: hasBeat, canRecordSound: canRecordSound)
 		})
-		host.frame = NSRect(x: 0, y: 0, width: 460, height: 290)
+		host.frame = NSRect(x: 0, y: 0, width: 460, height: 350)
 		panel.accessoryView = host
 		guard panel.runModal() == .OK, let url = panel.url else { return nil }
 		opts = o

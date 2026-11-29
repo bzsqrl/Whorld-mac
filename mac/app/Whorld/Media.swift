@@ -303,12 +303,91 @@ extension AppModel {
 		}
 		snapshotPaths = []	// can't display snapshots while playing movie
 		playingMovieURL = url	// Movie as Video exports it
+		movieIn = nil
+		movieOut = nil
 		engine.playMovie(atPath: url.path, paused: false)	// start playback
 		changed()
 	}
 
 	func rewindMovie() {
 		engine.seekMovie(0)	// CMainFrame::OnMovieRewind
+	}
+
+	// In and out points (Phase 10.4): the frame showing; Movie as Video
+	// exports the playing movie between them
+	func setMovieIn() {
+		guard movieState.io == .reading else { return }
+		movieIn = max(movieState.frame - 1, 0)
+		if let o = movieOut, o < movieIn! { movieOut = nil }
+	}
+
+	func setMovieOut() {
+		guard movieState.io == .reading else { return }
+		movieOut = max(movieState.frame - 1, 0)
+		if let i = movieIn, i > movieOut! { movieIn = nil }
+	}
+
+	func clearMovieInOut() {
+		movieIn = nil
+		movieOut = nil
+	}
+
+	static let movieLoopKey = "Movie_bLoop"
+
+	/// the bridge loops the playing movie between the points, or all of it
+	func syncMovieLoop() {
+		if movieLoop {
+			engine.setMovieLoopFrom(movieIn ?? 0, to: movieOut ?? Int64.max)
+		} else {
+			engine.setMovieLoopFrom(-1, to: Int64.max)
+		}
+	}
+
+	/// the movie frame showing
+	var movieFrameShown: Int64 { max(movieState.frame - 1, 0) }
+
+	/// show a movie frame, playing or paused as it was
+	func goToMovieFrame(_ frame: Int64) {
+		let ms = movieState
+		guard ms.io == .reading, ms.frameCount > 0 else { return }
+		engine.seekMovie(min(max(frame, 0), ms.frameCount - 1))
+	}
+
+	/// pause and step the movie a frame back or on (Phase 10.4)
+	func stepMovie(_ frames: Int64) {
+		guard movieState.io == .reading else { return }
+		if !movieState.paused.boolValue {
+			engine.pauseMovie(true)
+		}
+		goToMovieFrame(movieFrameShown + frames)
+	}
+
+	func goToMovieIn() {
+		goToMovieFrame(movieIn ?? 0)
+	}
+
+	func goToMovieOut() {
+		goToMovieFrame(movieOut ?? max(movieState.frameCount - 1, 0))
+	}
+
+	/// a movie frame typed as a frame number ("120"), seconds ("2.5",
+	/// "2.5s") or minutes and seconds ("0:02.5"), or nil if it isn't one
+	nonisolated static func parseMovieFrame(_ text: String, frameRate: Double) -> Int64? {
+		var t = text.trimmingCharacters(in: .whitespaces).lowercased()
+		guard !t.isEmpty else { return nil }
+		if !t.contains(":"), !t.contains("."), !t.hasSuffix("s") {
+			return Int64(t).flatMap { $0 >= 0 ? $0 : nil }
+		}
+		guard frameRate > 0 else { return nil }
+		if t.hasSuffix("s") { t.removeLast() }
+		let parts = t.split(separator: ":", omittingEmptySubsequences: false)
+		guard parts.count <= 2 else { return nil }
+		var seconds = 0.0
+		for p in parts {
+			guard let v = Double(p), v >= 0 else { return nil }
+			seconds = seconds * 60 + v
+		}
+		return Int64((seconds * frameRate).rounded())
 	}
 
 	// CMainFrame::OnMovieExport
@@ -395,7 +474,7 @@ extension AppModel {
 
 	/// A movie's recorded sound (Phase 10.3): the WAV beside it, named as
 	/// it is, if there's one
-	static func soundURL(of movie: URL) -> URL? {
+	nonisolated static func soundURL(of movie: URL) -> URL? {
 		let url = movie.deletingPathExtension().appendingPathExtension("wav")
 		return FileManager.default.fileExists(atPath: url.path) ? url : nil
 	}
@@ -431,9 +510,14 @@ extension AppModel {
 		guard let ms = movieInfo(movie) else { return }
 		var opts = MovieExportOptions.video(ms)
 		opts.hasSound = Self.soundURL(of: movie) != nil
+		if movie == playingMovieURL, movieIn != nil || movieOut != nil {	// between the in and out points
+			opts.allFrames = false
+			opts.start = movieIn ?? 0
+			opts.end = movieOut ?? max(ms.frameCount - 1, 0)
+		}
 		let panel = NSSavePanel()
 		panel.title = "Export Movie as Video"
-		panel.message = String(format: "Frames are encoded at the movie's rate, %g fps.", ms.frameRate)
+		panel.message = String(format: "The movie is %lld frames at %g fps.", ms.frameCount, ms.frameRate)
 		panel.allowedContentTypes = [.quickTimeMovie]
 		panel.nameFieldStringValue = movie.deletingPathExtension().lastPathComponent + ".mov"
 		panel.directoryURL = exportFolder
@@ -453,7 +537,7 @@ extension AppModel {
 		opts.hasSound = infos.contains { Self.soundURL(of: $0.0) != nil }
 		let panel = NSOpenPanel()
 		panel.title = "Export Movies as Videos"
-		panel.message = "Choose a folder for the \(infos.count) videos. Each is named after its movie, at its movie's rate."
+		panel.message = "Choose a folder for the \(infos.count) videos. Each is named after its movie."
 		panel.prompt = "Export"
 		panel.canChooseDirectories = true
 		panel.canChooseFiles = false
@@ -487,6 +571,10 @@ extension AppModel {
 	func movieStateChanged() {
 		changed()
 		let io = movieState.io
+		if io != .reading, movieIn != nil || movieOut != nil {	// the movie closed: its points go
+			clearMovieInOut()
+		}
+		if io != .reading { editingMovieTime = false }
 		if lastMovieIO == .writing, io != .writing, let plan = recordPlan {
 			recordPlan = nil
 			DispatchQueue.main.async { [weak self] in self?.recordingEnded(plan) }
@@ -504,8 +592,8 @@ extension AppModel {
 		let folder = exportFolder
 		let a = NSAlert()
 		a.messageText = "Export “\(movie.deletingPathExtension().lastPathComponent)” as a video?"
-		a.informativeText = String(format: "The movie is saved in %@. The video goes to %@, at the movie's rate, %g fps.",
-			movie.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent, ms.frameRate)
+		a.informativeText = String(format: "The movie is saved in %@. The video goes to %@.",
+			movie.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
 		a.accessoryView = videoOptionsView(opts, height: 180) { opts = $0 }
 		a.addButton(withTitle: "Export Video")
 		a.addButton(withTitle: "Not Now")
@@ -540,10 +628,11 @@ extension AppModel {
 		videoExporting = job
 		let o = job.options
 		let (start, end) = o.range
-		let total = end - start + 1
+		let total = o.videoFrames(start, end)	// at its frame rate (Phase 10.4)
 		movieExportProgress = (0, total)
-		let sound = o.includeSound ? Self.soundURL(of: job.movie)?.path : nil	// Phase 10.3
-		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound, codec: o.codec, start: start, end: end,
+		let sound = o.soundFile(for: job.movie)	// the movie's (10.3), or music (10.4)
+		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound?.path, soundStart: sound?.start ?? -1,
+			frameRate: o.effectiveRate, codec: o.codec, start: start, end: end,
 			flags: o.flags, width: Int32(o.size.width), height: Int32(o.size.height),
 			progress: { [weak self] done in
 				guard let self, self.videoExporting?.output == job.output else { return }
@@ -1222,7 +1311,11 @@ struct MovieExportOptions {
 	var batch = false	// several movies: each its own size, all its frames
 	var showsRange = true	// false: all frames, not asked (a movie yet to be recorded)
 	var hasSound = false	// Phase 10.3: a sound file beside the movie (one of them, for a batch)
-	var includeSound = true	// the sound in the video, where there is one
+	enum Sound: Int { case movie, music, none }
+	var sound = Sound.movie	// the video's sound: the movie's (where it has one), a music file, or none (Phase 10.4)
+	var musicPath = ""
+	var musicStart = 0.0	// seconds into the music at the first frame
+	var outRate = 0.0	// Phase 10.4: the video's frame rate, below the movie's; 0: the movie's
 	var start: Int64 = 0
 	var end: Int64
 	let frameCount: Int64
@@ -1249,8 +1342,35 @@ struct MovieExportOptions {
 			o.height = d.integer(forKey: "Video_nHeight")
 		}
 		o.scaleToFit = d.integer(forKey: "Video_nScaleToFit")
-		o.includeSound = d.object(forKey: "Video_bIncludeSound") as? Bool ?? true
+		o.sound = Sound(rawValue: d.integer(forKey: "Video_iSound")) ?? .movie
+		o.musicPath = d.string(forKey: "Video_sMusicPath") ?? ""
+		o.musicStart = d.double(forKey: "Video_fMusicStart")
+		o.outRate = d.double(forKey: "Video_fFrameRate")
 		return o
+	}
+
+	/// The frame rates a video can have, below the movie's (0: the movie's)
+	static let lowerRates: [Double] = [60, 50, 30, 25, 24]
+	var rates: [Double] { [0] + Self.lowerRates.filter { Double(frameRate) > $0 + 0.5 } }
+	/// the rate chosen, if this movie can have it
+	var effectiveRate: Double { rates.contains(outRate) ? outRate : 0 }
+
+	/// the video's frames for movie frames start to end (as ExportMovieVideo)
+	func videoFrames(_ start: Int64, _ end: Int64) -> Int64 {
+		let n = end - start + 1
+		let r = effectiveRate
+		guard r > 0, frameRate > 0 else { return n }
+		return max(Int64((Double(n) / (Double(frameRate) / r) + 1e-9).rounded(.down)), 1)
+	}
+
+	/// the sound file and where its first frame is (-1: the movie's own
+	/// time), or nil for none
+	func soundFile(for movie: URL) -> (path: String, start: Double)? {
+		switch sound {
+		case .movie: return AppModel.soundURL(of: movie).map { ($0.path, -1) }
+		case .music: return musicPath.isEmpty ? nil : (musicPath, max(musicStart, 0))
+		case .none: return nil
+		}
 	}
 
 	func saveVideo() {
@@ -1260,7 +1380,10 @@ struct MovieExportOptions {
 		d.set(width, forKey: "Video_nWidth")
 		d.set(height, forKey: "Video_nHeight")
 		d.set(scaleToFit, forKey: "Video_nScaleToFit")
-		d.set(includeSound, forKey: "Video_bIncludeSound")
+		d.set(sound.rawValue, forKey: "Video_iSound")
+		d.set(musicPath, forKey: "Video_sMusicPath")
+		d.set(musicStart, forKey: "Video_fMusicStart")
+		d.set(outRate, forKey: "Video_fFrameRate")
 	}
 
 	/// the same choices for another movie (a batch): its size and all its frames
@@ -1272,7 +1395,10 @@ struct MovieExportOptions {
 		o.scaleToFit = scaleToFit
 		o.showsCodec = showsCodec
 		o.codec = codec
-		o.includeSound = includeSound
+		o.sound = sound
+		o.musicPath = musicPath
+		o.musicStart = musicStart
+		o.outRate = outRate
 		return o
 	}
 
@@ -1313,6 +1439,18 @@ struct MovieExportRows: View {
 	@Binding var options: MovieExportOptions
 	let viewSize: CGSize
 
+	private func chooseMusic() {
+		let panel = NSOpenPanel()
+		panel.title = "Choose the Music"
+		panel.allowedContentTypes = [.audio]
+		if !options.musicPath.isEmpty {
+			panel.directoryURL = URL(fileURLWithPath: options.musicPath).deletingLastPathComponent()
+		}
+		if panel.runModal() == .OK, let url = panel.url {
+			options.musicPath = url.path
+		}
+	}
+
 	// CMovieExportDlg::FrameToTimeString
 	private func time(_ frame: Int64) -> String {
 		guard options.frameRate > 0 else { return "" }
@@ -1341,17 +1479,55 @@ struct MovieExportRows: View {
 					Text("ProRes 4444 (best for fine lines)").tag(3)
 				}
 			}
-			if options.hasSound {
-				Toggle(options.batch ? "Include each movie's sound" : "Include the movie's sound", isOn: $options.includeSound)
+			if options.showsCodec {	// a video (Phase 10.4): its frame rate and sound
+				Picker("Frame rate", selection: Binding(get: { options.effectiveRate }, set: { options.outRate = $0 })) {
+					ForEach(options.rates, id: \.self) { r in
+						if r == 0 {
+							Text(options.frameRate > 0 ? String(format: options.batch ? "Each movie's" : "The movie's (%g fps)", options.frameRate) : "The movie's").tag(r)
+						} else {
+							Text(String(format: "%g fps", r)).tag(r)
+						}
+					}
+				}
+				Picker("Sound", selection: Binding(
+					get: { options.sound == .movie && !options.hasSound ? .none : options.sound },
+					set: { options.sound = $0 })) {
+					if options.hasSound {
+						Text(options.batch ? "Each movie's" : "The movie's").tag(MovieExportOptions.Sound.movie)
+					}
+					Text("A music file").tag(MovieExportOptions.Sound.music)
+					Text("None").tag(MovieExportOptions.Sound.none)
+				}
+				if options.sound == .music {
+					LabeledContent("Music") {
+						HStack(spacing: 8) {
+							Text(options.musicPath.isEmpty ? "None chosen" : (options.musicPath as NSString).lastPathComponent)
+								.lineLimit(1).truncationMode(.middle)
+								.foregroundStyle(options.musicPath.isEmpty ? .secondary : .primary)
+							Button("Choose…") { chooseMusic() }
+						}
+					}
+					LabeledContent("From") {
+						HStack(spacing: 6) {
+							TextField("From", value: $options.musicStart, format: .number.precision(.fractionLength(0...2)))
+								.labelsHidden().frame(width: 60).multilineTextAlignment(.trailing)
+							Text("seconds into the music")
+						}
+					}
+				}
 			}
 			if !options.batch && options.showsRange {
 				Toggle("All \(options.frameCount) frames (\(time(options.frameCount)))", isOn: $options.allFrames)
 			}
 			if !options.allFrames && !options.batch && options.showsRange {
-				HStack {
-					TextField("Start frame", value: $options.start, format: .number.grouping(.never))
-					Text("to")
-					TextField("End frame", value: $options.end, format: .number.grouping(.never))
+				LabeledContent("Frames") {	// a set width, so the options fit their dialog (Phase 10.4)
+					HStack(spacing: 6) {
+						TextField("Start frame", value: $options.start, format: .number.grouping(.never))
+							.labelsHidden().frame(width: 70).multilineTextAlignment(.trailing)
+						Text("to")
+						TextField("End frame", value: $options.end, format: .number.grouping(.never))
+							.labelsHidden().frame(width: 70).multilineTextAlignment(.trailing)
+					}
 				}
 			}
 		}
@@ -1364,6 +1540,8 @@ struct MovieExportRows: View {
 struct MovieBar: View {
 	@EnvironmentObject private var model: AppModel
 	@State private var scrub: Double? = nil
+	@State private var timeEntry = ""
+	@FocusState private var timeFocused: Bool
 
 	// The bar polls the movie ten times a second, but only while one is open:
 	// each tick lays out the window, and the workspace's panels make that
@@ -1453,12 +1631,23 @@ struct MovieBar: View {
 							.monospacedDigit()
 						Button("Stop") { model.toggleRecordMovie() }
 					} else {
+						// a frame back, play or pause, a frame on (Phase 10.4: held, they repeat)
+						Button { model.stepMovie(-1) } label: { Image(systemName: "backward.frame.fill") }
+							.buttonStyle(.borderless)
+							.buttonRepeatBehavior(.enabled)
+							.help("Previous frame (Option-Left Arrow)")
+							.accessibilityLabel("Previous frame")
 						Button {
 							model.engine.pauseMovie(!ms.paused.boolValue)
 						} label: {
 							Image(systemName: ms.paused.boolValue ? "play.fill" : "pause.fill")
 						}
 						.buttonStyle(.borderless)
+						Button { model.stepMovie(1) } label: { Image(systemName: "forward.frame.fill") }
+							.buttonStyle(.borderless)
+							.buttonRepeatBehavior(.enabled)
+							.help("Next frame (Option-Right Arrow)")
+							.accessibilityLabel("Next frame")
 						Slider(value: Binding(
 							get: { scrub ?? Double(max(ms.frame - 1, 0)) },
 							set: { v in
@@ -1468,11 +1657,71 @@ struct MovieBar: View {
 							in: 0...Double(max(ms.frameCount - 1, 1)),
 							onEditingChanged: { editing in if !editing { scrub = nil } })
 							.frame(minWidth: 200)
-						Text(timeText(ms))
-							.monospacedDigit()
+							.background(InOutMarks(range: inOutRange(ms)))
+						movieTimeField(ms)
+						// in and out points (Phase 10.4): Movie as Video exports between them
+						Button("In") { model.setMovieIn() }
+							.help("Set the in point at this frame: Movie as Video exports from here")
+						Button("Out") { model.setMovieOut() }
+							.help("Set the out point at this frame: Movie as Video exports to here")
+						if model.movieIn != nil || model.movieOut != nil {
+							Button { model.clearMovieInOut() } label: { Image(systemName: "xmark") }
+								.buttonStyle(.borderless)
+								.help("Clear the in and out points")
+								.accessibilityLabel("Clear the in and out points")
+						}
+						Toggle(isOn: $model.movieLoop) { Image(systemName: "repeat") }
+							.toggleStyle(.button)
+							.help("Loop between the in and out points, or the whole movie (Option-L)")
+							.accessibilityLabel("Loop")
 						Button("Close") { model.togglePlayMovie() }
 					}
 				}
+	}
+
+	/// the in to out points as fractions of the movie, or nil if none
+	private func inOutRange(_ ms: WHMovieState) -> ClosedRange<Double>? {
+		guard model.movieIn != nil || model.movieOut != nil, ms.frameCount > 1 else { return nil }
+		let last = Double(ms.frameCount - 1)
+		let a = Double(model.movieIn ?? 0) / last
+		let b = Double(model.movieOut ?? ms.frameCount - 1) / last
+		return min(a, b)...max(a, b)
+	}
+
+	/// The frame readout; clicked (or File > Movie > Go to Frame), a field
+	/// in a popover over it to type a frame number or a time in (Phase 10.4), so the
+	/// readout stays in view
+	private func movieTimeField(_ ms: WHMovieState) -> some View {
+		Button { model.editingMovieTime = true } label: {
+			Text(timeText(ms)).monospacedDigit()
+		}
+		.buttonStyle(.plain)
+		.help("Click to go to a frame or time")
+		.popover(isPresented: $model.editingMovieTime, arrowEdge: .top) {
+			VStack(alignment: .leading, spacing: 6) {
+				TextField("Frame or time", text: $timeEntry)
+					.textFieldStyle(.roundedBorder)
+					.monospacedDigit()
+					.frame(width: 160)
+					.focused($timeFocused)
+					.onSubmit {
+						if let f = AppModel.parseMovieFrame(timeEntry, frameRate: Double(model.movieState.frameRate)) {
+							model.goToMovieFrame(f)
+							model.editingMovieTime = false
+						} else {
+							NSSound.beep()
+						}
+					}
+				Text("A frame (120), seconds (2.5)\nor minutes and seconds (0:02.5)")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
+			.padding(10)
+			.onAppear {
+				timeEntry = String(max(model.movieState.frame - 1, 0))
+				timeFocused = true
+			}
+		}
 	}
 
 	// CMovieBar::UpdateTime
@@ -1481,6 +1730,32 @@ struct MovieBar: View {
 		guard ms.frameRate > 0 else { return "\(f)" }
 		let t = Double(f) / Double(ms.frameRate)
 		return String(format: "%d:%02d.%02d  %lld / %lld", Int(t) / 60, Int(t) % 60, Int(t * 100) % 100, f, ms.frameCount)
+	}
+}
+
+/// The movie bar's in to out range (Phase 10.4), shaded behind the slider's
+/// track, whose ends are about a thumb's radius in. Always there, clear
+/// when there's no range: a view built with a condition and a
+/// GeometryReader here crashed SwiftUI's update (2026-11-28, Release).
+struct InOutMarks: View {
+	let range: ClosedRange<Double>?
+
+	var body: some View {
+		GeometryReader { g in
+			let r = range ?? 0...0
+			let inset: CGFloat = 10
+			let w = max(g.size.width - 2 * inset, 1)
+			// a yellow band taller than the slider's track, so it stands
+			// apart from the track's accent-coloured played part
+			let shown = range == nil ? 0.0 : 1.0
+			RoundedRectangle(cornerRadius: 3)
+				.fill(Color.yellow.opacity(0.3 * shown))
+				.overlay(RoundedRectangle(cornerRadius: 3)
+					.strokeBorder(Color.yellow.opacity(0.9 * shown), lineWidth: 1.5))
+				.frame(width: max(w * CGFloat(r.upperBound - r.lowerBound), 3), height: 16)
+				.offset(x: inset + w * CGFloat(r.lowerBound), y: g.size.height / 2 - 8)
+		}
+		.allowsHitTesting(false)
 	}
 }
 

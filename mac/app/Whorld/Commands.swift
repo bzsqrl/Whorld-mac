@@ -150,6 +150,34 @@ struct WhorldCommands: Commands {
 				Button("Rewind") { model.rewindMovie() }
 					.keyboardShortcut(.home, modifiers: .command)
 					.disabled(ms.io != .reading)
+				// Phase 10.4: Option with an arrow or a letter, since plain
+				// letters belong to the Key Map; only while a movie plays
+				Button("Previous Frame") { model.stepMovie(-1) }
+					.keyboardShortcut(.leftArrow, modifiers: .option)
+					.disabled(ms.io != .reading)
+				Button("Next Frame") { model.stepMovie(1) }
+					.keyboardShortcut(.rightArrow, modifiers: .option)
+					.disabled(ms.io != .reading)
+				Button("Go to Frame…") { model.editingMovieTime = true }
+					.disabled(ms.io != .reading)
+				Divider()
+				// Movie as Video exports between the in and out points
+				Button("Set In Point") { model.setMovieIn() }
+					.keyboardShortcut("i", modifiers: .option)
+					.disabled(ms.io != .reading)
+				Button("Set Out Point") { model.setMovieOut() }
+					.keyboardShortcut("o", modifiers: .option)
+					.disabled(ms.io != .reading)
+				Button("Go to In Point") { model.goToMovieIn() }
+					.keyboardShortcut("i", modifiers: [.option, .shift])
+					.disabled(ms.io != .reading)
+				Button("Go to Out Point") { model.goToMovieOut() }
+					.keyboardShortcut("o", modifiers: [.option, .shift])
+					.disabled(ms.io != .reading)
+				Button("Clear In and Out") { model.clearMovieInOut() }
+					.disabled(ms.io != .reading || (model.movieIn == nil && model.movieOut == nil))
+				Toggle("Loop Between In and Out", isOn: Binding(get: { model.movieLoop }, set: { model.movieLoop = $0 }))
+					.keyboardShortcut("l", modifiers: .option)
 			}
 			// every export in one place (the user's menu audit, 2026-11-18:
 			// they were in File, Snapshot and Movie)

@@ -454,6 +454,9 @@ typedef struct {
 - (void)playMovieAtPath:(nullable NSString *)path paused:(BOOL)paused;	// nil stops playback
 - (void)pauseMovie:(BOOL)pause;
 - (void)seekMovie:(int64_t)frame;
+/// Phase 10.4: while the movie plays, after frame `outFrame` (or its last)
+/// it goes back to `inFrame`; a negative inFrame stops looping
+- (void)setMovieLoopFrom:(int64_t)inFrame to:(int64_t)outFrame;
 @property (nonatomic, readonly) WHMovieState movieState;	// as of the last frame
 // Exports frames start..end (inclusive) as img000000.png... in a folder.
 // Progress and completion run on the main thread; set cancel to stop.
@@ -476,9 +479,12 @@ typedef struct {
 // the frames are drawn with the document's Fade and Invert Color, at the
 // movie's own zoom, as playing it shows them. It slows down while the live
 // view misses refreshes.
-// soundPath (Phase 10.3): the movie's recorded sound, as the video's; nil for none.
-- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(nullable NSString *)soundPath codec:(NSInteger)codec
-	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
+// soundPath (Phase 10.3): the movie's recorded sound, or a music file, as
+// the video's; nil for none. soundStart (Phase 10.4): where in it the first
+// frame is, in seconds (-1: the frame's time in the movie, for its own).
+// frameRate: the video's, below the movie's (0: the movie's).
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(nullable NSString *)soundPath soundStart:(double)soundStart
+	frameRate:(double)frameRate codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion;
 // A movie file's frame count, rate and size, from its header, without
 // playing it. NO, with the reason, if it can't be read.

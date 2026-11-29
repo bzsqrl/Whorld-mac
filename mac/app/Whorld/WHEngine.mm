@@ -504,6 +504,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	int		_curRate;
 	int		_lastMovieIO;	// render thread: for movieStateHandler
 	int64_t	_recordLimit;	// render thread: frames to record before stopping (0: until stopped)
+	std::atomic<int64_t>	_loopIn, _loopOut;	// Phase 10.4: the playing movie loops between them (_loopIn < 0: no loop)
 	uint64_t	_recordStartHost;	// render thread: when the recording's first frame was drawn (mach_absolute_time; 0: not recording)
 	float	_recordRate;	// its frame rate
 	int64_t	_recordFrames;	// its frames so far
@@ -621,6 +622,8 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_curRate = 0;
 		_lastMovieIO = whorld::SnapMovie::IO_CLOSED;
 		_recordLimit = 0;
+		_loopIn = -1;
+		_loopOut = INT64_MAX;
 		_recordStartHost = 0;
 		_recordRate = 0;
 		_recordFrames = 0;
@@ -1530,6 +1533,12 @@ static uint64_t SecondsToHost(double fSeconds)
 	[self pushCommand:cmd];
 }
 
+- (void)setMovieLoopFrom:(int64_t)inFrame to:(int64_t)outFrame
+{
+	_loopOut = outFrame;
+	_loopIn = inFrame;
+}
+
 - (WHMovieState)movieState
 {
 	std::lock_guard<std::mutex>	lock(_mutex);
@@ -1647,8 +1656,8 @@ static uint64_t SecondsToHost(double fSeconds)
 // playing and the live view goes on. Set up as playing it would be in the
 // live engine: the document's patch (its Fade and Invert Color; zoom 1, as
 // snapshot mode sets it), the view's size, letterbox, the ring fade curve.
-- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(NSString *)soundPath codec:(NSInteger)codec
-	start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
+- (void)exportMovieFile:(NSString *)moviePath toVideo:(NSString *)path sound:(NSString *)soundPath soundStart:(double)soundStart
+	frameRate:(double)frameRate codec:(NSInteger)codec start:(int64_t)start end:(int64_t)end flags:(WHExportFlags)flags width:(int)width height:(int)height
 	progress:(void (^)(int64_t done))progress completion:(void (^)(NSString * _Nullable error))completion
 {
 	progress = [progress copy];	// they outlive this call
@@ -1693,6 +1702,8 @@ static uint64_t SecondsToHost(double fSeconds)
 				opts.nStartFrame = start;
 				opts.nEndFrame = end;
 				opts.sAudioPath = sSound;
+				opts.fAudioStart = soundStart;
+				opts.fFrameRate = frameRate;
 				auto	lastReport = std::chrono::steady_clock::now();
 				bOk = whorld::ExportMovieVideo(eng, sPath, opts, [&](int64_t nDone, int64_t nTotal) {
 					auto	now = std::chrono::steady_clock::now();
@@ -1952,6 +1963,10 @@ static NSString *SourceName(MIDIEndpointRef src)
 		if (_midiHandler)
 			_midiHandler(9, (uint32_t)post.iVal);
 		return;
+	case Post::RECORD:	// Mac addition (Phase 10.4): the app records
+		if (_midiHandler)
+			_midiHandler(14, (uint32_t)post.iVal);
+		return;
 	case Post::AUTO_ADVANCE:	// Mac addition: the app starts and stops it
 		if (_midiHandler)
 			_midiHandler(8, (uint32_t)post.iVal);
@@ -2141,6 +2156,11 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_midiHandler(9, 2);
 		return;
 	}
+	if (iTarget == MB::TARGET_RecordMovie) {	// the app's (Phase 10.4)
+		if (_midiHandler)
+			_midiHandler(14, 2);
+		return;
+	}
 	if (iTarget == MB::TARGET_AutoAdvance) {	// the app's
 		if (_midiHandler)
 			_midiHandler(8, 2);
@@ -2234,6 +2254,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	[self oscSend:p + "/geometry" arg:OscArg::Float(_geometryMode ? 1 : 0)];
 	[self oscSend:p + "/advance" arg:OscArg::Float(self.autoAdvancing ? 1 : 0)];
 	[self oscSend:p + "/blackout" arg:OscArg::Float(self.blackout ? 1 : 0)];
+	[self oscSend:p + "/movie/record" arg:OscArg::Float(self.movieState.io == WHMovieIOWriting ? 1 : 0)];	// Phase 10.4
 	double	fDepth;
 	bool	bBypass;
 	{
@@ -2486,6 +2507,16 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		}
 		if (w <= 0 || h <= 0)
 			continue;
+		{	// Phase 10.4: loop; the last frame was the out point's, or the movie's
+			// last, so the next, which Draw reads, is the in point's
+			whorld::WhorldEngine::MovieState	ms = _engine->GetMovieState();
+			int64_t	nIn = _loopIn;
+			if (ms.nIOState == whorld::SnapMovie::IO_READ && !ms.bPaused
+				&& nIn >= 0 && nIn < ms.nFrameCount
+				&& (ms.iFrame > _loopOut || ms.iFrame >= ms.nFrameCount)) {
+				_engine->OnMovieSeek(nIn);
+			}
+		}
 		if (w != _surfWidth || h != _surfHeight || scale != _surfScale) {	// RC_RESIZE
 			[self releaseSurfaces];
 			_metal.reset();

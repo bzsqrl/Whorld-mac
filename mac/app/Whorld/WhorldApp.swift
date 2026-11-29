@@ -333,8 +333,20 @@ final class AppModel: ObservableObject {
 	@Published var videoExportQueue: [VideoExportJob] = []
 	@Published var exportedVideos: [URL] = []
 	var exportedVideosShownAt = Date.distantPast
-	/// the movie playing (Movie as Video exports it)
+	/// the movie playing (Movie as Video exports it), and its in and out
+	/// points (Phase 10.4: movie frames; Movie as Video exports between them)
 	var playingMovieURL: URL?
+	@Published var movieIn: Int64? { didSet { syncMovieLoop() } }
+	@Published var movieOut: Int64? { didSet { syncMovieLoop() } }
+	/// play the movie round between its in and out points (Phase 10.4; an app setting)
+	@Published var movieLoop = UserDefaults.standard.bool(forKey: AppModel.movieLoopKey) {
+		didSet {
+			UserDefaults.standard.set(movieLoop, forKey: AppModel.movieLoopKey)
+			syncMovieLoop()
+		}
+	}
+	/// the movie bar's frame readout is a field to type a frame or time in (Phase 10.4)
+	@Published var editingMovieTime = false
 	var lastMovieIO = WHMovieIO.closed
 	/// Record Movie (Recording.swift): the recording from Record until it
 	/// ends, what it waits for before it starts, and when one of so many
@@ -456,6 +468,8 @@ final class AppModel: ObservableObject {
 			cueCommand(Int(value))
 		case 9:	// the Blackout target: 0 back, 1 to black, 2 the other way
 			setBlackout(value == 2 ? !engine.blackout : value != 0)
+		case 14:	// the Record Movie target: 0 stop, 1 record, 2 the other way (Recording.swift)
+			remoteRecord(value)
 		case 5:	// a parameter, from a mapping
 			let iParam = Int(value & 0xff)
 			midiPending.params.insert(iParam)
