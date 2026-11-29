@@ -425,8 +425,9 @@ private struct StatsStripContent: View {
 			.hoverTip("Audio modulation on or off (Audio > Audio Modulation, ⌘'); right-click for the Modulation panel. The dot: faint off, hollow finding the beat, filled once it's locked, flashing on each beat.")
 			.midiLearnable("ModOn")	// MIDI Learn mode
 			.barRank(8)
-			// the locked tempo, BPM: a button of its own while it shows, for
-			// Reset to 1.1 (the user's request, 2026-11-20); AppKit, as it
+			// the bar and beat and the locked tempo, BPM ("3.2 · 120"): a
+			// button of its own while it shows, for Reset to 1.1 (the user's
+			// requests, 2026-11-20 and 2026-11-29); AppKit, as it
 			// comes and goes without a SwiftUI layout
 			StripTempo(shown: StripFeed.shared.tempoShown)	// no room held while there's none
 				.barRank(4)
@@ -536,7 +537,10 @@ final class StripFeed {
 	// 2 locked; checked 30 times a second while the strip is shown, as the
 	// Modulation panel's meter is, to flash on each beat (from the tracker,
 	// or Ableton Link's while it drives the beat)
-	private(set) var beat = (state: 0, flash: false, tempo: "")
+	// place: the bar and beat while the beat is locked ("3.2"; bar 1 to
+	// 32, as Bar ... 32-Bar count), shown with the tempo (the user's
+	// request, 2026-11-29)
+	private(set) var beat = (state: 0, flash: false, tempo: "", place: "")
 	private var beatTimer: Timer?
 	private var lastBeat: Int?
 	private var flashUntil = Date.distantPast
@@ -554,19 +558,25 @@ final class StripFeed {
 	private func tickBeat() {
 		guard views.contains(where: { $0.view?.part == .beat && $0.view?.isShowing == true }) else { return }	// behind full screen, say
 		let now = Date()
-		var state = 0, tempo = "", count: Int?
+		var state = 0, tempo = "", place = "", count: Int?
 		if !ModMap.shared.bypass {
 			let link = WHLink.shared
 			var pos = 0.0
 			if link.drivesBeat, link.beatPosition(&pos) {
 				state = 2
-				count = Int(pos.rounded(.down))
+				let b = Int(pos.rounded(.down))
+				count = b
 				tempo = String(format: "%.0f", link.tempo)
+				// as the Modulation panel's meter counts Link's beat (pos may be just below 0)
+				place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
 			} else if !link.drivesBeat {
 				let r = WHAudioInput.shared.reading()
 				state = r.beatLocked.boolValue ? 2 : 1
 				count = Int(r.beats)
-				if state == 2 { tempo = String(format: "%.0f", r.tempo) }
+				if state == 2 {
+					tempo = String(format: "%.0f", r.tempo)
+					if r.beatInBar >= 0 { place = "\(r.barInPhrase + 1).\(r.beatInBar + 1)" }
+				}
 			} else {
 				state = 1	// Link drives the beat, stopped
 			}
@@ -575,10 +585,13 @@ final class StripFeed {
 			if lastBeat != nil { flashUntil = now.addingTimeInterval(0.12) }
 			lastBeat = count
 		}
-		let new = (state: state, flash: state == 2 && now < flashUntil, tempo: tempo)
+		let new = (state: state, flash: state == 2 && now < flashUntil, tempo: tempo, place: place)
 		if new.state != beat.state || new.flash != beat.flash {
 			for w in views where w.view?.part == .beat { w.view?.toolTip = StripText.beatTip(new.state) }
-			beat = new
+			// the dot's alone: the tempo and place below (taking all of `new`
+			// here hid a tempo that appeared with the lock, until it changed)
+			beat.state = new.state
+			beat.flash = new.flash
 			redraw(.beat)
 		}
 		if new.tempo != beat.tempo {
@@ -588,8 +601,12 @@ final class StripFeed {
 				}
 			}
 			beat.tempo = new.tempo
+			beat.place = new.place
 			redraw(.tempo)
 			if tempoShown.shown == new.tempo.isEmpty { tempoShown.shown = !new.tempo.isEmpty }
+		} else if new.place != beat.place {
+			beat.place = new.place
+			redraw(.tempo)
 		}
 	}
 
@@ -942,7 +959,7 @@ struct StripText: NSViewRepresentable {
 		case .readout: "Ring Growth  -00.000"
 		case .patch: "000 / 000"
 		case .syphon, .beat: ""
-		case .tempo: "000"
+		case .tempo: "00.0 · 000"	// the bar and beat, and the tempo
 		}
 		return ceil((sample as NSString).size(withAttributes: [.font: font]).width) + 2
 	}
@@ -1069,7 +1086,7 @@ struct StripText: NSViewRepresentable {
 
 		static let fpsTip = "Frames drawn a second; orange when display refreshes were missed. Click for the rest of the statistics."
 
-		static let tempoTip = "The tempo, BPM. Click to reset the count to 1.1: the beat nearest now becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
+		static let tempoTip = "The bar and beat (bar 1 to 32), and the tempo, BPM. Click to reset the count to 1.1: the beat nearest now becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
 
 		override func viewDidMoveToWindow() {
 			super.viewDidMoveToWindow()
@@ -1136,7 +1153,8 @@ struct StripText: NSViewRepresentable {
 				text.append(NSAttributedString(string: s,
 					attributes: attrs(feed.readoutFresh ? .labelColor : .secondaryLabelColor)))
 			case .tempo, .fps:	// lit on hover, as StripToggleStyle; the text inset as its label
-				let s = part == .fps ? feed.fps : feed.beat.tempo
+				let s = part == .fps ? feed.fps
+					: feed.beat.place.isEmpty ? feed.beat.tempo : "\(feed.beat.place) · \(feed.beat.tempo)"
 				guard !s.isEmpty else { return }
 				if hover || pressed {
 					NSColor.labelColor.withAlphaComponent(pressed ? 0.18 : 0.09).setFill()
