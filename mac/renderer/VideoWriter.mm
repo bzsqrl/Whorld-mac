@@ -9,6 +9,7 @@
 
 #include "VideoWriter.h"
 #include "AudioSource.h"
+#include "HapEncoder.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -24,7 +25,12 @@ namespace whorld {
 struct VideoWriter::Impl {
 	AVAssetWriter	*writer = nil;
 	AVAssetWriterInput	*input = nil;
-	AVAssetWriterInputPixelBufferAdaptor	*adaptor = nil;
+	AVAssetWriterInputPixelBufferAdaptor	*adaptor = nil;	// null for HAP
+	CVPixelBufferPoolRef	hapPool = nullptr;	// HAP: the frames' pixel buffers (no adaptor)
+	CMVideoFormatDescriptionRef	hapFormat = nullptr;
+	HapEncoder::Format	hapCodec = HapEncoder::HAP;
+	HapEncoder	hap;
+	std::vector<uint8_t>	hapFrame;
 	NSURL	*url = nil;
 	int		nWidth = 0;
 	int		nHeight = 0;
@@ -60,7 +66,45 @@ struct VideoWriter::Impl {
 		}
 	}
 
-	~Impl() { ClearAudio(); }
+	~Impl() { ClearAudio(); ReleaseHap(); }
+
+	void ReleaseHap()
+	{
+		if (hapPool)
+			CVPixelBufferPoolRelease(hapPool);
+		hapPool = nullptr;
+		if (hapFormat)
+			CFRelease(hapFormat);
+		hapFormat = nullptr;
+	}
+
+	CVPixelBufferPoolRef Pool() const { return adaptor ? adaptor.pixelBufferPool : hapPool; }
+
+	// HAP: encodes the frame and appends it as is (the writer passes it through)
+	BOOL AppendHap(CVPixelBufferRef buffer, CMTime t)
+	{
+		CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+		bool	bEncoded = hap.Encode(hapCodec, static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(buffer)),
+			CVPixelBufferGetBytesPerRow(buffer), nWidth, nHeight, hapFrame);
+		CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+		if (!bEncoded)
+			return NO;
+		CMBlockBufferRef	block = nullptr;
+		if (CMBlockBufferCreateWithMemoryBlock(nullptr, nullptr, hapFrame.size(), nullptr, nullptr, 0,
+			hapFrame.size(), kCMBlockBufferAssureMemoryNowFlag, &block) != kCMBlockBufferNoErr)
+			return NO;
+		CMBlockBufferReplaceDataBytes(hapFrame.data(), block, 0, hapFrame.size());
+		CMSampleTimingInfo	timing = { CMTimeMake(nTicksPerFrame, nTimeScale), t, kCMTimeInvalid };
+		size_t	nSize = hapFrame.size();
+		CMSampleBufferRef	sample = nullptr;
+		OSStatus	err = CMSampleBufferCreateReady(nullptr, block, hapFormat, 1, 1, &timing, 1, &nSize, &sample);
+		CFRelease(block);
+		if (err != noErr)
+			return NO;
+		BOOL	bOk = [input appendSampleBuffer:sample];
+		CFRelease(sample);
+		return bOk;
+	}
 
 	void ClearAudio()
 	{
@@ -127,6 +171,10 @@ const char* VideoWriter::CodecName(Codec codec)
 	case CODEC_HEVC: return "HEVC";
 	case CODEC_PRORES_422: return "ProRes 422";
 	case CODEC_PRORES_4444: return "ProRes 4444";
+	case CODEC_HAP: return "Hap";
+	case CODEC_HAP_ALPHA: return "Hap Alpha";
+	case CODEC_HAP_Q: return "Hap Q";
+	case CODEC_HAP_R: return "Hap R";
 	default: return "H.264";
 	}
 }
@@ -153,46 +201,69 @@ bool VideoWriter::Open(const std::string& sPath, int nWidth, int nHeight, double
 	d.writer = [AVAssetWriter assetWriterWithURL:d.url fileType:AVFileTypeQuickTimeMovie error:&err];
 	if (!d.writer)
 		return Impl::Fail(pError, err.localizedDescription ?: @"Can't create the video file.");
-	NSString	*codecType = AVVideoCodecTypeH264;
-	if (codec == CODEC_HEVC)
-		codecType = AVVideoCodecTypeHEVC;
-	else if (codec == CODEC_PRORES_422)
-		codecType = AVVideoCodecTypeAppleProRes422;
-	else if (codec == CODEC_PRORES_4444)
-		codecType = AVVideoCodecTypeAppleProRes4444;
-	NSMutableDictionary	*settings = [@{
-		AVVideoCodecKey: codecType,
-		AVVideoWidthKey: @(d.nWidth),
-		AVVideoHeightKey: @(d.nHeight),
-		// Whorld draws sRGB values. sRGB shares Rec. 709's primaries; tag the
-		// sRGB transfer curve so color-managed players show the same colors
-		// (tagging the 709 curve brightens everything by a couple of levels)
-		AVVideoColorPropertiesKey: @{
-			AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-			AVVideoTransferFunctionKey: (__bridge NSString *)kCVImageBufferTransferFunction_sRGB,
-			AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-		},
-	} mutableCopy];
-	if (codec == CODEC_H264 || codec == CODEC_HEVC) {
-		// Rings are fine detail with hard edges, so use a generous bit rate:
-		// a quarter of a bit per pixel per frame (HEVC needs as much here)
-		double	fBitsPerPixel = 0.25;
-		double	fBitRate = d.nWidth * double(d.nHeight) * fFrameRate * fBitsPerPixel;
-		settings[AVVideoCompressionPropertiesKey] = @{
-			AVVideoAverageBitRateKey: @(std::min(fBitRate, 400e6)),
-			AVVideoExpectedSourceFrameRateKey: @(fFrameRate),
+	// same layout as the renderer's bitmap: BGRA, premultiplied
+	NSDictionary	*pixelAttributes = @{
+		(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+		(id)kCVPixelBufferWidthKey: @(d.nWidth),
+		(id)kCVPixelBufferHeightKey: @(d.nHeight),
+		(id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+	};
+	d.adaptor = nil;
+	d.ReleaseHap();
+	if (IsHap(codec)) {
+		// HAP frames are made here and passed through: the movie's track
+		// is described by its four-character code (Vidvox's HAP spec),
+		// 24 bits deep, or 32 with alpha
+		d.hapCodec = HapEncoder::Format(codec - CODEC_HAP);
+		NSDictionary	*extensions = @{
+			(__bridge NSString *)kCMFormatDescriptionExtension_FormatName:
+				[NSString stringWithUTF8String:HapEncoder::Name(d.hapCodec)],
+			(__bridge NSString *)kCMFormatDescriptionExtension_Depth: @(HapEncoder::HasAlpha(d.hapCodec) ? 32 : 24),
 		};
+		if (CMVideoFormatDescriptionCreate(nullptr, HapEncoder::CodecType(d.hapCodec), d.nWidth, d.nHeight,
+			(__bridge CFDictionaryRef)extensions, &d.hapFormat) != noErr)
+			return Impl::Fail(pError, @"Can't describe the HAP video.");
+		if (CVPixelBufferPoolCreate(nullptr, nullptr, (__bridge CFDictionaryRef)pixelAttributes, &d.hapPool) != kCVReturnSuccess)
+			return Impl::Fail(pError, @"Can't make the video's frames.");
+		d.input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:nil
+			sourceFormatHint:d.hapFormat];
+		d.input.expectsMediaDataInRealTime = NO;
+	} else {
+		NSString	*codecType = AVVideoCodecTypeH264;
+		if (codec == CODEC_HEVC)
+			codecType = AVVideoCodecTypeHEVC;
+		else if (codec == CODEC_PRORES_422)
+			codecType = AVVideoCodecTypeAppleProRes422;
+		else if (codec == CODEC_PRORES_4444)
+			codecType = AVVideoCodecTypeAppleProRes4444;
+		NSMutableDictionary	*settings = [@{
+			AVVideoCodecKey: codecType,
+			AVVideoWidthKey: @(d.nWidth),
+			AVVideoHeightKey: @(d.nHeight),
+			// Whorld draws sRGB values. sRGB shares Rec. 709's primaries; tag the
+			// sRGB transfer curve so color-managed players show the same colors
+			// (tagging the 709 curve brightens everything by a couple of levels)
+			AVVideoColorPropertiesKey: @{
+				AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+				AVVideoTransferFunctionKey: (__bridge NSString *)kCVImageBufferTransferFunction_sRGB,
+				AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+			},
+		} mutableCopy];
+		if (codec == CODEC_H264 || codec == CODEC_HEVC) {
+			// Rings are fine detail with hard edges, so use a generous bit rate:
+			// a quarter of a bit per pixel per frame (HEVC needs as much here)
+			double	fBitsPerPixel = 0.25;
+			double	fBitRate = d.nWidth * double(d.nHeight) * fFrameRate * fBitsPerPixel;
+			settings[AVVideoCompressionPropertiesKey] = @{
+				AVVideoAverageBitRateKey: @(std::min(fBitRate, 400e6)),
+				AVVideoExpectedSourceFrameRateKey: @(fFrameRate),
+			};
+		}
+		d.input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
+		d.input.expectsMediaDataInRealTime = NO;
+		d.adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:d.input
+			sourcePixelBufferAttributes:pixelAttributes];
 	}
-	d.input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
-	d.input.expectsMediaDataInRealTime = NO;
-	d.adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:d.input
-		sourcePixelBufferAttributes:@{
-			// same layout as the renderer's bitmap: BGRA, premultiplied
-			(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-			(id)kCVPixelBufferWidthKey: @(d.nWidth),
-			(id)kCVPixelBufferHeightKey: @(d.nHeight),
-			(id)kCVPixelBufferIOSurfacePropertiesKey: @{},
-		}];
 	if (![d.writer canAddInput:d.input])
 		return Impl::Fail(pError, @"This video format isn't supported.");
 	[d.writer addInput:d.input];
@@ -241,7 +312,7 @@ IRenderer* VideoWriter::BeginFrame()
 	Impl&	d = *m_pImpl;
 	if (!d.writer || d.pixelBuffer)
 		return nullptr;
-	CVPixelBufferPoolRef	pool = d.adaptor.pixelBufferPool;
+	CVPixelBufferPoolRef	pool = d.Pool();
 	if (!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &d.pixelBuffer) != kCVReturnSuccess)
 		return nullptr;
 	d.bFrameDone = false;
@@ -255,7 +326,7 @@ IRenderer* VideoWriter::BeginBlend()
 		return nullptr;
 	d.FinishDrawing(d.pixelBuffer);
 	d.bFrameDone = true;
-	CVPixelBufferPoolRef	pool = d.adaptor.pixelBufferPool;
+	CVPixelBufferPoolRef	pool = d.Pool();
 	if (!pool || CVPixelBufferPoolCreatePixelBuffer(nullptr, pool, &d.blendBuffer) != kCVReturnSuccess) {
 		d.blendBuffer = nullptr;
 		return nullptr;
@@ -306,7 +377,7 @@ bool VideoWriter::EndFrame(std::string* pError)
 	}
 	CMTime	t = CMTimeMake(d.iFrame * d.nTicksPerFrame, d.nTimeScale);
 	BOOL	bOk = d.writer.status == AVAssetWriterStatusWriting
-		&& [d.adaptor appendPixelBuffer:d.pixelBuffer withPresentationTime:t];
+		&& (d.adaptor ? [d.adaptor appendPixelBuffer:d.pixelBuffer withPresentationTime:t] : d.AppendHap(d.pixelBuffer, t));
 	CVPixelBufferRelease(d.pixelBuffer);
 	d.pixelBuffer = nullptr;
 	if (!bOk)
@@ -359,6 +430,7 @@ bool VideoWriter::Close(std::string* pError, double fEndSeconds)
 	d.input = nil;
 	d.adaptor = nil;
 	d.audioInput = nil;
+	d.ReleaseHap();
 	return bOk ? true : Impl::Fail(pError, msg ?: @"Can't finish the video file.");
 }
 
@@ -400,6 +472,7 @@ void VideoWriter::Cancel()
 		d.adaptor = nil;
 		d.audioInput = nil;
 	}
+	d.ReleaseHap();
 	if (d.url)
 		[NSFileManager.defaultManager removeItemAtURL:d.url error:nil];
 }

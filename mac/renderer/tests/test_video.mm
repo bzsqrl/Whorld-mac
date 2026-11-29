@@ -14,6 +14,7 @@
 #include "ImageCompare.h"
 #include "TestHarness.h"
 #include "AudioVideoExport.h"
+#include "HapEncoder.h"
 #include "MetalRenderer.h"
 #include "VideoWriter.h"
 
@@ -210,6 +211,134 @@ TEST(HevcExport) {
 	if (!fs::exists(SampleMovie()))
 		return;
 	ExportAndCheck(VideoWriter::CODEC_HEVC, 12, 2);
+}
+
+namespace {
+
+// HAP (2026-11-29): the frames as written (AVFoundation can't decode them),
+// checked with HapEncoder::Decode against the direct render
+void ExportHapAndCheck(VideoWriter::Codec codec, double fMaxMean)
+{
+	fs::path	out = fs::temp_directory_path() / (std::string("whorld_test_") + VideoWriter::CodecName(codec) + ".mov");
+	WhorldEngine	eng;
+	eng.OnResize(SizeF{510, 382});
+	std::string	sPath = SampleMovie().string();
+	eng.OnMoviePlay(&sPath, true);
+	VideoExportOptions	opts;
+	opts.codec = codec;
+	opts.bMetal = CanUseMetal();
+	opts.nFlags = WhorldBase::EF_SCALE_FIT_BOTH;
+	opts.szImage = IntSize{510, 382};	// not a multiple of 4: the texture is padded
+	opts.nStartFrame = 100;
+	opts.nEndFrame = 159;
+	std::string	err;
+	bool	bOk = ExportMovieVideo(eng, out.string(), opts, [](int64_t, int64_t) { return true; }, &err);
+	if (!bOk)
+		std::fprintf(stderr, "  %s: %s\n", VideoWriter::CodecName(codec), err.c_str());
+	CHECK(bOk);
+	AVURLAsset	*asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(out.c_str())] options:nil];
+	NSArray	*tracks = [asset tracksWithMediaType:AVMediaTypeVideo];
+	CHECK_EQ(int(tracks.count), 1);
+	if (tracks.count != 1)
+		return;
+	AVAssetTrack	*track = tracks[0];
+	CMFormatDescriptionRef	desc = (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject;
+	auto	format = HapEncoder::Format(codec - VideoWriter::CODEC_HAP);
+	CHECK_EQ(CMFormatDescriptionGetMediaSubType(desc), HapEncoder::CodecType(format));
+	CHECK_EQ(int(track.naturalSize.width), 510);
+	CHECK_EQ(int(track.naturalSize.height), 382);
+	CHECK_NEAR(track.nominalFrameRate, 144, 0.5);
+	CHECK_NEAR(CMTimeGetSeconds(asset.duration), 60 / 144.0, 1e-3);
+	AVAssetReader	*reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
+	AVAssetReaderTrackOutput	*rd = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:nil];
+	[reader addOutput:rd];
+	CHECK(([reader startReading]));
+	int		nFrames = 0;
+	size_t	nBytes = 0;
+	std::vector<uint8_t>	rgba;
+	bool	bDecoded = false;
+	while (CMSampleBufferRef sample = [rd copyNextSampleBuffer]) {
+		CMBlockBufferRef	block = CMSampleBufferGetDataBuffer(sample);
+		if (block) {
+			std::vector<uint8_t>	frame(CMBlockBufferGetDataLength(block));
+			CMBlockBufferCopyDataBytes(block, 0, frame.size(), frame.data());
+			nBytes += frame.size();
+			if (nFrames == 30)
+				bDecoded = HapEncoder::Decode(frame.data(), frame.size(), 510, 382, rgba);
+			nFrames++;
+		}
+		CFRelease(sample);
+	}
+	CHECK_EQ(nFrames, 60);
+	CHECK(bDecoded);
+	if (!bDecoded)
+		return;
+	ImageRGBA	img;
+	img.nWidth = 510;
+	img.nHeight = 382;
+	img.aPixel = rgba;
+	ImageRGBA	ref = RenderMovieFrame(130, IntSize{510, 382}, WhorldBase::EF_SCALE_FIT_BOTH, opts.bMetal);
+	ImageDiff	d = CompareImages(ref, img, 32);
+	std::printf("  %s: 60 frames, %.0f KB a frame; frame 130 vs direct render: mean %.2f, %.2f%% over 32\n",
+		VideoWriter::CodecName(codec), nBytes / 60.0 / 1024, d.fMeanAbs, d.fFracOver * 100);
+	CHECK(d.bSameSize);
+	CHECK(d.fMeanAbs <= fMaxMean);
+	fs::remove(out);
+}
+
+} // namespace
+
+TEST(HapExport) {
+	if (!fs::exists(SampleMovie()))
+		return;
+	ExportHapAndCheck(VideoWriter::CODEC_HAP, 3.5);
+	ExportHapAndCheck(VideoWriter::CODEC_HAP_ALPHA, 3.5);
+	ExportHapAndCheck(VideoWriter::CODEC_HAP_Q, 2.5);
+	ExportHapAndCheck(VideoWriter::CODEC_HAP_R, 1.5);
+}
+
+// Each HAP format on a smooth picture (no movie needed): colors right,
+// rows top first, alpha straight where it's kept
+TEST(HapEncoderRoundTrip) {
+	const int	w = 37, h = 21;	// not multiples of 4
+	std::vector<uint8_t>	bgra(size_t(w) * h * 4);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			uint8_t	*p = &bgra[(size_t(y) * w + x) * 4];
+			p[0] = uint8_t(40 + y * 6);	// blue grows downwards
+			p[1] = uint8_t(200 - x * 3);
+			p[2] = uint8_t(60 + x * 4);
+			p[3] = 255;
+		}
+	}
+	for (int f = HapEncoder::HAP; f <= HapEncoder::HAP_R; f++) {
+		HapEncoder	enc;
+		std::vector<uint8_t>	frame, rgba;
+		CHECK(enc.Encode(HapEncoder::Format(f), bgra.data(), size_t(w) * 4, w, h, frame));
+		CHECK(HapEncoder::Decode(frame.data(), frame.size(), w, h, rgba));
+		if (rgba.size() != bgra.size())
+			continue;
+		double	fSum = 0;
+		for (size_t i = 0; i < size_t(w) * h; i++)
+			for (int c = 0; c < 3; c++)
+				fSum += std::abs(int(rgba[i * 4 + c]) - int(bgra[i * 4 + 2 - c]));
+		double	fMean = fSum / (w * h * 3.0);
+		std::printf("  %s: %zu bytes, mean error %.2f\n", HapEncoder::Name(HapEncoder::Format(f)), frame.size(), fMean);
+		CHECK(fMean < 3);
+		CHECK(rgba[2] < rgba[(size_t(h - 1) * w) * 4 + 2]);	// top row less blue than the bottom
+	}
+	// half-transparent white, premultiplied, comes back straight
+	std::vector<uint8_t>	half(16 * 4, 128);
+	for (int f : {HapEncoder::HAP_ALPHA, HapEncoder::HAP_R}) {
+		HapEncoder	enc;
+		std::vector<uint8_t>	frame, rgba;
+		CHECK(enc.Encode(HapEncoder::Format(f), half.data(), 16, 4, 4, frame));
+		CHECK(HapEncoder::Decode(frame.data(), frame.size(), 4, 4, rgba));
+		if (rgba.size() == 64) {
+			CHECK(rgba[0] >= 250);
+			CHECK(std::abs(int(rgba[3]) - 128) <= 2);
+		}
+	}
 }
 
 TEST(OddSizeIsRoundedDown) {	// with each renderer

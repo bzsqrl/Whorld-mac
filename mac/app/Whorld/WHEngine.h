@@ -480,7 +480,8 @@ typedef struct {
 - (void)cancelMovieExport;
 // Video export (new in the Mac port): encodes a movie's frames
 // start..end to a QuickTime movie at the movie's frame rate.
-// codec: 0 H.264, 1 HEVC, 2 ProRes 422, 3 ProRes 4444. Cancel with
+// codec: 0 H.264, 1 HEVC, 2 ProRes 422, 3 ProRes 4444, 4 Hap, 5 Hap Alpha,
+// 6 Hap Q, 7 Hap R. Cancel with
 // cancelMovieExport; a canceled export deletes the partial file.
 /// The document's patch, moved by the audio file through the given rows,
 /// rendered to a movie with the audio as its sound (9.9). Framed as the

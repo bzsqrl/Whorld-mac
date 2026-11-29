@@ -16,8 +16,19 @@ add_library(whorld_renderer STATIC
   VideoWriter.mm
   AudioVideoExport.mm
   MetalRenderer.mm
+  HapEncoder.cpp
+  hap/HapLibraries.cpp
 )
 target_include_directories(whorld_renderer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# HAP video (2026-11-29): Snappy, the HAP reference code and rgbcx/bc7enc,
+# submodules compiled by hap/HapLibraries.cpp (see there)
+set(WHORLD_THIRD_PARTY ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
+target_include_directories(whorld_renderer PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/hap
+  ${WHORLD_THIRD_PARTY}/snappy
+  ${WHORLD_THIRD_PARTY}/hap/source
+  ${WHORLD_THIRD_PARTY}/bc7enc)
+set_source_files_properties(hap/HapLibraries.cpp PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(whorld_renderer PUBLIC whorld_engine whorld_gpu_geometry
   "-framework CoreGraphics" "-framework ImageIO" "-framework CoreFoundation"
   "-framework AVFoundation" "-framework CoreVideo" "-framework CoreMedia" "-framework Foundation" "-framework Metal" "-framework IOSurface")

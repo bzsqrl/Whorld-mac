@@ -66,6 +66,14 @@ ln -s /Applications "$stage/Applications"
 cp "$repo/LICENSE" "$stage/License.txt"
 cp "$repo/mac/third_party/Syphon-Framework/License.txt" "$stage/Syphon License.txt"	# embedded Syphon.framework (BSD)
 cp "$repo/mac/third_party/link/LICENSE.md" "$stage/Ableton Link License.txt"	# compiled-in Ableton Link (GPLv2 or later)
+{	# compiled in for HAP export: Vidvox's HAP code, Snappy (BSD), rgbcx/bc7enc (MIT or public domain)
+	printf 'HAP export in Whorld uses these libraries, compiled into the app.\n\n== HAP (https://github.com/Vidvox/hap) ==\n\n'
+	cat "$repo/mac/third_party/hap/LICENSE"
+	printf '\n== Snappy (https://github.com/google/snappy) ==\n\n'
+	cat "$repo/mac/third_party/snappy/COPYING"
+	printf '\n== rgbcx, bc7enc and bc7decomp (https://github.com/richgel999/bc7enc) ==\n\n'
+	cat "$repo/mac/third_party/bc7enc/LICENSE"
+} > "$stage/HAP Licenses.txt"
 mkdir -p "$stage/TouchOSC"
 cp "$repo/mac/touchosc/Whorld.tosc" "$stage/TouchOSC/Whorld.tosc"	# OSC remote control layout
 if [ -n "$identity" ]; then
@@ -90,7 +98,9 @@ later (License.txt), and comes with no warranty.
 It includes Syphon.framework, copyright 2010 bangnoise (Tom Butterworth) &
 vade (Anton Marini), under its own license (Syphon License.txt), and
 Ableton's Link library, copyright 2016 Ableton AG, under the GNU GPL
-version 2 or later (Ableton Link License.txt).
+version 2 or later (Ableton Link License.txt). HAP export uses Vidvox's
+HAP code, Google's Snappy and Richard Geldreich's rgbcx and bc7enc, under
+their own licenses (HAP Licenses.txt).
 Source code: https://github.com/bzsqrl/Whorld-mac
 TXT
 

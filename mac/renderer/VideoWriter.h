@@ -34,7 +34,14 @@ public:
 		CODEC_HEVC,
 		CODEC_PRORES_422,
 		CODEC_PRORES_4444,	// full chroma resolution: best for Whorld's hard edges
+		// HAP (2026-11-29): GPU-decoded, for VJ software; encoded by
+		// HapEncoder, as macOS has no HAP encoder
+		CODEC_HAP,
+		CODEC_HAP_ALPHA,
+		CODEC_HAP_Q,
+		CODEC_HAP_R,
 	};
+	static bool	IsHap(Codec codec) { return codec >= CODEC_HAP && codec <= CODEC_HAP_R; }
 
 	VideoWriter();
 	~VideoWriter();

@@ -4,3 +4,12 @@
 [submodule "mac/third_party/link"]
 	path = mac/third_party/link
 	url = https://github.com/Ableton/link.git
+[submodule "mac/third_party/hap"]
+	path = mac/third_party/hap
+	url = https://github.com/Vidvox/hap.git
+[submodule "mac/third_party/snappy"]
+	path = mac/third_party/snappy
+	url = https://github.com/google/snappy.git
+[submodule "mac/third_party/bc7enc"]
+	path = mac/third_party/bc7enc
+	url = https://github.com/richgel999/bc7enc.git

@@ -22,7 +22,10 @@ app_files = ["WhorldApp.swift", "AppModel+Playlist.swift", "AppModel+Files.swift
              "WHEngine.h", "WHEngine.mm",
              "Whorld-Bridging-Header.h", "Info.plist", "AppIcon.icns"]
 engine_src = sorted(f for f in os.listdir(os.path.join(root, "../engine/src")) if f.endswith(".cpp"))
-renderer_src = ["CGRenderer.mm", "AliasedRaster.mm", "VideoWriter.mm", "AudioVideoExport.mm", "MetalRenderer.mm", "gpu/Tessellator.cpp"]
+renderer_src = ["CGRenderer.mm", "AliasedRaster.mm", "VideoWriter.mm", "AudioVideoExport.mm", "MetalRenderer.mm", "gpu/Tessellator.cpp",
+                "HapEncoder.cpp", "hap/HapLibraries.cpp"]
+# per-file compiler flags: the HAP libraries (third-party submodules) without warnings
+file_flags = {"hap/HapLibraries.cpp": "-w"}
 groups = [("Whorld", "Whorld", app_files), ("Engine", "../engine/src", engine_src), ("Renderer", "../renderer", renderer_src)]
 ftype = {".swift": "sourcecode.swift", ".h": "sourcecode.c.h", ".mm": "sourcecode.cpp.objcpp",
          ".cpp": "sourcecode.cpp.cpp", ".plist": "text.plist.xml", ".icns": "image.icns"}
@@ -104,7 +107,8 @@ w("\n/* Begin PBXBuildFile section */\n")
 for g, path, files in groups:
     for f in files:
         if os.path.splitext(f)[1] in compiled:
-            w(f"\t\t{gid('bf'+g+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {gid('fr'+g+f)} /* {f} */; }};\n")
+            flags = f" settings = {{COMPILER_FLAGS = \"{file_flags[f]}\"; }};" if f in file_flags else ""
+            w(f"\t\t{gid('bf'+g+f)} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {gid('fr'+g+f)} /* {f} */;{flags} }};\n")
         if os.path.splitext(f)[1] in resources:
             w(f"\t\t{gid('bf'+g+f)} /* {f} in Resources */ = {{isa = PBXBuildFile; fileRef = {gid('fr'+g+f)} /* {f} */; }};\n")
 w("/* End PBXBuildFile section */\n\n/* Begin PBXFileReference section */\n")
@@ -236,6 +240,10 @@ for cfg in ("Debug", "Release"):
 \t\t\t\t\t"$(SRCROOT)/../renderer",
 \t\t\t\t\t"$(SRCROOT)/../third_party/link/include",
 \t\t\t\t\t"$(SRCROOT)/../third_party/link/modules/asio-standalone/asio/include",
+\t\t\t\t\t"$(SRCROOT)/../renderer/hap",
+\t\t\t\t\t"$(SRCROOT)/../third_party/snappy",
+\t\t\t\t\t"$(SRCROOT)/../third_party/hap/source",
+\t\t\t\t\t"$(SRCROOT)/../third_party/bc7enc",
 \t\t\t\t);
 \t\t\t\tINFOPLIST_FILE = Whorld/Info.plist;
 \t\t\t\tLD_RUNPATH_SEARCH_PATHS = (

@@ -45,7 +45,7 @@ int Usage()
 		"   set (default on), unlike an export, which always antialiases; --metal: drawn with Metal)\n"
 		"  whorld-render --compare a.png b.png [--threshold T] [--diff diff.png] [--region X,Y,W,H]\n"
 		"  whorld-render <movie.whm> [--size WxH] [--fit ...] [--use-view-size] [--start N] [--end N]\n"
-		"                --video out.mov [--codec h264|hevc|prores|prores4444] [--fps N] [--cg]   (or --frame N --out frame.png)\n"
+		"                --video out.mov [--codec h264|hevc|prores|prores4444|hap|hap-alpha|hapq|hapr] [--fps N] [--cg]   (or --frame N --out frame.png)\n"
 		"                [--sound sound.wav [--sound-start S]]   (the movie's sound; S: where the first frame is in it)\n"
 		"                [--crossfade N] [--duration S] [--pcm]   (a seamless loop: the last N frames faded into the start, exactly S seconds; uncompressed sound)\n"
 		"  whorld-render <patch.whp> --audio music.mp3 --video out.mov [--size WxH] [--fps N] [--codec ...]\n"
@@ -249,6 +249,14 @@ int main(int argc, char** argv)
 				codec = VideoWriter::CODEC_PRORES_422;
 			else if (c == "prores4444")
 				codec = VideoWriter::CODEC_PRORES_4444;
+			else if (c == "hap")
+				codec = VideoWriter::CODEC_HAP;
+			else if (c == "hap-alpha")
+				codec = VideoWriter::CODEC_HAP_ALPHA;
+			else if (c == "hapq")
+				codec = VideoWriter::CODEC_HAP_Q;
+			else if (c == "hapr")
+				codec = VideoWriter::CODEC_HAP_R;
 			else
 				return Usage();
 		} else if (!std::strcmp(a, "--start") && bHasArg)
