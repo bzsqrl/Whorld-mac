@@ -24,7 +24,17 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
       - name: Test
+        # test_metal writes the pictures that differ to $TMPDIR/whorld_metal
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: ctest --test-dir build --output-on-failure
+      - name: Keep test_metal's pictures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: whorld-metal-diffs
+          path: ${{ runner.temp }}/whorld_metal
+          if-no-files-found: ignore
 
   # The engine must stay portable; building on Linux catches stray Apple or
   # Windows headers.
