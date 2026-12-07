@@ -8,23 +8,30 @@
 # Software Foundation, either version 3 of the License, or (at your option)
 # any later version. See the LICENSE file at the repository root.
 #
-# Builds the website's copy of A First Tour of Whorld, site/tour.html, from
-# the app's Help page, mac/app/Help/tour.html, so the two say the same: the
-# Help page's body in the site's look, with a bar back to the home page, its
-# pictures from site/img/tour (copied from mac/app/Help/tour), and its links
-# to the app's other Help pages pointing at the app instead. Run it after
-# changing the Help page:
-#   python3 mac/tools/build_site_tour.py
+# Builds the website's copy of A First Tour of Whorld, tour.html, from the
+# app's Help page, mac/app/Help/tour.html, so the two say the same: the Help
+# page's body in the site's look, with a bar back to the home page, its
+# pictures in img/tour (copied from mac/app/Help/tour), and its links to the
+# app's other Help pages pointing at the app instead.
+#
+# The website (https://whorld.sqrl.biz) lives in its own private repository,
+# bzsqrl/whorldsqrlbiz; its files are in that repository's public/ folder.
+# Run this after changing the Help page, then commit the result there:
+#   python3 mac/tools/build_site_tour.py [path/to/whorldsqrlbiz/public]
+# The folder defaults to ../whorldsqrlbiz/public beside this repository.
 
 import html
 import pathlib
 import re
 import shutil
+import sys
 
 repo = pathlib.Path(__file__).resolve().parents[2]
 help_page = repo / "mac/app/Help/tour.html"
 help_img = repo / "mac/app/Help/tour"
-site = repo / "site"
+site = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repo.parent / "whorldsqrlbiz/public"
+if not (site / "index.html").is_file():
+	sys.exit(f"{site} isn't the website's public/ folder (no index.html): pass its path")
 out = site / "tour.html"
 
 src = help_page.read_text(encoding="utf-8")
@@ -82,7 +89,7 @@ page = f"""<!doctype html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  /* the home page's colors (site/index.html) */
+  /* the home page's colors (index.html) */
   :root {{
     --bg: #0a0a0f; --bg-2: #111118; --surface: #17171f; --border: #272733;
     --text: #ececf2; --muted: #9c9cae; --accent: #ffd23f; --code-bg: #0e0e14;
@@ -156,4 +163,4 @@ dest = site / "img/tour"
 if dest.exists():
 	shutil.rmtree(dest)
 shutil.copytree(help_img, dest)
-print(f"wrote {out.relative_to(repo)} and {len(list(dest.iterdir()))} pictures in {dest.relative_to(repo)}")
+print(f"wrote {out} and {len(list(dest.iterdir()))} pictures in {dest}")
