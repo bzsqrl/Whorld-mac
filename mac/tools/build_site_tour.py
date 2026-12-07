@@ -30,8 +30,8 @@ repo = pathlib.Path(__file__).resolve().parents[2]
 help_page = repo / "mac/app/Help/tour.html"
 help_img = repo / "mac/app/Help/tour"
 site = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repo.parent / "whorldsqrlbiz/public"
-if not (site / "index.html").is_file():
-	sys.exit(f"{site} isn't the website's public/ folder (no index.html): pass its path")
+if not (site.parent / "wrangler.jsonc").is_file() or site.name != "public":
+	sys.exit(f"{site} isn't the website repository's public/ folder: pass its path")
 out = site / "tour.html"
 
 src = help_page.read_text(encoding="utf-8")
@@ -89,7 +89,7 @@ page = f"""<!doctype html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  /* the home page's colors (index.html) */
+  /* the home page's colors (src/styles.css in whorldsqrlbiz) */
   :root {{
     --bg: #0a0a0f; --bg-2: #111118; --surface: #17171f; --border: #272733;
     --text: #ececf2; --muted: #9c9cae; --accent: #ffd23f; --code-bg: #0e0e14;
