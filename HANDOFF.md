@@ -22,18 +22,13 @@ checked). Update the "Where things stand" section when you stop again.
 - **Branch `main`, pushed** (last commit 812b08f). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed through 6cb95c9; 812b08f was still queued when this was written.
-- **Uncommitted on purpose: the half-rate switch** in `WHEngine.mm` (marked
-  `HALF-RATE-TEMP`). Launched with `WHORLD_HALF_RATE=1` (`open --env
-  WHORLD_HALF_RATE=1 build/release/Build/Products/Release/Whorld.app`),
-  Whorld shows a new picture every other refresh (60 fps at 120 Hz), the
-  engine drawing the frame in between into a renderer that keeps nothing,
-  so patches keep their full-rate pace and each picture is the full-rate
-  frame. Checked: steady 60 fps, rings arriving as fast as at full rate.
-  It's for the user's comparison (120 against 60 fps, and 60 fps against
-  Res 50%, Automatic Quality off); their verdict decides whether it becomes
-  an Automatic Quality step (only on displays of 100 Hz or more, not while
-  recording), or goes. Don't commit it with other work: stage around it.
-  The user's `build/release` app includes it.
+- **Half rate: tried and removed (2026-12-08).** A temporary switch,
+  never committed, showed a new picture every other refresh (60 fps at
+  120 Hz), the engine drawing the frame in between into a renderer that
+  kept nothing, so patches kept their full-rate pace and each picture was
+  the full-rate frame (checked: steady 60 fps, rings arriving as fast as
+  at full rate). Removed at the user's request; that's the way to do it if
+  it ever comes back.
 - **Released:** `v1.0.0-rc.1` (2026-11-28, GitHub pre-release, signed and
   notarized DMG). The plan is 1.0.0 once the RC has had some use.
 - **The website moved out (2026-12-07).** whorld.sqrl.biz is kept in its own
@@ -77,8 +72,8 @@ What was learned, so it isn't measured again:
   dropped.
 - **Advised against:** lowering Canvas or the Rings limit automatically
   (changes what a patch is: rings vanish, Fade moves inward).
-- **Ideas not yet done, in the order suggested to the user:** half rate
-  (above); making the per-row fill work cheaper; remembering the level each
+- **Ideas not yet done, in the order suggested to the user:** making the
+  per-row fill work cheaper; remembering the level each
   patch settled at, to start there; ring trimming as an opt-in setting
   (lowering the Rings limit gradually, through Fade, so outer rings fade
   rather than vanish); heaviness marks in the patch lists; lower resolutions
@@ -116,8 +111,8 @@ What was learned, so it isn't measured again:
   negative Global).
 - **Tested by the user, not by hand in the harness:** clicks in the Movies
   panel, hearing movie sound, recording sound from a real input.
-- **The half-rate verdict** (above), and the user's own stress patch: they
-  were asked for it (or its settings) to measure the exact case.
+- **The user's own stress patch:** they were asked for it (or its
+  settings) to measure the exact case.
 
 ## How the user likes to work
 
