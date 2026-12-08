@@ -17,12 +17,23 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-07)
+## Where things stand (2026-12-08)
 
-- **Branch `main`.** CI
-  (`.github/workflows/mac.yml`) passes in all three jobs, engine-macos,
-  engine-linux and app (which builds the DMG), for the first time since
-  2026-11-24.
+- **Branch `main`, pushed** (last commit 812b08f). CI
+  (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
+  passed through 6cb95c9; 812b08f was still queued when this was written.
+- **Uncommitted on purpose: the half-rate switch** in `WHEngine.mm` (marked
+  `HALF-RATE-TEMP`). Launched with `WHORLD_HALF_RATE=1` (`open --env
+  WHORLD_HALF_RATE=1 build/release/Build/Products/Release/Whorld.app`),
+  Whorld shows a new picture every other refresh (60 fps at 120 Hz), the
+  engine drawing the frame in between into a renderer that keeps nothing,
+  so patches keep their full-rate pace and each picture is the full-rate
+  frame. Checked: steady 60 fps, rings arriving as fast as at full rate.
+  It's for the user's comparison (120 against 60 fps, and 60 fps against
+  Res 50%, Automatic Quality off); their verdict decides whether it becomes
+  an Automatic Quality step (only on displays of 100 Hz or more, not while
+  recording), or goes. Don't commit it with other work: stage around it.
+  The user's `build/release` app includes it.
 - **Released:** `v1.0.0-rc.1` (2026-11-28, GitHub pre-release, signed and
   notarized DMG). The plan is 1.0.0 once the RC has had some use.
 - **The website moved out (2026-12-07).** whorld.sqrl.biz is kept in its own
@@ -39,7 +50,48 @@ checked). Update the "Where things stand" section when you stop again.
   version in `Info.plist`, `CFBundleVersion`, `CURRENT_PROJECT_VERSION` in the
   Xcode project and `mac/app/generate_project.py`; test; DMG; tag; GitHub
   release with the DMG and its SHA-256.
+  Since then, also unreleased: Automatic Quality on at first launch
+  (f0b85bd); rings clipped to the screen before the Metal renderer builds
+  them (6cb95c9); Automatic Quality's CPU time without waits for the GPU
+  (812b08f).
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
+
+## Frame rate work (2026-12-08), from the user's own testing
+
+The user is working through improvements one at a time; this was the first.
+What was learned, so it isn't measured again:
+
+- **The sample patches** that miss frames at 120 Hz full screen (rockCandy,
+  boomer, vortex, cutouts, neural leaves) are GPU-bound: the screen area their
+  rings fill, not the ring count. Rings that can't be seen are few on them.
+- **Many rings with a large Canvas and strong curves** (the user's stress
+  test) cost per ring on the CPU: each ring's outline, and finding each
+  pixel row's span of each filled ring. Clipping to the screen (6cb95c9)
+  took a 1000-ring curved patch as lines from 17 to 45 fps, filled and
+  outlined from 8 to 13. What's left there is the per-row fill work for big
+  filled rings, every one of which crosses every row.
+- **Lower render scale helps the CPU too** in the app (about 26% less CPU on
+  the stress patch at 50%), since fills are built row by row. So "don't
+  lower resolution when CPU-bound" was wrong (tried, lost frames), and
+  judging each step by its result only churned while rings built up: both
+  dropped.
+- **Advised against:** lowering Canvas or the Rings limit automatically
+  (changes what a patch is: rings vanish, Fade moves inward).
+- **Ideas not yet done, in the order suggested to the user:** half rate
+  (above); making the per-row fill work cheaper; remembering the level each
+  patch settled at, to start there; ring trimming as an opt-in setting
+  (lowering the Rings limit gradually, through Fade, so outer rings fade
+  rather than vanish); heaviness marks in the patch lists; lower resolutions
+  or a third of the frame rate only if the user finds them acceptable.
+- **How it was measured:** a throwaway tool (not in the repository) linking
+  `build-release`'s engine and renderer libraries, with an `IRenderer` that
+  recorded each frame's ops and replayed them into `MetalRenderer`, timing
+  CPU tessellation, encoding and GPU, and comparing last frames pixel for
+  pixel. Warm up rings by running `Draw` into the recorder without
+  replaying (heavy patches otherwise take minutes). `kaleid` and
+  `swirligig` differ between any two runs (random elements): don't read
+  their differences as bugs. In the app, `WHORLD_STATS=1` prints the stats
+  line once a second on standard error.
 
 ## Open items
 
@@ -64,6 +116,8 @@ checked). Update the "Where things stand" section when you stop again.
   negative Global).
 - **Tested by the user, not by hand in the harness:** clicks in the Movies
   panel, hearing movie sound, recording sound from a real input.
+- **The half-rate verdict** (above), and the user's own stress patch: they
+  were asked for it (or its settings) to measure the exact case.
 
 ## How the user likes to work
 
@@ -122,6 +176,13 @@ its settings (reading them is fine), never answer macOS permission prompts.
   before `NumberBoxSelect.install()`, marked `REPRO-TEMP`, that acts after a
   delay and prints or saves what it finds (helpers need `@MainActor`). Remove
   it before committing; `git diff` should show none.
+- **A test copy on a given patch, with its stats:** start the copy's binary
+  directly, standard error to a file (`env WHORLD_STATS=1 perl -e 'alarm 40;
+  exec @ARGV' "$S/repro/Whorld.app/Contents/MacOS/Whorld" > "$S/out.txt"
+  2>&1 &`), wait a few seconds, then `open -a "$S/repro/Whorld.app"
+  file.whp` hands it the patch. (`open --stdout` loses the output.)
+  Automatic Quality is on at first launch now: write `Render_bAutoQuality
+  -bool false` for runs that compare timings.
 - **Link tests:** build Ableton Link's LinkHut example from
   `mac/third_party/link` into a scratch folder and run it as the peer; its
   keys set the tempo (125 BPM was used for the loop checks).
@@ -138,6 +199,14 @@ its settings (reading them is fine), never answer macOS permission prompts.
   `mac/renderer/tests/test_video.mm`, command line in
   `mac/tools/whorld-render.mm`.
 - Perform Bar: `ContentView.swift` (`StripFeed`, the bar's items and tips).
+- Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
+  `WHEngine.mm` (the steps, the half-second windows, the step-up
+  prediction); its default in `Preferences.swift`.
+- Clipping rings to the screen: `FlattenFigure` and `StrokeContours` in
+  `mac/renderer/gpu/Tessellator.cpp` (their `ClipRect`), called from
+  `MetalRenderer::Tessellate` with each figure's reach;
+  `WHORLD_MTL_ABLATE=32768` turns it off for comparisons; test
+  `ClippingChangesNothingOnTarget`.
 - The Xcode project is generated: edit `mac/app/generate_project.py` and run
   it, rather than editing `project.pbxproj` by hand.
 - `test_metal` compares Metal with Core Graphics on every sample patch;
