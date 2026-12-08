@@ -161,6 +161,7 @@ private:
 	std::vector<PointF>	m_aPt;
 	std::vector<Figure>	m_aFig;
 	std::vector<gpu::Contour>	m_aContour;	// one per figure, built at EndFrame
+	std::vector<float>	m_aFigReach;	// per figure: how far its drawing reaches past it, in pixels (clipping)
 	std::vector<Op>	m_aOp;
 	size_t	m_iPathFig = 0;	// first figure of the current path
 	bool	m_bInFrame = false;

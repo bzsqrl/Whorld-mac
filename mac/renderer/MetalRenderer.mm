@@ -1030,13 +1030,32 @@ void MetalRenderer::Tessellate()
 	// 1) flatten every figure, in parallel
 	const float	fScale = float(m_fScale), fTol = m_fTolerance;
 	m_aContour.resize(m_aFig.size());
+	// Clipping (2026-12-08): curves entirely outside the target, grown by
+	// what's drawn around a figure (a fill's antialiasing; a stroke's
+	// reach, up to the miter limit), flatten to their chords, and strokes
+	// skip what can't reach the target, with no change to any pixel. A
+	// large Canvas keeps rings many screens wide, mostly off screen.
+	// WHORLD_MTL_ABLATE bit 32768 turns it off, for comparisons.
+	const bool	bClip = !(m_nAblate & 32768);
+	const gpu::ClipRect	rTarget = {0, 0, float(m_nWidth), float(m_nHeight)};
+	m_aFigReach.assign(m_aFig.size(), 3.0f);	// fills: antialiasing, with room to spare
+	for (const Op& op : m_aOp) {
+		if (op.type != Op::STROKE)
+			continue;
+		float	fReach = 10 * std::fabs(op.fWidth * fScale) / 2 + fTol + 3;	// miter limit 10
+		for (size_t f = op.iFig; f < op.iFig + op.nFig; f++)
+			m_aFigReach[f] = std::max(m_aFigReach[f], fReach);
+	}
 	{
 		const Figure	*pFig = m_aFig.data();
 		const PointF	*pPt = m_aPt.data();
+		const float	*pReach = m_aFigReach.data();
 		gpu::Contour	*pCt = m_aContour.data();
 		dispatch_apply(m_aFig.size(), DISPATCH_APPLY_AUTO, ^(size_t i) {
 			const Figure&	f = pFig[i];
-			gpu::FlattenFigure(&pPt[f.iPt], f.nSegments, f.bCurved, fScale, fTol, pCt[i]);
+			const float	r = pReach[i];
+			const gpu::ClipRect	rClip = {rTarget.left - r, rTarget.top - r, rTarget.right + r, rTarget.bottom + r};
+			gpu::FlattenFigure(&pPt[f.iPt], f.nSegments, f.bCurved, fScale, fTol, pCt[i], bClip ? &rClip : nullptr);
 		});
 	}
 	// 2) triangles per op, in parallel
@@ -1082,7 +1101,7 @@ void MetalRenderer::Tessellate()
 		}
 		case Op::STROKE:
 			gpu::StrokeContours(&pCt[op.iFig], op.nFig, op.fWidth * fScale, fTol, op.tris,
-				bStrips ? &op.quads : nullptr);
+				bStrips ? &op.quads : nullptr, bClip ? &rTarget : nullptr);
 			break;
 		case Op::RECT:
 			gpu::RectTriangles(op.rect.left * fScale, op.rect.top * fScale,

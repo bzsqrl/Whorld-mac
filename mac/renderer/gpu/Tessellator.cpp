@@ -157,7 +157,7 @@ void Join(std::vector<Vec2>& tris, Vec2 p, Vec2 a, Vec2 b, Vec2 ta, Vec2 tb, flo
 } // namespace
 
 void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fScale,
-	float fTolerance, Contour& out)
+	float fTolerance, Contour& out, const ClipRect* pClip)
 {
 	out.pts.clear();
 	out.corner.clear();
@@ -182,6 +182,14 @@ void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fSca
 			float	d = std::max(Len(cur - p1 * 2 + p2), Len(p1 - p2 * 2 + p3));
 			int		n = int(std::ceil(std::sqrt(0.75f * d / fTolerance)));
 			n = std::clamp(n, 1, kMaxCurveSteps);
+			if (pClip && n > 1) {	// entirely outside: the chord will do
+				float	x0 = std::min(std::min(cur.x, p1.x), std::min(p2.x, p3.x));
+				float	x1 = std::max(std::max(cur.x, p1.x), std::max(p2.x, p3.x));
+				float	y0 = std::min(std::min(cur.y, p1.y), std::min(p2.y, p3.y));
+				float	y1 = std::max(std::max(cur.y, p1.y), std::max(p2.y, p3.y));
+				if (x1 < pClip->left || x0 > pClip->right || y1 < pClip->top || y0 > pClip->bottom)
+					n = 1;
+			}
 			for (int j = 1; j <= n; j++) {
 				if (j == n) {
 					AddPoint(out, p3, true);
@@ -217,11 +225,20 @@ void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fSca
 }
 
 void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, float fTolerance,
-	std::vector<Vec2>& tris, std::vector<Vec2>* pQuads)
+	std::vector<Vec2>& tris, std::vector<Vec2>* pQuads, const ClipRect* pClip)
 {
 	float	hw = std::fabs(fWidth) / 2;
 	if (!(hw > 0))
 		return;
+	// with pClip: how far a piece reaches past its points, plus 2 pixels for
+	// antialiasing (a renderer grows triangles by under a pixel). A segment's
+	// quad reaches hw, or hw / cos(theta / 2) <= hw + fTolerance at a strip
+	// point; a join, up to the miter limit.
+	const float	fSegReach = hw + fTolerance + 2, fJoinReach = kMiterLimit * hw + fTolerance + 2;
+	auto	Near = [pClip](Vec2 a, Vec2 b, float r) {
+		return std::max(a.x, b.x) >= pClip->left - r && std::min(a.x, b.x) <= pClip->right + r
+			&& std::max(a.y, b.y) >= pClip->top - r && std::min(a.y, b.y) <= pClip->bottom + r;
+	};
 	std::vector<Vec2>	dir;
 	std::vector<float>	len, shift;	// strips: segment lengths, inner shift at each point
 	std::vector<Vec2>	ofs;	// strips: offset from point i to its shared edge's + end (0: no strip)
@@ -242,6 +259,8 @@ void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, flo
 			dir[i] = d;
 		}
 		const bool	bTan = ct.tanIn.size() == n && ct.tanOut.size() == n;
+		auto	SegNear = [&](size_t i) { return !pClip || Near(ct.pts[i], ct.pts[(i + 1) % n], fSegReach); };
+		auto	JoinNear = [&](size_t i) { return !pClip || Near(ct.pts[i], ct.pts[i], fJoinReach); };
 		auto	JoinAt = [&](size_t i) {
 			Vec2	a = dir[(i + n - 1) % n], b = dir[i];
 			Vec2	ta = a, tb = b;
@@ -255,13 +274,17 @@ void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, flo
 		};
 		if (!pQuads || n < 3) {
 			for (size_t i = 0; i < n; i++) {
+				if (!SegNear(i))
+					continue;
 				Vec2	nrm = Perp(dir[i]) * hw;
 				Vec2	p0 = ct.pts[i], p1 = ct.pts[(i + 1) % n];
 				Tri(tris, p0 + nrm, p0 - nrm, p1 + nrm);
 				Tri(tris, p1 + nrm, p0 - nrm, p1 - nrm);
 			}
-			for (size_t i = 0; i < n; i++)	// join at point i
-				JoinAt(i);
+			for (size_t i = 0; i < n; i++) {	// join at point i
+				if (JoinNear(i))
+					JoinAt(i);
+			}
 			continue;
 		}
 		// which points join their segments in a strip
@@ -292,6 +315,8 @@ void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, flo
 		}
 		auto	IsStrip = [&](size_t i) { return ofs[i].x != 0 || ofs[i].y != 0; };
 		for (size_t i = 0; i < n; i++) {	// segment i as a quad
+			if (!SegNear(i))
+				continue;
 			size_t	j = (i + 1) % n;
 			Vec2	p0 = ct.pts[i], p1 = ct.pts[j];
 			Vec2	nrm = Perp(dir[i]) * hw;
@@ -302,7 +327,7 @@ void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, flo
 			pQuads->push_back(p0 - o0);
 		}
 		for (size_t i = 0; i < n; i++) {	// joins at the other points
-			if (!IsStrip(i))
+			if (!IsStrip(i) && JoinNear(i))
 				JoinAt(i);
 		}
 	}

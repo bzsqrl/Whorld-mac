@@ -311,6 +311,73 @@ TEST(SpansOfAShapeOffTargetAreEmpty)
 	CHECK(spans.empty());
 }
 
+// A wavy ring of nSeg cubic segments around (cx, cy), control points
+// bulging out and in, as a large Canvas makes: mostly off a small target.
+std::vector<PointF> WavyRing(float cx, float cy, float r, int nSeg, float fBulge)
+{
+	std::vector<PointF>	p;
+	auto	At = [&](float a, float rr) { return PointF{cx + rr * std::cos(a), cy + rr * std::sin(a)}; };
+	p.push_back(At(0, r));
+	for (int i = 0; i < nSeg; i++) {
+		float	a0 = float(2 * M_PI) * i / nSeg, a1 = float(2 * M_PI) * (i + 1) / nSeg;
+		p.push_back(At(a0 + (a1 - a0) / 3, r * (1 + fBulge)));
+		p.push_back(At(a0 + (a1 - a0) * 2 / 3, r * (1 - fBulge)));
+		p.push_back(At(a1, r));
+	}
+	return p;
+}
+
+// Clipping (2026-12-08): what a target shows must not change, only the work
+TEST(ClippingChangesNothingOnTarget)
+{
+	const int	w = 120, h = 90;
+	const float	fWidth = 3, hw = fWidth / 2;
+	const ClipRect	rTarget = {0, 0, float(w), float(h)};
+	const float	r = 10 * hw + kTol + 3;	// as MetalRenderer: a stroke's reach
+	const ClipRect	rGrown = {-r, -r, w + r, h + r};
+	// rings around the target's center, through it, and off one side
+	struct { float cx, cy, rad; int nSeg; float fBulge; } aCase[] = {
+		{60, 45, 400, 24, 0.3f}, {60, 45, 70, 12, 0.4f}, {-150, 40, 180, 16, 0.5f}, {200, 200, 600, 30, 0.2f}};
+	for (const auto& c : aCase) {
+		std::vector<PointF>	pts = WavyRing(c.cx, c.cy, c.rad, c.nSeg, c.fBulge);
+		std::vector<PointF>	inner = WavyRing(c.cx, c.cy, c.rad * 0.8f, c.nSeg, -c.fBulge);
+		std::vector<Contour>	full(2), clip(2);
+		FlattenFigure(pts.data(), c.nSeg, true, 1, kTol, full[0]);
+		FlattenFigure(inner.data(), c.nSeg, true, 1, kTol, full[1]);
+		FlattenFigure(pts.data(), c.nSeg, true, 1, kTol, clip[0], &rGrown);
+		FlattenFigure(inner.data(), c.nSeg, true, 1, kTol, clip[1], &rGrown);
+		CHECK(clip[0].pts.size() <= full[0].pts.size());
+		// the fill: the same spans exactly
+		std::vector<Vec2>	sFull, sClip;
+		SpanContours(full.data(), full.size(), w, h, sFull);
+		SpanContours(clip.data(), clip.size(), w, h, sClip);
+		CHECK_EQ(sFull.size(), sClip.size());
+		bool	bSame = sFull.size() == sClip.size();
+		for (size_t i = 0; bSame && i < sFull.size(); i++)
+			bSame = sFull[i].x == sClip[i].x && sFull[i].y == sClip[i].y;
+		CHECK(bSame);
+		// the stroke, as triangles and as strips: the same coverage
+		for (bool bStrips : {false, true}) {
+			std::vector<Vec2>	tA, qA, tB, qB;
+			StrokeContours(full.data(), full.size(), fWidth, kTol, tA, bStrips ? &qA : nullptr);
+			StrokeContours(clip.data(), clip.size(), fWidth, kTol, tB, bStrips ? &qB : nullptr, &rTarget);
+			Coverage	a(w, h), b(w, h);
+			a.AddTriangles(tA);
+			a.AddQuads(qA);
+			b.AddTriangles(tB);
+			b.AddQuads(qB);
+			CHECK_EQ(a.CountDiff(b), size_t(0));
+			CHECK(tB.size() + qB.size() <= tA.size() + qA.size());
+		}
+	}
+	// a ring many targets wide is mostly chords and skipped pieces
+	std::vector<PointF>	big = WavyRing(60, 45, 2000, 40, 0.3f);
+	Contour	cFull, cClip;
+	FlattenFigure(big.data(), 40, true, 1, kTol, cFull);
+	FlattenFigure(big.data(), 40, true, 1, kTol, cClip, &rGrown);
+	CHECK(cClip.pts.size() * 10 < cFull.pts.size());
+}
+
 int main()
 {
 	return RunAllTests();

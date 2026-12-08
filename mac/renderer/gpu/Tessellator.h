@@ -35,6 +35,18 @@ struct Vec2 {
 	float	y;
 };
 
+// A rectangle in device pixels outside which nothing a call builds can be
+// seen (the target, grown by whatever the caller draws beyond the geometry:
+// a stroke's reach, antialiasing). Geometry entirely outside it may be built
+// more cheaply, with no change to any pixel inside (2026-12-08, for huge
+// rings: a large Canvas keeps rings many screens wide).
+struct ClipRect {
+	float	left;
+	float	top;
+	float	right;
+	float	bottom;
+};
+
 // A closed figure flattened to a polygon in device pixels. The closing edge
 // from the last point back to the first is implied. corner[i] is nonzero
 // where point i is a vertex of the original figure (a segment end).
@@ -54,8 +66,16 @@ struct Contour {
 // pixels by fScale. Curves are split into equal steps in t, enough that the
 // chords stay within fTolerance pixels of the curve (Wang's formula).
 // Consecutive duplicate points are merged.
+//
+// With pClip, a curved segment whose control points' bounding box (which
+// contains the curve) lies entirely outside the rectangle becomes its chord:
+// its end point is added as usual, with its tangents, but none of the points
+// between. Inside the rectangle nothing changes: the curve and its chord
+// differ only within that box, and they cross any line the same number of
+// times, odd or even, so the even-odd fill of every point inside is the
+// same, and so is any stroke that can reach it.
 void	FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fScale,
-	float fTolerance, Contour& out);
+	float fTolerance, Contour& out, const ClipRect* pClip = nullptr);
 
 // Appends triangles covering the stroke of the contours with the given
 // width in pixels (absolute value; zero draws nothing).
@@ -67,8 +87,12 @@ void	FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fSca
 // stroke, along the bisector, and no join is drawn. Quads that meet share
 // that edge exactly. Other points (corners, sharper turns, short segments)
 // end their segments square and get the usual join triangles.
+//
+// With pClip (the visible area, not grown), segments and joins too far
+// outside it to reach it, whatever their miter, aren't built. Each piece
+// covers only its own area, so the stroke inside is unchanged.
 void	StrokeContours(const Contour* pContour, size_t nContours, float fWidth, float fTolerance,
-	std::vector<Vec2>& tris, std::vector<Vec2>* pQuads = nullptr);
+	std::vector<Vec2>& tris, std::vector<Vec2>* pQuads = nullptr, const ClipRect* pClip = nullptr);
 
 // Appends a triangle fan per contour edge from a common pivot. Inverting a
 // stencil bit for every triangle leaves it set exactly where the even-odd
