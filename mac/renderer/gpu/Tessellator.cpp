@@ -167,64 +167,81 @@ void Join(std::vector<Vec2>& tris, Vec2 p, Vec2 a, Vec2 b, Vec2 ta, Vec2 tb, flo
 //    and only while the bounding box of that stretch, chord ends included,
 //    lies outside the rectangle, as for a whole segment.
 // Points are only removed, never moved: the kept ones are where they were.
+// Which stretches are far is found without computing their points: the
+// point range is halved, each half's own control points (which contain its
+// stretch of the curve) tested against the rectangle, until a stretch is
+// wholly outside or a few points long. Only the points kept are computed.
 const int kThinMin = 16;	// fewer points: not worth it
+const int kThinLeaf = 8;	// stop halving at this many steps
 
 template <class FnAt>
-void AddThinned(Contour& out, int n, Vec2 p0, Vec2 pn, FnAt At, const ClipRect& rc)
+void AddThinned(Contour& out, int n, const Vec2 c[4], FnAt At, const ClipRect& rc)
 {
-	thread_local std::vector<Vec2>	pt;
-	thread_local std::vector<uint8_t>	far, drop;
-	pt.resize(size_t(n) + 1);
-	pt[0] = p0;
-	for (int j = 1; j < n; j++)
-		pt[size_t(j)] = At(j);
-	pt[size_t(n)] = pn;
-	auto	Outside = [&rc](float x0, float y0, float x1, float y1) {
-		return x1 < rc.left || x0 > rc.right || y1 < rc.top || y0 > rc.bottom;
+	struct Range { int j0, j1; bool bFar; float box[4]; };
+	thread_local std::vector<Range>	aRange;
+	aRange.clear();
+	// rounding: a computed point may stray slightly from its exact place
+	float	fMax = 0;
+	for (int i = 0; i < 4; i++)
+		fMax = std::max(fMax, std::max(std::fabs(c[i].x), std::fabs(c[i].y)));
+	const float	e = 1 + 1e-5f * fMax;
+	auto	Outside = [&rc, e](const float b[4]) {
+		return b[2] < rc.left - e || b[0] > rc.right + e || b[3] < rc.top - e || b[1] > rc.bottom + e;
 	};
-	far.resize(size_t(n));	// segment j: points j to j + 1
-	for (int j = 0; j < n; j++) {
-		Vec2	a = pt[size_t(j)], b = pt[size_t(j) + 1];
-		far[size_t(j)] = Outside(std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y));
-	}
-	drop.assign(size_t(n) + 1, 0);	// point j may go: segments j - 4 to j + 3 all far
-	for (int j = 4; j + 4 <= n; j++) {
-		bool	b = true;
-		for (int k = j - 4; b && k <= j + 3; k++)
-			b = far[size_t(k)] != 0;
-		drop[size_t(j)] = b;
-	}
-	int	j = 1;
-	while (j < n) {
-		if (!drop[size_t(j)]) {
-			AddPoint(out, pt[size_t(j)], false);
-			j++;
+	// the stretch of points j0..j1 (t = j / n), with its control points q
+	auto	Split = [&](auto& self, int j0, int j1, const Vec2 q[4]) -> void {
+		Range	r{j0, j1, false, {q[0].x, q[0].y, q[0].x, q[0].y}};
+		for (int i = 1; i < 4; i++) {
+			r.box[0] = std::min(r.box[0], q[i].x); r.box[1] = std::min(r.box[1], q[i].y);
+			r.box[2] = std::max(r.box[2], q[i].x); r.box[3] = std::max(r.box[3], q[i].y);
+		}
+		r.bFar = Outside(r.box);
+		if (r.bFar || j1 - j0 <= kThinLeaf) {
+			aRange.push_back(r);
+			return;
+		}
+		int		m = (j0 + j1) / 2;
+		float	s = float(m - j0) / float(j1 - j0), u = 1 - s;	// de Casteljau at s
+		Vec2	a = q[0] * u + q[1] * s, b = q[1] * u + q[2] * s, d = q[2] * u + q[3] * s;
+		Vec2	ab = a * u + b * s, bd = b * u + d * s, mid = ab * u + bd * s;
+		const Vec2	l[4] = {q[0], a, ab, mid}, h[4] = {mid, bd, d, q[3]};
+		self(self, j0, m, l);
+		self(self, m, j1, h);
+	};
+	Split(Split, 0, n, c);
+	// runs of far stretches whose combined box is still outside: points
+	// four steps in from each end of a run go (its segments are far, and a
+	// chord between kept points stays in the box)
+	thread_local std::vector<std::pair<int, int>>	aDrop;	// dropped points a..b inclusive
+	aDrop.clear();
+	for (size_t i = 0; i < aRange.size();) {
+		if (!aRange[i].bFar) {
+			i++;
 			continue;
 		}
-		// drop j .. k - 1, keeping k, while the stretch from j - 1 (kept) to k stays outside
-		Vec2	a = pt[size_t(j) - 1];
-		float	x0 = a.x, y0 = a.y, x1 = a.x, y1 = a.y;
-		auto	Grow = [&](Vec2 q) {
-			x0 = std::min(x0, q.x); y0 = std::min(y0, q.y);
-			x1 = std::max(x1, q.x); y1 = std::max(y1, q.y);
-		};
-		Grow(pt[size_t(j)]);
-		int	k = j;
-		while (k < n && drop[size_t(k)]) {
-			Vec2	q = pt[size_t(k) + 1];
-			if (!Outside(std::min(x0, q.x), std::min(y0, q.y), std::max(x1, q.x), std::max(y1, q.y)))
+		float	box[4] = {aRange[i].box[0], aRange[i].box[1], aRange[i].box[2], aRange[i].box[3]};
+		int		j0 = aRange[i].j0, j1 = aRange[i].j1;
+		size_t	k = i + 1;
+		for (; k < aRange.size() && aRange[k].bFar; k++) {
+			float	b[4] = {std::min(box[0], aRange[k].box[0]), std::min(box[1], aRange[k].box[1]),
+				std::max(box[2], aRange[k].box[2]), std::max(box[3], aRange[k].box[3])};
+			if (!Outside(b))
 				break;
-			Grow(q);
-			k++;
+			std::copy(b, b + 4, box);
+			j1 = aRange[k].j1;
 		}
-		if (k == j) {	// not even one: keep it
-			AddPoint(out, pt[size_t(j)], false);
-			j++;
-		} else {	// j .. k - 1 dropped; k kept (the curve's end, k == n, is added by the caller)
-			if (k < n)
-				AddPoint(out, pt[size_t(k)], false);
-			j = k + 1;
+		if (j1 - j0 >= 8)
+			aDrop.push_back({j0 + 4, j1 - 4});
+		i = k;
+	}
+	size_t	iDrop = 0;
+	for (int j = 1; j < n; j++) {
+		if (iDrop < aDrop.size() && j == aDrop[iDrop].first) {
+			j = aDrop[iDrop].second;	// the loop steps past it
+			iDrop++;
+			continue;
 		}
+		AddPoint(out, At(j), false);
 	}
 }
 
@@ -271,7 +288,8 @@ void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fSca
 					b0 * cur.y + b1 * p1.y + b2 * p2.y + b3 * p3.y};
 			};
 			if (pClip && n >= kThinMin) {	// partly outside: thin the points far outside
-				AddThinned(out, n, cur, p3, At, *pClip);
+				const Vec2	c[4] = {cur, p1, p2, p3};
+				AddThinned(out, n, c, At, *pClip);
 			} else {
 				for (int j = 1; j < n; j++)
 					AddPoint(out, At(j), false);
@@ -462,111 +480,94 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 	// (left of the target) only counts toward the row's parity on the left,
 	// and one with k >= nWidth (right of it) not at all: every row has an
 	// even number of crossings (closed contours, half-open in y), so after
-	// the ones on the target, an odd count closes at the right edge. Only
-	// the crossings on the target are stored and sorted, as integers
-	// (2026-12-08: huge rings cross every row mostly off the target, and
-	// sorting each row's floats was most of a fill's cost). The spans are
-	// the same as sorting every crossing.
-	thread_local std::vector<uint32_t>	aStart;
-	thread_local std::vector<uint8_t>	aLeft;	// parity of crossings left of the target
-	thread_local std::vector<int32_t>	aK;
-	aStart.assign(size_t(nRows) + 1, 0);
-	aLeft.assign(size_t(nRows) + 1, 0);	// first as differences, for whole edges left of the target
+	// the ones on the target, an odd count closes at the right edge. The
+	// spans are the same as sorting every crossing (2026-12-08: huge rings
+	// cross every row mostly off the target, and sorting each row's floats
+	// was most of a fill's cost).
+	//
 	// An edge entirely left of the target (every crossing's k <= 0) flips
 	// the parity of each row it crosses: a run of rows, recorded at its two
-	// ends and summed below, not row by row. One entirely right of it does
+	// ends and summed, not row by row. One entirely right of it does
 	// nothing. Huge rings are mostly such edges. The margin covers the
 	// rounding of x between the ends.
+	//
+	// The other edges are swept down the rows (2026-12-08): the edges a row
+	// crosses, kept in the order of their crossings on the row above, are
+	// nearly in order on this one, so an insertion sort costs little.
+	thread_local std::vector<uint8_t>	aLeft;	// differences, then each row's parity left of the target
+	aLeft.assign(size_t(nRows) + 1, 0);
+	struct Edge { int ra, rb; float ax, ay, k; };
+	thread_local std::vector<Edge>	aEdge;
+	aEdge.clear();
 	const float	fRight = float(nWidth) + 1;
-	auto	Side = [fRight](Vec2 a, Vec2 b) {	// -1 left, 1 right, 0 maybe on the target
-		float	m = 1 + 1e-5f * (std::fabs(a.x) + std::fabs(b.x));
-		if (std::max(a.x, b.x) < -m)
-			return -1;
-		if (std::min(a.x, b.x) > fRight + m)
-			return 1;
-		return 0;
-	};
-	bool	bWhole = false;	// the first pass records whole edges
-	auto	ForCrossings = [&](auto fn) {
-		for (size_t c = 0; c < nContours; c++) {
-			const std::vector<Vec2>&	pts = pContour[c].pts;
-			size_t	n = pts.size();
-			if (n < 2)
+	for (size_t c = 0; c < nContours; c++) {
+		const std::vector<Vec2>&	pts = pContour[c].pts;
+		size_t	n = pts.size();
+		if (n < 2)
+			continue;
+		for (size_t i = 0; i < n; i++) {
+			Vec2	a = pts[i], b = pts[(i + 1) % n];
+			if (a.y == b.y)
 				continue;
-			for (size_t i = 0; i < n; i++) {
-				Vec2	a = pts[i], b = pts[(i + 1) % n];
-				if (a.y == b.y)
-					continue;
-				if (a.y > b.y)
-					std::swap(a, b);
-				int	ra = std::max(r0, int(std::ceil(a.y - 0.5f))), rb = std::min(r1, int(std::ceil(b.y - 0.5f)));
-				if (rb <= ra)
-					continue;
-				if (int side = Side(a, b)) {
-					if (side < 0 && bWhole) {
-						aLeft[size_t(ra - r0)] ^= 1;
-						aLeft[size_t(rb - r0)] ^= 1;
-					}
-					continue;
-				}
-				float	k = (b.x - a.x) / (b.y - a.y);
-				for (int r = ra; r < rb; r++) {
-					float	x = a.x + (r + 0.5f - a.y) * k;	// as before: the crossing's x
-					float	c = std::ceil(x - 0.5f);	// clamped before converting (far off: no overflow)
-					fn(r - r0, c <= 0 ? 0 : c >= float(nWidth) ? nWidth : int(c));
-				}
+			if (a.y > b.y)
+				std::swap(a, b);
+			int	ra = std::max(r0, int(std::ceil(a.y - 0.5f))), rb = std::min(r1, int(std::ceil(b.y - 0.5f)));
+			if (rb <= ra)
+				continue;
+			float	m = 1 + 1e-5f * (std::fabs(a.x) + std::fabs(b.x));
+			if (std::max(a.x, b.x) < -m) {	// left of the target: parity only
+				aLeft[size_t(ra - r0)] ^= 1;
+				aLeft[size_t(rb - r0)] ^= 1;
+				continue;
 			}
+			if (std::min(a.x, b.x) > fRight + m)	// right of it: nothing
+				continue;
+			aEdge.push_back(Edge{ra, rb, a.x, a.y, (b.x - a.x) / (b.y - a.y)});
 		}
-	};
-	thread_local std::vector<uint8_t>	aLeftRow;	// crossings left of the target, row by row
-	aLeftRow.assign(size_t(nRows), 0);
-	bWhole = true;
-	ForCrossings([&](int r, int x) {
-		if (x <= 0)
-			aLeftRow[size_t(r)] ^= 1;
-		else if (x < nWidth)
-			aStart[size_t(r) + 1]++;
-	});
-	bWhole = false;
-	for (int r = 0; r < nRows; r++) {
-		aStart[size_t(r) + 1] += aStart[size_t(r)];
-		if (r > 0)
-			aLeft[size_t(r)] ^= aLeft[size_t(r) - 1];	// the whole edges' runs, summed
 	}
-	for (int r = 0; r < nRows; r++)
-		aLeft[size_t(r)] ^= aLeftRow[size_t(r)];
-	aK.resize(aStart[size_t(nRows)]);
-	{
-		thread_local std::vector<uint32_t>	aFill;
-		aFill.assign(aStart.begin(), aStart.end() - 1);
-		ForCrossings([&](int r, int x) {
-			if (x > 0 && x < nWidth)
-				aK[aFill[size_t(r)]++] = x;
-		});
-	}
-	for (int r = 0; r < nRows; r++) {
-		int32_t	*p = aK.data() + aStart[size_t(r)], *e = aK.data() + aStart[size_t(r) + 1];
-		if (e - p <= 16) {	// usually a few: insertion sort
-			for (int32_t *q = p + 1; q < e; q++) {
-				int32_t	v = *q, *t = q;
-				for (; t > p && t[-1] > v; t--)
-					*t = t[-1];
-				*t = v;
+	for (int r = 1; r < nRows; r++)
+		aLeft[size_t(r)] ^= aLeft[size_t(r) - 1];
+	std::sort(aEdge.begin(), aEdge.end(), [](const Edge& a, const Edge& b) { return a.ra < b.ra; });
+	thread_local std::vector<uint32_t>	aActive;	// edges crossing the row, in order of the last row's crossings
+	thread_local std::vector<int32_t>	aK;	// their crossings on this row
+	aActive.clear();
+	size_t	iNext = 0;
+	for (int row = r0; row < r1; row++) {
+		while (iNext < aEdge.size() && aEdge[iNext].ra == row)	// edges starting here
+			aActive.push_back(uint32_t(iNext++));
+		size_t	nActive = aActive.size();
+		aK.resize(nActive);
+		for (size_t i = 0; i < nActive; i++) {
+			const Edge&	e = aEdge[aActive[i]];
+			float	x = e.ax + (row + 0.5f - e.ay) * e.k;	// as before: the crossing's x
+			float	c = std::ceil(x - 0.5f);	// clamped before converting (far off: no overflow)
+			aK[i] = c <= 0 ? 0 : c >= float(nWidth) ? nWidth : int(c);
+		}
+		for (size_t i = 1; i < nActive; i++) {	// insertion sort, the edges with their crossings
+			int32_t	v = aK[i];
+			uint32_t	ev = aActive[i];
+			size_t	t = i;
+			for (; t > 0 && aK[t - 1] > v; t--) {
+				aK[t] = aK[t - 1];
+				aActive[t] = aActive[t - 1];
 			}
-		} else {
-			std::sort(p, e);
+			aK[t] = v;
+			aActive[t] = ev;
 		}
-		const float	fRow = float(r0 + r);
-		bool	bInside = aLeft[size_t(r)] != 0;	// even-odd: inside after an odd count
+		const float	fRow = float(row);
+		bool	bInside = aLeft[size_t(row - r0)] != 0;	// even-odd: inside after an odd count
 		int		xa = 0;
-		for (; p < e; p++) {
+		size_t	i = 0;
+		for (; i < nActive && aK[i] <= 0; i++)	// left of the target
+			bInside = !bInside;
+		for (; i < nActive && aK[i] < nWidth; i++) {
 			if (bInside) {
-				if (*p > xa) {
+				if (aK[i] > xa) {
 					spans.push_back(Vec2{float(xa), fRow});
-					spans.push_back(Vec2{float(*p), fRow});
+					spans.push_back(Vec2{float(aK[i]), fRow});
 				}
 			} else {
-				xa = *p;
+				xa = aK[i];
 			}
 			bInside = !bInside;
 		}
@@ -574,6 +575,12 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 			spans.push_back(Vec2{float(xa), fRow});
 			spans.push_back(Vec2{float(nWidth), fRow});
 		}
+		size_t	nKeep = 0;	// edges ending here leave, the rest keep their order
+		for (size_t t = 0; t < nActive; t++) {
+			if (aEdge[aActive[t]].rb > row + 1)
+				aActive[nKeep++] = aActive[t];
+		}
+		aActive.resize(nKeep);
 	}
 }
 
