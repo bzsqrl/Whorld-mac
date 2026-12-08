@@ -155,8 +155,9 @@ private:
 		float	box[4] = {};	// fills: bounding box in pixels (left, top, right, bottom)
 		std::vector<gpu::Vec2>	quads;	// coverage-mode strokes: strip quads, four points each
 		size_t	iQuad = 0;	// first quad point in the frame's buffer
-		std::vector<gpu::Vec2>	spans;	// coverage-mode fills: pixel spans, two points each
-		size_t	iSpan = 0;	// first span point in the frame's buffer
+		std::vector<gpu::Span>	spans;	// coverage-mode fills: pixel spans, packed, a vertex slot each
+		size_t	iSpan = 0;	// first span in the frame's buffer, in vertex slots
+		double	fSpanCost = 0;	// aliased fills: the GPU's work to cover the spans, in pixels (vs the box)
 		bool	bXor = false;	// fills and strokes: XOR mode (SetXorMode)
 	};
 	std::vector<PointF>	m_aPt;

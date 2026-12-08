@@ -341,6 +341,42 @@ TEST(SpansOfHugeFiguresAreThePixelCentersInside)
 	CHECK(nIn > 100 && nIn < w * h - 100);	// some in, some out
 }
 
+// Packed spans (2026-12-08): the same pixels, rows of equal spans merged
+TEST(PackedSpansCoverTheSamePixels)
+{
+	const int	w = 90, h = 70;
+	std::vector<std::vector<Contour>>	aCase = {
+		{MakeContour(Star(40, 35, 60, 9, 4)), MakeContour(Star(40, 35, 15, 6, 1, 0.2f))},
+		{MakeContour(Star(45, 35, 4000, 13, 7, 0.37f)), MakeContour({{-3000, -100}, {3000, 200}, {-2000, 60}})},
+		{MakeContour({{10, 5}, {80, 5}, {80, 60}, {10, 60}}), MakeContour({{30, 20}, {50, 20}, {50, 40}, {30, 40}})},
+		{MakeContour({{-100, -100}, {500, -100}, {500, 500}, {-100, 500}})}};
+	for (const std::vector<Contour>& ct : aCase) {
+		std::vector<Vec2>	v;
+		std::vector<Span>	sp;
+		SpanContours(ct.data(), ct.size(), w, h, v);
+		SpanContours(ct.data(), ct.size(), w, h, sp);
+		std::vector<int>	a(size_t(w) * h, 0), b(size_t(w) * h, 0);
+		for (size_t i = 0; i + 1 < v.size(); i += 2)
+			for (int x = int(v[i].x); x < int(v[i + 1].x); x++)
+				a[size_t(v[i].y) * w + x]++;
+		for (const Span& s : sp)
+			for (int y = s.y; y < s.y + s.h; y++)
+				for (int x = s.x0; x < s.x1; x++)
+					b[size_t(y) * w + x]++;
+		CHECK(a == b);
+		CHECK(sp.size() <= v.size() / 2);
+	}
+	// a shape covering the whole target: one span
+	std::vector<Span>	sp;
+	SpanContours(aCase[3].data(), aCase[3].size(), w, h, sp);
+	CHECK_EQ(sp.size(), size_t(1));
+	CHECK(sp.size() == 1 && sp[0].x0 == 0 && sp[0].x1 == w && sp[0].y == 0 && sp[0].h == h);
+	// a rectangle with a hole: three runs of rows (above, beside, below)
+	sp.clear();
+	SpanContours(aCase[2].data(), aCase[2].size(), w, h, sp);
+	CHECK_EQ(sp.size(), size_t(4));
+}
+
 // A wavy ring of nSeg cubic segments around (cx, cy), control points
 // bulging out and in, as a large Canvas makes: mostly off a small target.
 std::vector<PointF> WavyRing(float cx, float cy, float r, int nSeg, float fBulge)

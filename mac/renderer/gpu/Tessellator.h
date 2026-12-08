@@ -109,6 +109,20 @@ void	FanContours(const Contour* pContour, size_t nContours, std::vector<Vec2>& t
 void	SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHeight,
 	std::vector<Vec2>& spans);
 
+// The same spans, packed for a GPU (2026-12-08): 8 bytes each instead of
+// two points' 16, and a run of rows whose spans are all the same is one
+// span h rows high: pixels x0 <= x < x1 in rows y <= row < y + h. The
+// pixels are exactly those of the spans above. Needs a target of at most
+// 65535 pixels each way.
+struct Span {
+	uint16_t	x0;
+	uint16_t	x1;
+	uint16_t	y;
+	uint16_t	h;
+};
+void	SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHeight,
+	std::vector<Span>& spans);
+
 // Appends the two triangles of a rectangle, in pixels.
 void	RectTriangles(float left, float top, float right, float bottom, std::vector<Vec2>& tris);
 

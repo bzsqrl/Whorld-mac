@@ -399,17 +399,17 @@ fragment FBOut fsFanFlip(VOut in [[stage_in]], uint2 m [[color(1)]] CNT_PARAM)
 	return o;
 }
 
-// Spans (see gpu::SpanContours), one instance each: two points (x0, row),
-// (x1, row) at buffer 0; the pixels x0 <= x < x1 of that row. Used in place
-// of the fan for step 1: each pixel inside is flipped once, so the cost is
-// the fill's area, not the fan's overdraw (a ring pair is the band between
-// them, not both disks; self-overlapping rings don't multiply it).
+// Spans (see gpu::SpanContours), one instance each, packed (gpu::Span: x0,
+// x1, row, rows) at buffer 0; the pixels x0 <= x < x1 of those rows. Used in
+// place of the fan for step 1: each pixel inside is flipped once, so the
+// cost is the fill's area, not the fan's overdraw (a ring pair is the band
+// between them, not both disks; self-overlapping rings don't multiply it).
 vertex VOut vsSpan(uint vid [[vertex_id]], uint iid [[instance_id]],
-	const device float2 *v [[buffer(0)]], constant float2 &size [[buffer(1)]])
+	const device ushort4 *v [[buffer(0)]], constant float2 &size [[buffer(1)]])
 {
-	float2 a = v[iid * 2], b = v[iid * 2 + 1];
+	ushort4 s = v[iid];
 	const uint2 k[6] = {uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(1, 0), uint2(1, 1), uint2(0, 1)};
-	float2 p = float2(k[vid].x ? b.x : a.x, a.y + k[vid].y);
+	float2 p = float2(k[vid].x ? s.y : s.x, k[vid].y ? float(s.z) + float(s.w) : float(s.z));
 	VOut o;
 	o.pos = float4(p.x / size.x * 2 - 1, 1 - p.y / size.y * 2, 0, 1);
 	return o;
@@ -459,6 +459,21 @@ fragment FBOut fsBand(TOut in [[stage_in]], uint2 m [[color(1)]],
 }
 
 // the cover quad: a rectangle in pixels (left, top, right, bottom)
+// The spans again, for an aliased fill's cover (2026-12-08): its mask is
+// set exactly on its spans, so covering them is covering its bounding box,
+// without the box's empty pixels (a huge ring's box is the whole target).
+vertex TOut vsSpanCover(uint vid [[vertex_id]], uint iid [[instance_id]],
+	const device ushort4 *v [[buffer(0)]], constant float2 &size [[buffer(1)]])
+{
+	ushort4 s = v[iid];
+	const uint2 k[6] = {uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(1, 0), uint2(1, 1), uint2(0, 1)};
+	float2 p = float2(k[vid].x ? s.y : s.x, k[vid].y ? float(s.z) + float(s.w) : float(s.z));
+	TOut o;
+	o.tri = 0;
+	o.pos = float4(p.x / size.x * 2 - 1, 1 - p.y / size.y * 2, 0, 1);
+	return o;
+}
+
 vertex TOut vsRect(uint vid [[vertex_id]], constant float2 &size [[buffer(1)]],
 	constant float4 &r [[buffer(2)]])
 {
@@ -640,7 +655,7 @@ struct MetalRenderer::Impl {
 	std::map<int, Pipelines>	pipes;
 	struct CovPipelines {
 		id<MTLRenderPipelineState>	maskOr, maskXor, cover, clear;
-		id<MTLRenderPipelineState>	fanFlip, spanFlip, band, coverRect;	// hybrid fills
+		id<MTLRenderPipelineState>	fanFlip, spanFlip, band, coverRect, coverSpan;	// hybrid fills
 		id<MTLRenderPipelineState>	maskOrQuad, coverQuad;	// stroke strips
 	} cov, covAliased;	// covAliased: the shaders built with CENTER_ONLY, for aliased frames
 	id<MTLLibrary>	libraryAliased;
@@ -783,7 +798,8 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 	// don't read the mask, 256 no mask computation at all, 512 no discard,
 	// 2048 fills as grown fan triangles instead of hybrid, 4096 hybrid fills
 	// without edge bands, 8192 strokes as triangles instead of strips, 16384
-	// hybrid fills flip with the fan instead of spans);
+	// hybrid fills flip with the fan instead of spans, 32768 no clipping to
+	// the target, 65536 aliased fills cover their box instead of their spans);
 	// WHORLD_MTL_PROFILE counts pixels and fragments (and slows the GPU)
 	m_nAblate = getenv("WHORLD_MTL_ABLATE") ? atoi(getenv("WHORLD_MTL_ABLATE")) : 0;
 	m_bProfile = getenv("WHORLD_MTL_PROFILE") != nullptr;
@@ -837,6 +853,7 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 		im.cov.spanFlip = im.MakeCovPipe(@"vsSpan", @"fsFanFlip", false);
 		im.cov.band = im.MakeCovPipe(@"vsBand", @"fsBand", false);
 		im.cov.coverRect = im.MakeCovPipe(@"vsRect", @"fsCover", true);
+		im.cov.coverSpan = im.MakeCovPipe(@"vsSpanCover", @"fsCover", true);
 		im.cov.maskOrQuad = im.MakeCovPipe(@"vsQuad", @"fsMaskOrQuad", false);
 		im.cov.coverQuad = im.MakeCovPipe(@"vsQuad", @"fsCover", true);
 		// Aliased frames use the same machinery with one sample, the pixel
@@ -864,6 +881,7 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 			a.spanFlip = im.MakeCovPipe(@"vsSpan", @"fsFanFlip", false, la);
 			a.band = nil;	// not needed
 			a.coverRect = im.MakeCovPipe(@"vsRect", @"fsCover", true, la);
+			a.coverSpan = im.MakeCovPipe(@"vsSpanCover", @"fsCover", true, la);
 			a.maskOrQuad = im.MakeCovPipe(@"vsQuad", @"fsMaskOrQuad", false, la);
 			a.coverQuad = im.MakeCovPipe(@"vsQuad", @"fsCover", true, la);
 		}
@@ -1025,6 +1043,11 @@ void MetalRenderer::EndFrame()
 	m_stats.fEncodeMs = MsSince(t0);
 }
 
+static_assert(sizeof(gpu::Span) == sizeof(gpu::Vec2), "a packed span takes one vertex slot");
+// pixels' worth of the GPU's work per span instance, for the cover choice:
+// tried 64 to 16384 on the samples and a stress patch, 256 best throughout
+static const double	kSpanFixedCost = 256;
+
 void MetalRenderer::Tessellate()
 {
 	// 1) flatten every figure, in parallel
@@ -1096,8 +1119,16 @@ void MetalRenderer::Tessellate()
 			const bool	bFan = !bSpans || !(bFrameAliased || op.bXor);
 			if (bFan)
 				gpu::FanContours(pFill, nFill, op.tris);
-			if (bSpans)
+			if (bSpans) {
 				gpu::SpanContours(pFill, nFill, nWidth, nHeight, op.spans);
+				// covering the spans: the GPU shades 2 x 2 pixel blocks, so a
+				// span h rows high costs about its width times h + 1, plus a
+				// fixed cost each; the box costs its area (EncodeCoverage)
+				double	fCost = 0;
+				for (const gpu::Span& sp : op.spans)
+					fCost += double(sp.x1 - sp.x0) * (sp.h + 1) + kSpanFixedCost;
+				op.fSpanCost = fCost;
+			}
 			float	x0 = HUGE_VALF, y0 = HUGE_VALF, x1 = -HUGE_VALF, y1 = -HUGE_VALF;
 			auto	Grow = [&](gpu::Vec2 p) {
 				x0 = std::min(x0, p.x); y0 = std::min(y0, p.y);
@@ -1178,7 +1209,7 @@ void MetalRenderer::Encode()
 			if (!op.quads.empty())
 				std::memcpy(&pDst[op.iQuad], op.quads.data(), op.quads.size() * sizeof(gpu::Vec2));
 			if (!op.spans.empty())
-				std::memcpy(&pDst[op.iSpan], op.spans.data(), op.spans.size() * sizeof(gpu::Vec2));
+				std::memcpy(&pDst[op.iSpan], op.spans.data(), op.spans.size() * sizeof(gpu::Span));
 		}
 
 		if (!m_nSamples) {	// coverage mode: 64 samples, or the pixel center when aliased
@@ -1496,7 +1527,7 @@ void MetalRenderer::EncodeCoverage()
 							[enc setVertexBufferOffset:op.iSpan * sizeof(gpu::Vec2) atIndex:0];
 							[enc setRenderPipelineState:cv.spanFlip];
 							[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6
-								instanceCount:op.spans.size() / 2];
+								instanceCount:op.spans.size()];
 							[enc setVertexBufferOffset:op.iVert * sizeof(gpu::Vec2) atIndex:0];
 						}
 					} else {
@@ -1511,7 +1542,23 @@ void MetalRenderer::EncodeCoverage()
 					const float	x0 = op.box[0], y0 = op.box[1], x1 = op.box[2], y1 = op.box[3];
 					const float	r[4] = {std::max(x0 - 1, 0.f), std::max(y0 - 1, 0.f),
 						std::min(x1 + 1, float(m_nWidth)), std::min(y1 + 1, float(m_nHeight))};
-					if (r[2] > r[0] && r[3] > r[1]) {
+					const double	fBox = r[2] > r[0] && r[3] > r[1] ? double(r[2] - r[0]) * (r[3] - r[1]) : 0;
+					if (bAliased && !(m_nAblate & 16384) && !(m_nAblate & 65536) && op.fSpanCost < fBox) {
+						// aliased, flipped by spans: the mask is set on the spans
+						// alone, so covering them covers the box, and costs less
+						// when the box is mostly empty (2026-12-08: a huge ring's
+						// box is the whole target)
+						if (!op.spans.empty()) {
+							[enc setVertexBufferOffset:op.iSpan * sizeof(gpu::Vec2) atIndex:0];
+							[enc setRenderPipelineState:cv.coverSpan];
+							[enc setFragmentBytes:clr length:sizeof(clr) atIndex:0];
+							[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6
+								instanceCount:op.spans.size()];
+						}
+						nDraws += 2;
+						break;
+					}
+					if (fBox > 0) {
 						[enc setRenderPipelineState:cv.coverRect];
 						[enc setVertexBytes:r length:sizeof(r) atIndex:2];
 						[enc setFragmentBytes:clr length:sizeof(clr) atIndex:0];

@@ -453,8 +453,12 @@ void FanContours(const Contour* pContour, size_t nContours, std::vector<Vec2>& t
 	}
 }
 
-void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHeight,
-	std::vector<Vec2>& spans)
+namespace {
+
+// The span builder; Emit(x0, x1, row) gets each row's spans in order of x
+// and the rows in order.
+template <class Emit>
+void SpanContoursT(const Contour* pContour, size_t nContours, int nWidth, int nHeight, Emit emit)
 {
 	if (nWidth <= 0 || nHeight <= 0)
 		return;
@@ -554,7 +558,6 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 			aK[t] = v;
 			aActive[t] = ev;
 		}
-		const float	fRow = float(row);
 		bool	bInside = aLeft[size_t(row - r0)] != 0;	// even-odd: inside after an odd count
 		int		xa = 0;
 		size_t	i = 0;
@@ -562,19 +565,15 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 			bInside = !bInside;
 		for (; i < nActive && aK[i] < nWidth; i++) {
 			if (bInside) {
-				if (aK[i] > xa) {
-					spans.push_back(Vec2{float(xa), fRow});
-					spans.push_back(Vec2{float(aK[i]), fRow});
-				}
+				if (aK[i] > xa)
+					emit(xa, aK[i], row);
 			} else {
 				xa = aK[i];
 			}
 			bInside = !bInside;
 		}
-		if (bInside && nWidth > xa) {	// closed by a crossing past the right edge
-			spans.push_back(Vec2{float(xa), fRow});
-			spans.push_back(Vec2{float(nWidth), fRow});
-		}
+		if (bInside && nWidth > xa)	// closed by a crossing past the right edge
+			emit(xa, nWidth, row);
 		size_t	nKeep = 0;	// edges ending here leave, the rest keep their order
 		for (size_t t = 0; t < nActive; t++) {
 			if (aEdge[aActive[t]].rb > row + 1)
@@ -582,6 +581,58 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 		}
 		aActive.resize(nKeep);
 	}
+}
+
+} // namespace
+
+void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHeight,
+	std::vector<Vec2>& spans)
+{
+	SpanContoursT(pContour, nContours, nWidth, nHeight, [&spans](int x0, int x1, int row) {
+		spans.push_back(Vec2{float(x0), float(row)});
+		spans.push_back(Vec2{float(x1), float(row)});
+	});
+}
+
+void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHeight,
+	std::vector<Span>& spans)
+{
+	if (nWidth > 65535 || nHeight > 65535)
+		return;
+	// this row's spans start at iRow, the last row's at iLast: when this
+	// row ends with the same spans as the last, which reach down to it,
+	// they grow a row instead
+	size_t	iLast = spans.size(), iRow = spans.size();
+	int		nRow = -1;
+	auto	EndRow = [&]() {
+		size_t	nThis = spans.size() - iRow, nLast = iRow - iLast;
+		bool	bSame = nThis == nLast && nThis > 0;
+		for (size_t i = 0; bSame && i < nThis; i++) {
+			const Span&	a = spans[iLast + i];
+			const Span&	b = spans[iRow + i];
+			bSame = a.x0 == b.x0 && a.x1 == b.x1 && a.y + a.h == b.y && a.h < 65535;
+		}
+		if (bSame) {
+			for (size_t i = 0; i < nThis; i++)
+				spans[iLast + i].h++;
+			spans.resize(iRow);
+		} else {
+			iLast = iRow;
+			iRow = spans.size();
+		}
+	};
+	SpanContoursT(pContour, nContours, nWidth, nHeight, [&](int x0, int x1, int row) {
+		if (row != nRow) {
+			if (nRow >= 0)
+				EndRow();
+			if (row != nRow + 1)	// a row without spans between: nothing to join
+				iLast = iRow = spans.size();
+			nRow = row;
+		}
+		spans.push_back(Span{uint16_t(x0), uint16_t(x1), uint16_t(row), 1});
+	});
+	if (nRow >= 0)
+		EndRow();
 }
 
 void RectTriangles(float left, float top, float right, float bottom, std::vector<Vec2>& tris)
