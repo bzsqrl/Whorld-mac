@@ -21,11 +21,14 @@ checked). Update the "Where things stand" section when you stop again.
 
 - **Branch `main`, clean and pushed** (last commit 9345632). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed through dabe85d; 9345632 was still queued when this was written.
-  71b90ef and 7830b00 show as failed only because GitHub found no macOS
-  runner for them ("not acquired by Runner", capacity) and cancelled the
-  job; the commits after each, which contain them, passed. Look at the
-  annotations before reading a red run as a broken build.
+  last passed in full on 5e809e7. Since then the macOS job of 9f45fee and
+  dabe85d (and earlier 71b90ef and 7830b00) was cancelled because GitHub
+  found no macOS runner ("not acquired by Runner", capacity); their Linux
+  engine job passed. So the macOS checks haven't run on d6335c9, 9f45fee
+  or 9345632 yet, though every test passes locally (Debug and Release);
+  9345632's run was queued when this was written. Look at a red run's
+  annotations before reading it as a broken build, and re-run it
+  (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
   never committed, showed a new picture every other refresh (60 fps at
   120 Hz), the engine drawing the frame in between into a renderer that
