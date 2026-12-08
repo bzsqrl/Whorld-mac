@@ -19,16 +19,15 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last commit 9345632). CI
+- **Branch `main`, clean and pushed** (last code commit dd3f86d). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  last passed in full on 5e809e7. Since then the macOS job of 9f45fee and
-  dabe85d (and earlier 71b90ef and 7830b00) was cancelled because GitHub
-  found no macOS runner ("not acquired by Runner", capacity); their Linux
-  engine job passed. So the macOS checks haven't run on d6335c9, 9f45fee
-  or 9345632 yet, though every test passes locally (Debug and Release);
-  9345632's run was queued when this was written. Look at a red run's
-  annotations before reading it as a broken build, and re-run it
-  (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
+  passed in full on 9345632 and 95b9e8f, so ring trimming, the resize fix
+  and the extra oscillators have been through it. Runs whose macOS job
+  GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
+  7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
+  test failing. dd3f86d's run was in progress when this was written. Look
+  at a red run's annotations before reading it as a broken build, and
+  re-run it (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
   never committed, showed a new picture every other refresh (60 fps at
   120 Hz), the engine drawing the frame in between into a renderer that
@@ -60,7 +59,7 @@ checked). Update the "Where things stand" section when you stop again.
   work"); ring trimming and a minimum frame rate in Automatic Quality
   (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee);
   oscillators on the Master controls, Hue and the Globals (9345632, see
-  below).
+  below), with MIDI and OSC targets (dd3f86d).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -77,7 +76,7 @@ checked). Update the "Where things stand" section when you stop again.
   Not yet tried by hand: typing in the new boxes, Undo on them, saving from
   the app, a panel wide enough for Frequency and Pulse Width. Beat-locking
   (Modulation's oscillator sync) covers only the parameters' oscillators.
-- **MIDI and OSC for those oscillators** (uncommitted, 2026-12-08): one
+- **MIDI and OSC for those oscillators** (dd3f86d, 2026-12-08): one
   target per oscillator (`SpeedOsc` "Speed Osc", `HueOsc`,
   `LineWidthGlobalOsc` "Line Width Global Osc"), after every other target
   (`MappingBase::TARGET_OSC_FIRST`, `IsOscTarget`, `GetOscTarget`,
