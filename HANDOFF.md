@@ -122,8 +122,9 @@ What was learned, so it isn't measured again:
 ## How the user likes to work
 
 - The loop is: Claude builds and checks a change; the user tests the
-  Release app; then "commit it", "push", and "update the audit page". Don't
-  commit or push before being asked. Commit specific files, never `git add
+  Release app; then "commit it", which (since 2026-12-08) means commit,
+  push and update the audit page, all in one step. Don't commit or push
+  before being asked. Commit specific files, never `git add
   -A`. Small commits ending with the `Co-Authored-By` line.
 - Explain in plain words what the user will notice; the user decides on
   anything visible (1.0 is near: changes are allowed, but say what changes).
