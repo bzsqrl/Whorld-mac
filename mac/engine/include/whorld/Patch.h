@@ -51,6 +51,34 @@ public:
 	// Mac addition: who made the patch (UTF-8, one line), "" if not known.
 	// Saved as an "Author" line, which Windows Whorld ignores.
 	std::string		m_sAuthor;
+	// Mac addition (the user's request, 2026-12-08): oscillators for the
+	// master properties, the global parameters and Hue, as the parameters
+	// have (waveform, amplitude in the control's units, frequency, pulse
+	// width). Saved as four more numbers on the property's line (a global's,
+	// after its Global), only when set: Windows Whorld reads the numbers it
+	// expects and ignores the rest, and drops them if it saves the patch.
+	struct OSC_ROW {
+		int		iWave;
+		double	fAmp;
+		double	fFreq;
+		double	fPW;
+		bool	IsDefault() const { return !iWave && !fAmp && !fFreq && fPW == 0.5; }
+	};
+	enum {	// which control an extra oscillator belongs to
+		OSC_Master,	// index: master property
+		OSC_Global,	// index: parameter (a global parameter's)
+		OSC_Hue,	// index: 0
+	};
+	OSC_ROW		m_aMasterOsc[MASTER_COUNT];
+	OSC_ROW		m_aGlobalOsc[PARAM_COUNT];	// by parameter; only the global parameters' are used
+	OSC_ROW		m_oscHue;
+	static const OSC_ROW	m_oscDefault;	// none
+	OSC_ROW&	GetOscRow(int nOwner, int iIndex);
+	const OSC_ROW&	GetOscRow(int nOwner, int iIndex) const;
+	// iProp: PARAM_PROP_Wave, _Amp, _Freq or _PW
+	double	GetOscProp(int nOwner, int iIndex, int iProp) const;
+	void	SetOscProp(int nOwner, int iIndex, int iProp, double fVal);
+	static bool	IsValidOsc(int nOwner, int iIndex);
 
 // Attributes
 	void	SetDefaults();

@@ -476,3 +476,39 @@ TEST(MergeGeometryKeepsColorsMasterMainAndGlobals) {
 	CHECK_EQ(merged.m_main.fHue, 90.0);
 	CHECK(!merged.m_main.bAntialiasing);
 }
+
+// Mac addition (2026-12-08): the master properties', globals' and Hue's
+// oscillators, as four more numbers on their lines, written only when set
+TEST(ExtraOscillatorsAreWrittenOnlyWhenSet) {
+	Patch	p;
+	p.SetDefaults();
+	std::string	plain = WriteToString(p);
+	p.m_aMasterOsc[Patch::MASTER_Zoom] = {1, 0.25, 0.5, 0.5};
+	p.m_aMasterOsc[Patch::MASTER_Fade] = {0, 10, 1, 0.5};	// Fade 0, but an oscillator: the line is written
+	p.m_aGlobalOsc[Patch::PARAM_StarFactor] = {4, 0.75, 0.125, 0.3};
+	p.m_oscHue = {2, 90, 0.05, 0.5};
+	std::string	text = WriteToString(p);
+	CHECK(text.find("Zoom\t1\t1\t0.25\t0.5\t0.5\r\n") != std::string::npos);
+	CHECK(text.find("Fade\t0\t0\t10\t1\t0.5\r\n") != std::string::npos);
+	CHECK(text.find("StarFactor\t0\t0\t0\t0\t0.5\t0\t4\t0.75\t0.125\t0.3\r\n") != std::string::npos);
+	CHECK(text.find("Hue\t0\t2\t90\t0.05\t0.5\r\n") != std::string::npos);
+	Patch	q;
+	CHECK(ReadFromString(q, text));
+	CHECK_EQ(q.m_aMasterOsc[Patch::MASTER_Zoom].iWave, 1);
+	CHECK_EQ(q.m_aMasterOsc[Patch::MASTER_Zoom].fAmp, 0.25);
+	CHECK_EQ(q.m_aMasterOsc[Patch::MASTER_Fade].fAmp, 10.0);
+	CHECK_EQ(q.m_aGlobalOsc[Patch::PARAM_StarFactor].fPW, 0.3);
+	CHECK_EQ(q.m_oscHue.fFreq, 0.05);
+	CHECK_EQ(q.GetMasterProp(Patch::MASTER_Zoom), 1.0);	// the values themselves as before
+	CHECK_EQ(q.GetParamRow(Patch::PARAM_StarFactor).fGlobal, 0.0);
+	CHECK_EQ(WriteToString(q), text);	// stable
+	// a patch without them (Windows, or written before) reads as none
+	CHECK(ReadFromString(q, plain));
+	CHECK(q.m_aMasterOsc[Patch::MASTER_Zoom].IsDefault());
+	CHECK(q.m_oscHue.IsDefault());
+	CHECK_EQ(WriteToString(q), plain);	// and is written exactly as before
+	// a non-global parameter's line with more numbers: ignored, as Windows does
+	CHECK(ReadFromString(q, "WHORLD4\nRingGrowth\t2\t0\t0\t0\t0.5\t0\t1\t1\t1\t0.5\n"));
+	CHECK_EQ(q.GetParamRow(Patch::PARAM_RingGrowth).fVal, 2.0);
+	CHECK(q.m_aGlobalOsc[Patch::PARAM_RingGrowth].IsDefault());
+}

@@ -355,6 +355,17 @@ void WhorldEngine::UpdateGlobals()
 void WhorldEngine::ComputeModulation()
 {
 	m_masterEff = m_master;
+	if (m_bMasterOscActive) {	// Mac addition: the master properties' oscillators, within their ranges
+		for (int iProp = 0; iProp < MASTER_COUNT; iProp++) {
+			if (double fOut = m_aMasterOscOut[iProp]) {
+				ControlInfo	ci = Controls::MasterInfo(iProp);
+				double	fBase = m_master.a[iProp], fDelta = fOut * m_aMasterOsc[iProp].fAmp;
+				double	f = fBase + fDelta;	// not past the range (nor back, if the patch is past it)
+				m_masterEff.a[iProp] = fDelta > 0 ? std::min(f, std::max(ci.fEditMax, fBase))
+					: std::max(f, std::min(ci.fEditMin, fBase));
+			}
+		}
+	}
 	std::fill(std::begin(m_aParamMod), std::end(m_aParamMod), 0.0);
 	std::fill(std::begin(m_aGlobalMod), std::end(m_aGlobalMod), 0.0);
 	std::fill(std::begin(m_aAmpMod), std::end(m_aAmpMod), 0.0);
@@ -363,8 +374,11 @@ void WhorldEngine::ComputeModulation()
 	m_fZoomMod = 1;
 	if (m_mod.fTempo > 0)	// the beat's tempo (Origin Random's timing), not the patch's
 		m_masterEff.fTempo = m_mod.fTempo;
-	if (!m_mod.bActive)
+	if (!m_mod.bActive) {
+		if (m_masterEff.fZoom != m_master.fZoom && m_master.fZoom)	// a Zoom oscillator (as below)
+			m_fZoomMod = m_masterEff.fZoom / m_master.fZoom;
 		return;
+	}
 	auto	limit = [](double fBase, double fDelta, double fMin, double fMax) {
 		double	f = fBase + fDelta;
 		return fDelta > 0 ? std::min(f, std::max(fMax, fBase)) : std::max(f, std::min(fMin, fBase));
@@ -389,7 +403,7 @@ void WhorldEngine::ComputeModulation()
 	}
 	for (int iProp = 0; iProp < MASTER_COUNT; iProp++) {	// along the slider, which may be logarithmic
 		if (double fOff = m_mod.aMaster[iProp]) {
-			double	fBase = m_master.a[iProp];
+			double	fBase = m_masterEff.a[iProp];	// Mac: with its oscillator
 			double	fPos = limit(Controls::MasterNorm01(iProp, fBase), fOff, 0, 1);
 			m_masterEff.a[iProp] = Controls::MasterDenorm01(iProp, fPos);
 		}
@@ -413,7 +427,7 @@ void WhorldEngine::UpdateModulation()
 {
 	MASTER_PROPS	prev = m_masterEff;
 	ComputeModulation();
-	bool	bModActive = m_mod.bActive || m_mod.fTempo > 0;
+	bool	bModActive = m_mod.bActive || m_mod.fTempo > 0 || m_bMasterOscActive;	// or a master oscillator
 	if (bModActive || m_bModWasActive) {
 		if (Round(m_masterEff.fCopies) != Round(prev.fCopies)
 		|| (m_masterEff.fSpread != 0) != (prev.fSpread != 0))
@@ -468,6 +482,8 @@ void WhorldEngine::AddRing()
 	double	fMainHue = m_main.fHue;
 	if (m_fHueMod)	// Mac: modulated
 		fMainHue += m_fHueMod;
+	if (m_fHueOscOut)	// Mac addition: Hue's oscillator
+		fMainHue += m_fHueOscOut * m_oscHue.fAmp;
 	double	fHue = Wrap(m_fHue + fMainHue, 360);
 	HLS::hls2rgb(fHue, m_params.fLightness, m_params.fSaturation, fR, fG, fB);
 	m_clrRing = MakeColor(DTOF(fR), DTOF(fG), DTOF(fB), DTOF(m_params.fAlpha));
@@ -659,6 +675,7 @@ void WhorldEngine::TimerHook()
 			m_params.a[iParam] += m_aParamMod[iParam];
 	}
 	m_aPrevParam = m_aParam;
+	AdvanceExtraOscillators();	// Mac addition: the master's, globals' and Hue's
 	m_params.fColorSpeed *= fSpeed;
 	UpdateHue(1 - fPrevFracTick);
 	double	fR, fG, fB;
@@ -701,6 +718,8 @@ void WhorldEngine::TimerHook()
 		int	iParam = MapGlobalToParam(iGlobal);
 		if (m_aGlobalMod[iParam])
 			globs.a[iParam] += m_aGlobalMod[iParam];
+		if (m_aGlobalOscOut[iParam])	// Mac addition: the global's oscillator, after damping
+			globs.a[iParam] += m_aGlobalOscOut[iParam] * m_aGlobalOsc[iParam].fAmp;
 	}
 	m_globRing.fRot = globs.fRotateSpeed / 5 * 180;
 	m_globRing.fStarRatio = std::max(std::pow(2, globs.fStarFactor), MIN_STAR_RATIO);
@@ -1446,6 +1465,7 @@ void WhorldEngine::OnSetPatch(const Patch& patch, bool bKeepHue)
 		m_aOsc[iParam].SetWaveform(row.iWave);
 		m_aOsc[iParam].SetPulseWidth(row.fPW);
 	}
+	SyncExtraOscillators();	// Mac addition: the master's, globals' and Hue's
 	if (m_bHueFromPatch && !bKeepHue) {	// Mac addition: start from the patch's Hue (V1's SetMainInfo); not in Geometry mode
 		m_fHue = 0;	// new rings then get the patch's Hue, which offsets them
 		m_fHueLoopPos = 0;
@@ -1514,6 +1534,100 @@ void WhorldEngine::OnRandomPhase()
 	for (int iParam = 0; iParam < PARAM_COUNT; iParam++) {
 		m_aOsc[iParam].SetPhase(RandDouble());
 	}
+	// Mac addition: the extra oscillators in use (only those, so a patch
+	// without them draws the same random numbers as before)
+	for (int i = 0; i < MASTER_COUNT; i++) {
+		if (m_aMasterOsc[i].fAmp)
+			m_aMasterOscGen[i].SetPhase(RandDouble());
+	}
+	for (int iParam = 0; iParam < PARAM_COUNT; iParam++) {
+		if (MapParamToGlobal(iParam) >= 0 && m_aGlobalOsc[iParam].fAmp)
+			m_aGlobalOscGen[iParam].SetPhase(RandDouble());
+	}
+	if (m_oscHue.fAmp)
+		m_hueOscGen.SetPhase(RandDouble());
+}
+
+// Mac addition (the user's request, 2026-12-08): oscillators for the
+// master properties, the globals and Hue, run as the parameters' are (a
+// tick a frame, the frame rate their timer), each one's output added to
+// its control's value times its amplitude: a master property's to the
+// effective master (ComputeModulation, within the property's range), a
+// global's after its damping (so it swings as set), Hue's to new rings'.
+Oscillator& WhorldEngine::ExtraOsc(int nOwner, int iIndex)
+{
+	return nOwner == OSC_Master ? m_aMasterOscGen[iIndex] : nOwner == OSC_Global ? m_aGlobalOscGen[iIndex] : m_hueOscGen;
+}
+
+const Oscillator& WhorldEngine::ExtraOsc(int nOwner, int iIndex) const
+{
+	return nOwner == OSC_Master ? m_aMasterOscGen[iIndex] : nOwner == OSC_Global ? m_aGlobalOscGen[iIndex] : m_hueOscGen;
+}
+
+void WhorldEngine::SyncExtraOscillators()
+{
+	auto	Sync = [this](Oscillator& osc, const OSC_ROW& row) {
+		osc.SetTimerFreq(std::max(m_nFrameRate, uint32_t(1)));
+		osc.SetWaveform(row.iWave);
+		osc.SetPulseWidth(row.fPW);
+		osc.SetFreqSync(row.fFreq);
+	};
+	m_bMasterOscActive = false;
+	for (int i = 0; i < MASTER_COUNT; i++) {
+		Sync(m_aMasterOscGen[i], m_aMasterOsc[i]);
+		m_bMasterOscActive = m_bMasterOscActive || m_aMasterOsc[i].fAmp != 0;
+	}
+	for (int iParam = 0; iParam < PARAM_COUNT; iParam++) {
+		if (MapParamToGlobal(iParam) >= 0)
+			Sync(m_aGlobalOscGen[iParam], m_aGlobalOsc[iParam]);
+	}
+	Sync(m_hueOscGen, m_oscHue);
+}
+
+void WhorldEngine::AdvanceExtraOscillators()
+{
+	auto	Advance = [this](Oscillator& osc, const OSC_ROW& row) {
+		osc.SetTimerFreq(std::max(m_nFrameRate, uint32_t(1)));
+		if (osc.GetFreq() != row.fFreq)
+			osc.SetFreq(row.fFreq);	// keeps its phase
+		osc.SetClock(osc.GetClock() + 1);
+		return row.fAmp ? osc.GetVal() : 0.0;
+	};
+	for (int i = 0; i < MASTER_COUNT; i++)
+		m_aMasterOscOut[i] = Advance(m_aMasterOscGen[i], m_aMasterOsc[i]);
+	for (int iGlobal = 0; iGlobal < GLOBAL_COUNT; iGlobal++) {
+		int	iParam = MapGlobalToParam(iGlobal);
+		m_aGlobalOscOut[iParam] = Advance(m_aGlobalOscGen[iParam], m_aGlobalOsc[iParam]);
+	}
+	m_fHueOscOut = Advance(m_hueOscGen, m_oscHue);
+}
+
+void WhorldEngine::OnSetOscProp(int nOwner, int iIndex, int iProp, double fVal)
+{
+	if (!IsValidOsc(nOwner, iIndex))
+		return;
+	SetOscProp(nOwner, iIndex, iProp, fVal);
+	Oscillator&	osc = ExtraOsc(nOwner, iIndex);
+	const OSC_ROW&	row = GetOscRow(nOwner, iIndex);
+	if (iProp == PARAM_PROP_Wave)
+		osc.SetWaveform(row.iWave);
+	else if (iProp == PARAM_PROP_PW)
+		osc.SetPulseWidth(row.fPW);
+	m_bMasterOscActive = false;
+	for (int i = 0; i < MASTER_COUNT; i++)
+		m_bMasterOscActive = m_bMasterOscActive || m_aMasterOsc[i].fAmp != 0;
+}
+
+double WhorldEngine::GetExtraOscOutput(int nOwner, int iIndex) const
+{
+	if (!IsValidOsc(nOwner, iIndex))
+		return 0;
+	return nOwner == OSC_Master ? m_aMasterOscOut[iIndex] : nOwner == OSC_Global ? m_aGlobalOscOut[iIndex] : m_fHueOscOut;
+}
+
+double WhorldEngine::GetExtraOscFreq(int nOwner, int iIndex) const
+{
+	return IsValidOsc(nOwner, iIndex) ? ExtraOsc(nOwner, iIndex).GetFreq() : 0;
 }
 
 // ported from WhorldThread.cpp CWhorldThread::OnRandomOrigin

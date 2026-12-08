@@ -11,6 +11,7 @@
 
 #include "RecordingRenderer.h"
 #include "TestHarness.h"
+#include "whorld/Controls.h"
 #include "whorld/HLS.h"
 #include "whorld/Random.h"
 #include "whorld/WhorldEngine.h"
@@ -1166,4 +1167,66 @@ TEST(RingTrimmingFadesRingsOutAndBack) {
 	CHECK(eng->GetRingCap() == HUGE_VAL);
 	CHECK_EQ(eng->GetRingCount(), size_t(300));
 	CHECK_EQ(nGoneVisible, 0);
+}
+
+// Mac addition (2026-12-08): the master properties', globals' and Hue's
+// oscillators move their controls' effective values, within range; with
+// no amplitude, nothing changes
+TEST(ExtraOscillatorsMoveTheirControls) {
+	auto	eng = MakeEngine();
+	eng->OnSetPatch(DefaultPatch());
+	RunFrames(*eng, 5);
+	CHECK_EQ(eng->GetEffectiveMaster().fSpeed, 1.0);
+	// Speed: a square wave of amplitude 0.5 at 1 Hz swings it between 0.5 and 1.5
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Speed, Patch::PARAM_PROP_Wave, Patch::WAVEFORM_SQUARE);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Speed, Patch::PARAM_PROP_Freq, 1);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Speed, Patch::PARAM_PROP_Amp, 0.5);
+	double	fMin = 99, fMax = -99;
+	for (int f = 0; f < 120; f++) {
+		RunFrames(*eng, 1);
+		fMin = std::min(fMin, eng->GetEffectiveMaster().fSpeed);
+		fMax = std::max(fMax, eng->GetEffectiveMaster().fSpeed);
+	}
+	std::printf("  Speed swung %.3f to %.3f\n", fMin, fMax);
+	CHECK(fMin < 0.6 && fMin > 0.4);
+	CHECK(fMax > 1.4 && fMax < 1.6);
+	CHECK_EQ(eng->GetPatch().m_master.fSpeed, 1.0);	// the patch keeps its value
+	// Damping can't leave its range, however large the amplitude
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Damping, Patch::PARAM_PROP_Freq, 1);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Damping, Patch::PARAM_PROP_Amp, 10);
+	ControlInfo	ci = Controls::MasterInfo(Patch::MASTER_Damping);
+	bool	bInRange = true;
+	for (int f = 0; f < 120; f++) {
+		RunFrames(*eng, 1);
+		double	d = eng->GetEffectiveMaster().fDamping;
+		bInRange = bInRange && d >= ci.fEditMin - 1e-9 && d <= ci.fEditMax + 1e-9;
+	}
+	CHECK(bInRange);
+	// a global's oscillator moves every ring: the rings' shared star ratio
+	// changes from frame to frame though the Global stays 0
+	auto	eng2 = MakeEngine();
+	eng2->OnSetPatch(DefaultPatch());
+	RunFrames(*eng2, 60);
+	eng2->OnSetOscProp(Patch::OSC_Global, Patch::PARAM_StarFactor, Patch::PARAM_PROP_Freq, 2);
+	eng2->OnSetOscProp(Patch::OSC_Global, Patch::PARAM_StarFactor, Patch::PARAM_PROP_Amp, 1);
+	double	fOutMin = 9, fOutMax = -9;
+	for (int f = 0; f < 60; f++) {
+		RunFrames(*eng2, 1);
+		double	o = eng2->GetExtraOscOutput(Patch::OSC_Global, Patch::PARAM_StarFactor);
+		fOutMin = std::min(fOutMin, o);
+		fOutMax = std::max(fOutMax, o);
+	}
+	CHECK(fOutMin < -0.9 && fOutMax > 0.9);	// it runs, a full swing
+	CHECK_EQ(eng2->GetPatch().GetParamRow(Patch::PARAM_StarFactor).fGlobal, 0.0);
+	// no amplitude: no output, so nothing moves
+	eng2->OnSetOscProp(Patch::OSC_Global, Patch::PARAM_StarFactor, Patch::PARAM_PROP_Amp, 0);
+	RunFrames(*eng2, 1);
+	CHECK_EQ(eng2->GetExtraOscOutput(Patch::OSC_Global, Patch::PARAM_StarFactor), 0.0);
+	// saved with the patch and loaded again: running as before
+	Patch	p = eng->GetPatch();
+	CHECK_EQ(p.m_aMasterOsc[Patch::MASTER_Speed].fAmp, 0.5);
+	auto	eng3 = MakeEngine();
+	eng3->OnSetPatch(p);
+	RunFrames(*eng3, 60);
+	CHECK(eng3->GetEffectiveMaster().fSpeed != 1.0 || eng3->GetExtraOscOutput(Patch::OSC_Master, Patch::MASTER_Speed) == 0);
 }

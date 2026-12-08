@@ -12,6 +12,7 @@
 #include "whorld/FormatIO.h"
 #include "MsvcFormat.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -86,7 +87,82 @@ void Patch::SetDefaults()
 	m_master = m_masterDefault;
 	m_main = m_mainDefault;
 	m_sAuthor.clear();	// Mac addition
+	std::fill(std::begin(m_aMasterOsc), std::end(m_aMasterOsc), m_oscDefault);	// Mac addition
+	std::fill(std::begin(m_aGlobalOsc), std::end(m_aGlobalOsc), m_oscDefault);
+	m_oscHue = m_oscDefault;
 }
+
+// Mac addition: oscillators for the master properties, globals and Hue
+const Patch::OSC_ROW	Patch::m_oscDefault = {0, 0, 0, 0.5};
+
+bool Patch::IsValidOsc(int nOwner, int iIndex)
+{
+	switch (nOwner) {
+	case OSC_Master: return IsValidMasterProp(iIndex);
+	case OSC_Global: return IsValidParamIdx(iIndex) && MapParamToGlobal(iIndex) >= 0;
+	case OSC_Hue: return iIndex == 0;
+	default: return false;
+	}
+}
+
+Patch::OSC_ROW& Patch::GetOscRow(int nOwner, int iIndex)
+{
+	assert(IsValidOsc(nOwner, iIndex));
+	return nOwner == OSC_Master ? m_aMasterOsc[iIndex] : nOwner == OSC_Global ? m_aGlobalOsc[iIndex] : m_oscHue;
+}
+
+const Patch::OSC_ROW& Patch::GetOscRow(int nOwner, int iIndex) const
+{
+	assert(IsValidOsc(nOwner, iIndex));
+	return nOwner == OSC_Master ? m_aMasterOsc[iIndex] : nOwner == OSC_Global ? m_aGlobalOsc[iIndex] : m_oscHue;
+}
+
+double Patch::GetOscProp(int nOwner, int iIndex, int iProp) const
+{
+	const OSC_ROW&	row = GetOscRow(nOwner, iIndex);
+	switch (iProp) {
+	case PARAM_PROP_Wave: return row.iWave;
+	case PARAM_PROP_Amp: return row.fAmp;
+	case PARAM_PROP_Freq: return row.fFreq;
+	case PARAM_PROP_PW: return row.fPW;
+	default: assert(0); return 0;
+	}
+}
+
+void Patch::SetOscProp(int nOwner, int iIndex, int iProp, double fVal)
+{
+	OSC_ROW&	row = GetOscRow(nOwner, iIndex);
+	switch (iProp) {
+	case PARAM_PROP_Wave: row.iWave = static_cast<int>(fVal); break;
+	case PARAM_PROP_Amp: row.fAmp = fVal; break;
+	case PARAM_PROP_Freq: row.fFreq = fVal; break;
+	case PARAM_PROP_PW: row.fPW = fVal; break;
+	default: assert(0); break;
+	}
+}
+
+namespace {
+// Mac addition: the four oscillator numbers after a line's own, if there
+// (sscanf reads them or leaves the row as it was)
+void ScanOsc(const char* psz, int nSkip, Patch::OSC_ROW& row)
+{
+	const char	*p = psz;
+	for (int i = 0; i < nSkip && *p; i++) {	// past the line's own numbers
+		while (*p == ' ' || *p == '\t')
+			p++;
+		while (*p && *p != ' ' && *p != '\t')
+			p++;
+	}
+	Patch::OSC_ROW	r = row;
+	if (std::sscanf(p, "%d %lf %lf %lf", &r.iWave, &r.fAmp, &r.fFreq, &r.fPW) == 4)
+		row = r;
+}
+
+std::string OscFields(const Patch::OSC_ROW& row)
+{
+	return detail::FormatMsvc("\t%d\t%g\t%g\t%g", row.iWave, row.fAmp, row.fFreq, row.fPW);
+}
+}	// namespace
 
 bool Patch::IsGeometryParam(int iParam)
 {
@@ -231,11 +307,14 @@ bool Patch::ParseLine(std::string sLine)
 		PARAM_ROW&	row = m_aParam.row[iParam];
 		std::sscanf(sArg.c_str(), "%lf %d %lf %lf %lf %lf",
 			&row.fVal, &row.iWave, &row.fAmp, &row.fFreq, &row.fPW, &row.fGlobal);
+		if (MapParamToGlobal(iParam) >= 0)	// Mac addition: the global's oscillator
+			ScanOsc(sArg.c_str(), 6, m_aGlobalOsc[iParam]);
 		return true;
 	}
 	int	iMaster = FindMasterByTag(sName.c_str());
 	if (iMaster >= 0) {	// if master property found
 		std::sscanf(sArg.c_str(), "%lf", &m_master.a[iMaster]);
+		ScanOsc(sArg.c_str(), 1, m_aMasterOsc[iMaster]);	// Mac addition: its oscillator
 		return true;
 	}
 	int	iMain = FindMainByTag(sName.c_str());
@@ -243,6 +322,8 @@ bool Patch::ParseLine(std::string sLine)
 		const MAIN_INFO& info = GetMainInfo(iMain);
 		FormatIO::StrToVal(info.nFIOType, sArg.c_str(),
 			reinterpret_cast<uint8_t *>(&m_main) + info.nOffset);
+		if (iMain == MAIN_Hue)	// Mac addition: its oscillator
+			ScanOsc(sArg.c_str(), 1, m_oscHue);
 		return true;
 	}
 	if (sName == kAuthorTag) {	// Mac addition: the rest of the line, trimmed
@@ -293,21 +374,27 @@ bool Patch::Write(std::ostream& out) const
 		const PARAM_INFO& info = GetParamInfo(iParam);
 		sLine = detail::FormatMsvc("%s\t%g\t%d\t%g\t%g\t%g\t%g", info.pszTag,
 			row.fVal, row.iWave, row.fAmp, row.fFreq, row.fPW, row.fGlobal);
+		if (MapParamToGlobal(iParam) >= 0 && !m_aGlobalOsc[iParam].IsDefault())	// Mac addition
+			sLine += OscFields(m_aGlobalOsc[iParam]);
 		out << sLine << kNewline;
 	}
 	for (int iMaster = 0; iMaster < MASTER_COUNT; iMaster++) {	// for each master property
 		// Fade is a Mac addition: written only when on, so a patch without it
 		// is byte for byte what Windows Whorld writes (which ignores the line)
-		if (iMaster == MASTER_Fade && m_master.fFade == 0)
+		if (iMaster == MASTER_Fade && m_master.fFade == 0 && m_aMasterOsc[iMaster].IsDefault())
 			continue;
 		const MASTER_INFO& info = GetMasterInfo(iMaster);
 		sLine = detail::FormatMsvc("%s\t%g", info.pszTag, m_master.a[iMaster]);
+		if (!m_aMasterOsc[iMaster].IsDefault())	// Mac addition
+			sLine += OscFields(m_aMasterOsc[iMaster]);
 		out << sLine << kNewline;
 	}
 	for (int iMain = 0; iMain < MAIN_COUNT; iMain++) {	// for each main property
 		const MAIN_INFO& info = GetMainInfo(iMain);
 		FormatIO::ValToStr(info.nFIOType,
 			reinterpret_cast<const uint8_t *>(&m_main) + info.nOffset, sLine);
+		if (iMain == MAIN_Hue && !m_oscHue.IsDefault())	// Mac addition
+			sLine += OscFields(m_oscHue);
 		out << info.pszTag << '\t' << sLine << kNewline;
 	}
 	// Author is a Mac addition, like Fade: written only when known, so a

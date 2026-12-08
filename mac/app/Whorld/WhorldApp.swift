@@ -938,6 +938,45 @@ final class AppModel: ObservableObject {
 		showMain(.hue)
 	}
 
+	// MARK: The master's, globals' and Hue's oscillators (the user's request, 2026-12-08)
+
+	/// the control an extra oscillator belongs to: "Zoom", "Star Factor Global", "Hue"
+	static func oscOwnerName(_ owner: WHOscOwner, _ index: Int) -> String {
+		switch owner {
+		case .master: return WHControls.masterName(index)
+		case .global: return WHControls.paramName(index) + " Global"
+		default: return "Hue"
+		}
+	}
+
+	static func oscTitle(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty) -> String {
+		oscOwnerName(owner, index) + " " + WHControls.paramPropertyName(prop.rawValue)
+	}
+
+	func setOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty, _ value: Double) {
+		let old = engine.oscValue(owner, index: index, property: prop)
+		guard old != value else { return }
+		recordUndo(key: "osc \(owner.rawValue) \(index) \(prop.rawValue)", title: Self.oscTitle(owner, index, prop)) { [weak self] in
+			self?.setOsc(owner, index, prop, old)
+		}
+		engine.setOscValue(value, owner: owner, index: index, property: prop)
+		oscChanged(owner, index)
+		let v = engine.oscValue(owner, index: index, property: prop)
+		let shown = prop == .wave ? WHControls.waveformName(Int(v)) : paramText(v, oscControl(owner, index, prop))
+		let short = prop == .amp ? "Amp" : prop == .freq ? "Freq" : prop == .PW ? "PW" : "Wave"
+		StripFeed.shared.setReadout(Self.oscOwnerName(owner, index) + " " + short + "  " + shown,
+			full: Self.oscTitle(owner, index, prop) + "  " + shown)
+	}
+
+	/// redraws the row the oscillator is on
+	func oscChanged(_ owner: WHOscOwner, _ index: Int) {
+		switch owner {
+		case .master: masterChanged(index)
+		case .global: paramChanged(index)
+		default: mainChanged()
+		}
+	}
+
 	/// Image > Rotate Hue (V1's, F3): existing rings turn 90 degrees and
 	/// Hue goes up 90 so new rings follow. Undo restores Hue; colors already
 	/// given to existing rings stay, as in V1.

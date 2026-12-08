@@ -598,6 +598,9 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	double	_modAmp[whorld::WhorldBase::PARAM_COUNT];
 	double	_oscOut[whorld::WhorldBase::PARAM_COUNT];	// the oscillators, for the panels' bands
 	double	_oscFreq[whorld::WhorldBase::PARAM_COUNT];
+	double	_xMasterOut[whorld::WhorldBase::MASTER_COUNT], _xMasterFreq[whorld::WhorldBase::MASTER_COUNT];	// the extra oscillators
+	double	_xGlobalOut[whorld::WhorldBase::PARAM_COUNT], _xGlobalFreq[whorld::WhorldBase::PARAM_COUNT];
+	double	_xHueOut, _xHueFreq;
 	std::atomic<double>	_aqScale;	// times the view's pixel size
 	// ring trimming (2026-12-08): the cap the engine eases toward (HUGE_VAL:
 	// none) and how fast, set on the presenter thread; the rings, limit and
@@ -968,6 +971,31 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 }
 
 // ported from WhorldDoc.cpp CWhorldDoc::SetMasterProp and HINT_MASTER
+- (double)oscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)prop
+{
+	if (!whorld::Patch::IsValidOsc((int)owner, (int)index) || prop < WHParamPropertyWave || prop > WHParamPropertyPW)
+		return 0;
+	return _doc.GetOscProp((int)owner, (int)index, (int)prop);
+}
+
+- (double)loadedOscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)prop
+{
+	if (!whorld::Patch::IsValidOsc((int)owner, (int)index) || prop < WHParamPropertyWave || prop > WHParamPropertyPW)
+		return 0;
+	return _loaded.GetOscProp((int)owner, (int)index, (int)prop);
+}
+
+- (void)setOscValue:(double)value owner:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)prop
+{
+	if (!whorld::Patch::IsValidOsc((int)owner, (int)index) || prop < WHParamPropertyWave || prop > WHParamPropertyPW)
+		return;
+	_doc.SetOscProp((int)owner, (int)index, (int)prop, value);
+	_modified = YES;
+	whorld::WhorldEngine	*pEngine = _engine.get();
+	int	nOwner = (int)owner, i = (int)index, iProp = (int)prop;
+	[self pushJob:[pEngine, nOwner, i, iProp, value] { pEngine->OnSetOscProp(nOwner, i, iProp, value); }];
+}
+
 - (void)setMasterValue:(double)value prop:(NSInteger)iProp
 {
 	_doc.SetMasterProp((int)iProp, value);
@@ -2798,6 +2826,20 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			aOscOut[i] = _engine->GetOscillatorOutput(i);
 			aOscFreq[i] = _engine->GetOscillatorFreq(i);
 		}
+		double	aXMasterOut[whorld::WhorldBase::MASTER_COUNT], aXMasterFreq[whorld::WhorldBase::MASTER_COUNT];
+		double	aXGlobalOut[whorld::WhorldBase::PARAM_COUNT] = {}, aXGlobalFreq[whorld::WhorldBase::PARAM_COUNT] = {};
+		for (int i = 0; i < whorld::WhorldBase::MASTER_COUNT; i++) {	// and the extra ones'
+			aXMasterOut[i] = _engine->GetExtraOscOutput(whorld::Patch::OSC_Master, i);
+			aXMasterFreq[i] = _engine->GetExtraOscFreq(whorld::Patch::OSC_Master, i);
+		}
+		for (int i = 0; i < whorld::WhorldBase::PARAM_COUNT; i++) {
+			if (whorld::WhorldBase::MapParamToGlobal(i) >= 0) {
+				aXGlobalOut[i] = _engine->GetExtraOscOutput(whorld::Patch::OSC_Global, i);
+				aXGlobalFreq[i] = _engine->GetExtraOscFreq(whorld::Patch::OSC_Global, i);
+			}
+		}
+		double	fXHueOut = _engine->GetExtraOscOutput(whorld::Patch::OSC_Hue, 0);
+		double	fXHueFreq = _engine->GetExtraOscFreq(whorld::Patch::OSC_Hue, 0);
 		if (bModShown) {	// for the panels' markers
 			for (int i = 0; i < whorld::WhorldBase::PARAM_COUNT; i++) {
 				aModParam[i] = _engine->GetParamModulation(i);
@@ -2859,6 +2901,12 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			}
 			std::copy(std::begin(aOscOut), std::end(aOscOut), _oscOut);
 			std::copy(std::begin(aOscFreq), std::end(aOscFreq), _oscFreq);
+			std::copy(std::begin(aXMasterOut), std::end(aXMasterOut), _xMasterOut);
+			std::copy(std::begin(aXMasterFreq), std::end(aXMasterFreq), _xMasterFreq);
+			std::copy(std::begin(aXGlobalOut), std::end(aXGlobalOut), _xGlobalOut);
+			std::copy(std::begin(aXGlobalFreq), std::end(aXGlobalFreq), _xGlobalFreq);
+			_xHueOut = fXHueOut;
+			_xHueFreq = fXHueFreq;
 			_liveMovie = movieState;
 			_liveTarget = whorld::SizeF{float(w / scale), float(h / scale)};
 			_statRenderSum += ms;
@@ -3211,10 +3259,17 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	// second (the performance review, 2026-11-27)
 	constexpr int	nParams = whorld::WhorldBase::PARAM_COUNT, nMaster = whorld::WhorldBase::MASTER_COUNT;
 	double	aParam[nParams], aGlobal[nParams], aAmp[nParams], aOscOut[nParams], aOscFreq[nParams], aMaster[nMaster];
+	double	aXMO[nMaster], aXMF[nMaster], aXGO[nParams], aXGF[nParams], fXHO, fXHF;
 	double	fHue = 0;
 	bool	bMod;
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
+		std::copy(std::begin(_xMasterOut), std::end(_xMasterOut), aXMO);
+		std::copy(std::begin(_xMasterFreq), std::end(_xMasterFreq), aXMF);
+		std::copy(std::begin(_xGlobalOut), std::end(_xGlobalOut), aXGO);
+		std::copy(std::begin(_xGlobalFreq), std::end(_xGlobalFreq), aXGF);
+		fXHO = _xHueOut;
+		fXHF = _xHueFreq;
 		bMod = _modShown;
 		for (int i = 0; i < nParams; i++) {
 			aParam[i] = bMod ? _modParam[i] : 0;
@@ -3252,6 +3307,22 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	state.globalOffsets = global;
 	state.masterValues = master;
 	state.hueOffset = fHue;
+	NSMutableArray<NSNumber *>	*xmo = [NSMutableArray arrayWithCapacity:nMaster], *xmf = [NSMutableArray arrayWithCapacity:nMaster];
+	NSMutableArray<NSNumber *>	*xgo = [NSMutableArray arrayWithCapacity:nParams], *xgf = [NSMutableArray arrayWithCapacity:nParams];
+	for (int i = 0; i < nMaster; i++) {
+		[xmo addObject:@(aXMO[i])];
+		[xmf addObject:@(aXMF[i])];
+	}
+	for (int i = 0; i < nParams; i++) {
+		[xgo addObject:@(aXGO[i])];
+		[xgf addObject:@(aXGF[i])];
+	}
+	state.masterOscOutputs = xmo;
+	state.masterOscFreqs = xmf;
+	state.globalOscOutputs = xgo;
+	state.globalOscFreqs = xgf;
+	state.hueOscOutput = fXHO;
+	state.hueOscFreq = fXHF;
 	return state;
 }
 

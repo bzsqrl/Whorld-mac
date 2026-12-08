@@ -31,6 +31,15 @@ typedef NS_ENUM(NSInteger, WHParamProperty) {
 	WHParamPropertyGlobal = 5,
 };
 
+// Whose extra oscillator (Mac addition, 2026-12-08; whorld::Patch::OSC_*):
+// a master property's (index: the property), a global's (index: its
+// parameter) or Hue's (index 0)
+typedef NS_ENUM(NSInteger, WHOscOwner) {
+	WHOscOwnerMaster = 0,
+	WHOscOwnerGlobal = 1,
+	WHOscOwnerHue = 2,
+};
+
 // whorld::ControlInfo: how a pane row's slider and edit box behave.
 typedef struct {
 	int		rangeMin;		// slider position range
@@ -183,6 +192,13 @@ typedef struct {
 @property (nonatomic, copy) NSArray<NSNumber *> *globalOffsets;	// per parameter, the Global column
 @property (nonatomic, copy) NSArray<NSNumber *> *masterValues;	// per master property, effective
 @property (nonatomic) double hueOffset;	// degrees
+// the extra oscillators (2026-12-08): outputs (-1 to 1) and frequencies
+@property (nonatomic, copy) NSArray<NSNumber *> *masterOscOutputs;	// per master property
+@property (nonatomic, copy) NSArray<NSNumber *> *masterOscFreqs;
+@property (nonatomic, copy) NSArray<NSNumber *> *globalOscOutputs;	// per parameter (globals' only)
+@property (nonatomic, copy) NSArray<NSNumber *> *globalOscFreqs;
+@property (nonatomic) double hueOscOutput;
+@property (nonatomic) double hueOscFreq;
 @end
 
 /// A parameter's oscillator locked to the beat (whorld::ModSync)
@@ -263,6 +279,11 @@ typedef struct {
 - (void)setParamValue:(double)value param:(NSInteger)iParam property:(WHParamProperty)property;
 - (double)masterValue:(NSInteger)iProp;
 - (void)setMasterValue:(double)value prop:(NSInteger)iProp;
+// The master properties', globals' and Hue's oscillators (Mac addition,
+// 2026-12-08): property Wave, Amp, Freq or PW, as a parameter's
+- (double)oscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
+- (double)loadedOscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
+- (void)setOscValue:(double)value owner:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
 @property (nonatomic) CGPoint origin;	// normalized; setting it moves the origin without damping
 // The origin as the render thread last drew it: where Drag or Random have
 // moved it, which `origin` (the document's) doesn't follow.

@@ -142,6 +142,12 @@ public:
 	// frequency in Hz (a locked oscillator's follows the beat)
 	double	GetOscillatorOutput(int iParam) const { return m_aOscOut[iParam]; }
 	double	GetOscillatorFreq(int iParam) const { return m_aOsc[iParam].GetFreq(); }
+	// Mac addition (2026-12-08): the master properties', globals' and Hue's
+	// oscillators (Patch::OSC_ROW; nOwner Patch::OSC_*): setting a property,
+	// and each one's output (-1 to 1, 0 at no amplitude) and frequency
+	void	OnSetOscProp(int nOwner, int iIndex, int iProp, double fVal);
+	double	GetExtraOscOutput(int nOwner, int iIndex) const;
+	double	GetExtraOscFreq(int nOwner, int iIndex) const;
 	// Mac addition: lines are never drawn thinner than 1 pixel (the user's
 	// request, 2026-11-24); off draws them as Windows does, for the tests
 	// that compare with its images
@@ -281,6 +287,17 @@ protected:
 	double	m_aParamMod[PARAM_COUNT];	// Val offsets, in value units (clamped)
 	double	m_aGlobalMod[PARAM_COUNT];	// Global offsets, in value units (clamped)
 	double	m_aAmpMod[PARAM_COUNT];		// Amplitude offsets, in value units (not clamped: amplitude has no range)
+	Oscillator	m_aMasterOscGen[MASTER_COUNT];	// Mac addition: the extra oscillators (OnSetOscProp)
+	Oscillator	m_aGlobalOscGen[PARAM_COUNT];	// by parameter, as Patch::m_aGlobalOsc
+	Oscillator	m_hueOscGen;
+	double	m_aMasterOscOut[MASTER_COUNT] = {};	// their outputs times nothing: -1 to 1, 0 at no amplitude
+	double	m_aGlobalOscOut[PARAM_COUNT] = {};
+	double	m_fHueOscOut = 0;
+	bool	m_bMasterOscActive = false;	// a master property's oscillator has amplitude
+	Oscillator&	ExtraOsc(int nOwner, int iIndex);
+	const Oscillator&	ExtraOsc(int nOwner, int iIndex) const;
+	void	SyncExtraOscillators();	// from the patch's rows: waveform, pulse width, frequency (in sync)
+	void	AdvanceExtraOscillators();	// a tick
 	double	m_aOscOut[PARAM_COUNT] = {};	// Mac addition: each oscillator's output (-1 to 1) as the frame ended, for the panels
 	double	m_fHueMod;		// degrees added to the patch's Hue
 	DPoint	m_ptOriginMod;	// DIPs added to the origin target

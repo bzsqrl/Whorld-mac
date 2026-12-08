@@ -331,6 +331,30 @@ func paramText(_ v: Double, _ ci: WHControlInfo) -> String {
 
 /// An edit box's arrow keys for a control with a stepper increment
 /// (fSpinDelta), clamped to its edit range if it has one, as CNumEdit::AddSpin.
+/// An extra oscillator's column (the user's request, 2026-12-08): its
+/// Amplitude in its control's units (a master property's as its box shows
+/// them, with a step of 1% of its range; a global's as a parameter's
+/// Amplitude; Hue's in degrees), Frequency and Pulse Width as a parameter's
+func oscControl(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty) -> WHControlInfo {
+	switch prop {
+	case .freq: return WHControls.paramControl(0, column: 2)
+	case .PW: return WHControls.paramControl(0, column: 3)
+	default:
+		switch owner {
+		case .master:
+			var ci = WHControls.masterControl(index)
+			ci.editClamp = false	// amplitude: any size, either sign
+			ci.spinDelta = (ci.editMax - ci.editMin) / 100
+			return ci
+		case .global:
+			return WHControls.paramControl(index, column: 1)
+		default:
+			return WHControlInfo(rangeMin: 0, rangeMax: 360, defaultPos: 0, pageSize: 36, editScale: 1, editPrecision: 1,
+				editMin: -360, editMax: 360, editClamp: false, spinDelta: 1)
+		}
+	}
+}
+
 func spinStep(_ ci: WHControlInfo) -> (Double, Int, KeyStep) -> Double {
 	{ v, d, k in
 		var x = k.apply(v, size: ci.spinDelta, direction: d)
@@ -1071,7 +1095,7 @@ final class ModMarkers {
 		for s in sliders.allObjects {
 			guard let target = s.markerTarget, s.isShowing else { continue }
 			let modulated = targeted.contains(target)
-			if case .param(let i) = target, showOsc, let osc = oscillator(i, state, e) {
+			if showOsc, let osc = oscillatorBand(target, state, e) {
 				s.band = osc.band
 				s.markerPosition = osc.marker
 				s.markerIsOscillator = true
@@ -1099,6 +1123,44 @@ final class ModMarkers {
 		// fast: a still marker on the knob, so the slider still shows it's
 		// moved (the user's request, 2026-11-24; it had none)
 		return (min(a, b)...max(a, b), WHControls.paramPosition(i, value: fast ? e.paramValue(i, property: .val) : now))
+	}
+
+	/// Any slider's oscillator: a parameter's (above), or a master
+	/// property's, global's or Hue's (the user's request, 2026-12-08): the
+	/// swing about the patch's value, kept to the slider's range, and where
+	/// it is this frame; still on the knob for a fast one
+	private func oscillatorBand(_ target: Target, _ state: WHModState, _ e: WHEngine) -> (band: ClosedRange<Double>, marker: Double?)? {
+		let amp: Double, freq: Double, out: Double, center: Double
+		let pos: (Double) -> Double
+		switch target {
+		case .param(let i):
+			return oscillator(i, state, e)
+		case .master(let i):
+			guard i < state.masterOscFreqs.count else { return nil }
+			amp = e.oscValue(.master, index: i, property: .amp)
+			freq = state.masterOscFreqs[i].doubleValue
+			out = state.masterOscOutputs[i].doubleValue
+			center = e.masterValue(i)
+			let ci = WHControls.masterControl(i)
+			pos = { WHControls.masterPosition(i, value: min(max($0, ci.editMin), ci.editMax)) }
+		case .global(let i):
+			guard i < state.globalOscFreqs.count else { return nil }
+			amp = e.oscValue(.global, index: i, property: .amp)
+			freq = state.globalOscFreqs[i].doubleValue
+			out = state.globalOscOutputs[i].doubleValue
+			center = e.paramValue(i, property: .global) + state.globalOffsets[i].doubleValue
+			pos = { WHControls.globalPosition(i, value: $0) }
+		case .hue:
+			amp = e.oscValue(.hue, index: 0, property: .amp)
+			freq = state.hueOscFreq
+			out = state.hueOscOutput
+			center = e.hue + state.hueOffset
+			pos = { min(max($0, 0), 360) }
+		}
+		guard amp != 0, freq != 0 else { return nil }
+		let a = pos(center - abs(amp)), b = pos(center + abs(amp))
+		let fast = abs(freq) > Self.fastOscillator
+		return (min(a, b)...max(a, b), pos(fast ? center : center + out * amp))
 	}
 
 	/// The controls the modulation rows that are on move (not actions)
@@ -1620,9 +1682,28 @@ struct WaveformMenu: View {
 	var body: some View {
 		let _ = model.changes.params[iParam].n	// redraw for this row's changes
 		let e = model.engine
-		let selection = Binding(
-			get: { Int(e.paramValue(iParam, property: .wave)) },
-			set: { model.setParam(iParam, .wave, Double($0)) })
+		WaveMenu(
+			selection: Binding(
+				get: { Int(e.paramValue(iParam, property: .wave)) },
+				set: { model.setParam(iParam, .wave, Double($0)) }),
+			// a two-finger tap: the patch's waveform as loaded or last saved, as
+			// the row's boxes and slider do (the user's request, 2026-11-23)
+			reset: {
+				let d = e.loadedParamValue(iParam, property: .wave)
+				if e.paramValue(iParam, property: .wave) != d { model.setParam(iParam, .wave, d) }
+			},
+			width: width)
+	}
+}
+
+/// An oscillator's waveform menu, Parameters' and the extra oscillators'
+/// alike: the names, or where the column has narrowed, the shapes
+struct WaveMenu: View {
+	let selection: Binding<Int>
+	let reset: () -> Void
+	let width: CGFloat
+
+	var body: some View {
 		if width >= ParamColumn.waveText {
 			Picker("", selection: selection) {
 				ForEach(0..<WHControls.waveformCount, id: \.self) { w in
@@ -1649,14 +1730,6 @@ struct WaveformMenu: View {
 			.frame(width: width)
 			.overlay(SecondaryClickReset { reset() })
 		}
-	}
-
-	/// a two-finger tap: the patch's waveform as loaded or last saved, as
-	/// the row's boxes and slider do (the user's request, 2026-11-23)
-	private func reset() {
-		let e = model.engine
-		let d = e.loadedParamValue(iParam, property: .wave)
-		if e.paramValue(iParam, property: .wave) != d { model.setParam(iParam, .wave, d) }
 	}
 }
 
@@ -1800,15 +1873,132 @@ struct OscillatorMark: View {
 
 // MARK: Master
 
-/// Master's and Globals' rows: a name, a slider that stretches, and a
-/// number box, fitted to the pane (FormFit)
+/// Master's and Globals' rows: a name, a slider that stretches, then
+/// Value's number box and, as Parameters has (the user's request,
+/// 2026-12-08), the oscillator's Waveform, Amplitude, Frequency and Pulse
+/// Width, fitted to the pane as Parameters' are (FormFit, ParamColumn's
+/// columns), and the oscillator's mark at the row's end
 enum SliderRowFit {
 	static let spacing: CGFloat = 8
 	static let padding: CGFloat = 12
-	static let columns: [FormFit.Column] = [.init(max: NumberField.standardWidth, min: FormFit.boxMin)]
-	static func fixed(name: CGFloat) -> CGFloat { 2 * padding + KeyBadge.room(spacing) + name + spacing }
+	static func fixed(name: CGFloat) -> CGFloat {
+		2 * padding + KeyBadge.room(spacing) + name + spacing + spacing + ParamColumn.mark
+	}
 	static func fit(_ width: CGFloat, name: CGFloat) -> FormFit {
-		FormFit(width: width, fixed: fixed(name: name), spacing: spacing, columns: columns)
+		FormFit(width: width, fixed: fixed(name: name), spacing: spacing, columns: ParamColumn.columns)
+	}
+}
+
+/// The column titles over Master's and Globals' rows, while their
+/// oscillator columns show, as over Parameters'
+struct OscColumnHeader: View {
+	let fit: FormFit
+	let name: CGFloat
+
+	var body: some View {
+		HStack(spacing: SliderRowFit.spacing) {
+			KeyBadge(target: "")
+			Text("Name").frame(width: name, alignment: .leading)
+			Text("Value").frame(minWidth: FormFit.sliderMin, maxWidth: .infinity, alignment: .leading)	// over the slider
+			ForEach(Array(fit.widths.enumerated()), id: \.offset) { c, w in
+				Group {
+					if c == 0 {
+						Color.clear.frame(height: 1)	// Value's box, under Value
+					} else {
+						Text(c == ParamColumn.wave && w < ParamColumn.waveText ? "Wave" : ParamColumn.titles[c])
+							.lineLimit(1)
+					}
+				}
+				.frame(width: w, alignment: .leading)
+			}
+			Color.clear.frame(width: ParamColumn.mark, height: 1)	// over the oscillator marks
+		}
+		.font(.caption)
+		.foregroundStyle(.secondary)
+	}
+}
+
+/// A master property's, global's or Hue's oscillator (the user's request,
+/// 2026-12-08), after the row's Value box: Waveform, Amplitude, Frequency
+/// and Pulse Width as far as they fit, and the mark, as a parameter's row
+struct OscColumns: View {
+	@EnvironmentObject private var model: AppModel
+	let owner: WHOscOwner
+	let index: Int
+	let fit: FormFit
+
+	private func field(_ prop: WHParamProperty, width: CGFloat, dimmed: Bool = false) -> some View {
+		let ci = oscControl(owner, index, prop)
+		let bounded = ci.editClamp.boolValue
+		// Master's and Hue's boxes drop trailing zeros (the design audit,
+		// 2026-11-24), so their amplitudes do too; a global's keep three, as Globals' values
+		let trim = prop == .amp && owner != .global
+		return NumberField(
+			value: model.engine.oscValue(owner, index: index, property: prop),
+			format: { trim ? trimmedZeros(paramText($0, ci)) : paramText($0, ci) },
+			parse: { WHControls.parse($0, control: ci) },
+			commit: { model.setOsc(owner, index, prop, $0) },
+			step: spinStep(ci),
+			lo: bounded ? ci.editMin : nil,
+			hi: bounded && ci.editMax < Double(Int32.max) ? ci.editMax : nil,	// not Frequency's INT_MAX
+			defaultValue: model.engine.loadedOscValue(owner, index: index, property: prop),
+			width: width,
+			dimmed: dimmed)
+			.accessibilityLabel(AppModel.oscTitle(owner, index, prop))
+	}
+
+	var body: some View {
+		let e = model.engine
+		Group {
+			if let w = fit.width(1) {
+				WaveMenu(
+					selection: Binding(
+						get: { Int(e.oscValue(owner, index: index, property: .wave)) },
+						set: { model.setOsc(owner, index, .wave, Double($0)) }),
+					reset: {
+						let d = e.loadedOscValue(owner, index: index, property: .wave)
+						if e.oscValue(owner, index: index, property: .wave) != d { model.setOsc(owner, index, .wave, d) }
+					},
+					width: w)
+					.accessibilityLabel(AppModel.oscTitle(owner, index, .wave))
+			}
+			if let w = fit.width(2) {
+				field(.amp, width: w)
+			}
+			if let w = fit.width(3) {
+				field(.freq, width: w)
+			}
+			if let w = fit.width(4) {
+				// only the Pulse wave uses it, so it's greyed for the others, as a parameter's
+				let pulse = Int(e.oscValue(owner, index: index, property: .wave)) == WaveGlyph.pulse
+				field(.PW, width: w, dimmed: !pulse)
+			}
+			ExtraOscMark(owner: owner, index: index)
+		}
+	}
+}
+
+/// An extra oscillator's mark at its row's end, as OscillatorMark: its
+/// wave's shape while it moves (Amplitude and Frequency not 0)
+struct ExtraOscMark: View {
+	@EnvironmentObject private var model: AppModel
+	let owner: WHOscOwner
+	let index: Int
+
+	var body: some View {
+		let _ = owner == .master ? model.changes.master[index].n : owner == .global ? model.changes.params[index].n : model.changes.main.n
+		let e = model.engine
+		let amp = e.oscValue(owner, index: index, property: .amp), freq = e.oscValue(owner, index: index, property: .freq)
+		let wave = Int(e.oscValue(owner, index: index, property: .wave))
+		ZStack {
+			if amp != 0 && freq != 0 {
+				Text(Image(nsImage: WaveGlyph.image(wave)))
+					.foregroundStyle(Color(nsColor: KeySlider.Slider.oscillatorColor))
+					.hoverTip("Its oscillator moves it: \(WHControls.waveformName(wave)), amplitude \(paramText(amp, oscControl(owner, index, .amp))), frequency \(paramText(freq, oscControl(owner, index, .freq))). Widen the panel to see the oscillator columns.")
+					.accessibilityLabel("Oscillator on")
+			}
+		}
+		.frame(width: ParamColumn.mark)
 	}
 }
 
@@ -1821,14 +2011,17 @@ struct MasterPanel: View {
 
 	var body: some View {
 		let _ = badges
-		let box = SliderRowFit.fit(formWidth, name: Self.name).width(0)
+		let fit = SliderRowFit.fit(formWidth, name: Self.name)
 		// spacing 4, as Parameters and Globals: their rows line up side by
 		// side (the design audit, 2026-11-24: Master's were 2 points taller)
 		VStack(alignment: .leading, spacing: 4) {	// rows of fixed columns around a stretching slider
+			if fit.widths.count > 1 {	// the oscillator columns show: their titles
+				OscColumnHeader(fit: fit, name: Self.name)
+			}
 			ForEach(0..<WHControls.masterCount, id: \.self) { i in
-				MasterRow(i: i, box: box)
+				MasterRow(i: i, fit: fit)
 				if i == MasterProp.hueSpan.rawValue {
-					HueRow(box: box)	// after Hue Span: the two shape the colors
+					HueRow(fit: fit)	// after Hue Span: the two shape the colors
 				}
 			}
 		}
@@ -1839,7 +2032,7 @@ struct MasterPanel: View {
 struct MasterRow: View {
 	@EnvironmentObject private var model: AppModel
 	let i: Int
-	let box: CGFloat?	// the number box's width; nil: hidden
+	let fit: FormFit	// the number box's and oscillator columns' widths
 
 	var body: some View {
 		let _ = model.changes.master[i].n	// redraw for this row's changes only
@@ -1864,7 +2057,7 @@ struct MasterRow: View {
 				.accessibilityLabel(WHControls.masterName(i))	// VoiceOver: as the box shows it
 				.accessibilityValue(masterText(i, value))
 				.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))	// MIDI Learn mode
-			if let box {
+			if let box = fit.width(0) {
 				NumberField(
 					value: value,
 					format: { masterText(i, $0) },
@@ -1878,6 +2071,7 @@ struct MasterRow: View {
 					.accessibilityLabel(WHControls.masterName(i))
 					.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 			}
+			OscColumns(owner: .master, index: i, fit: fit)
 		}
 	}
 }
@@ -1887,7 +2081,7 @@ struct MasterRow: View {
 /// Rotate Hue adds 90 to it.
 struct HueRow: View {
 	@EnvironmentObject private var model: AppModel
-	let box: CGFloat?
+	let fit: FormFit
 
 	var body: some View {
 		let _ = model.changes.main.n
@@ -1910,7 +2104,7 @@ struct HueRow: View {
 				.accessibilityLabel("Hue")
 				.accessibilityValue(hueText(value))
 				.midiLearnable("Hue")	// MIDI Learn mode
-			if let box {
+			if let box = fit.width(0) {
 				NumberField(
 					value: value,
 					format: { hueText($0) },
@@ -1924,6 +2118,7 @@ struct HueRow: View {
 					.accessibilityLabel("Hue")
 					.midiLearnable("Hue")
 			}
+			OscColumns(owner: .hue, index: 0, fit: fit)
 		}
 	}
 }
@@ -1939,10 +2134,13 @@ struct GlobalsPanel: View {
 
 	var body: some View {
 		let _ = badges
-		let box = SliderRowFit.fit(formWidth, name: Self.name).width(0)
+		let fit = SliderRowFit.fit(formWidth, name: Self.name)
 		VStack(alignment: .leading, spacing: 4) {	// rows of fixed columns around a stretching slider
+			if fit.widths.count > 1 {	// the oscillator columns show: their titles
+				OscColumnHeader(fit: fit, name: Self.name)
+			}
 			ForEach(0..<WHControls.globalCount, id: \.self) { g in
-				GlobalRow(i: WHControls.param(forGlobal: g), box: box)
+				GlobalRow(i: WHControls.param(forGlobal: g), fit: fit)
 			}
 		}
 		.padding(SliderRowFit.padding)
@@ -1952,7 +2150,7 @@ struct GlobalsPanel: View {
 struct GlobalRow: View {
 	@EnvironmentObject private var model: AppModel
 	let i: Int	// parameter index
-	let box: CGFloat?
+	let fit: FormFit
 
 	var body: some View {
 		let _ = model.changes.params[i].n	// redraw for this row's changes only
@@ -1976,7 +2174,7 @@ struct GlobalRow: View {
 				.accessibilityLabel(WHControls.paramName(i) + " global")	// VoiceOver: as the box shows it
 				.accessibilityValue(paramText(value, ci))
 				.midiLearnable(WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)	// MIDI Learn mode
-			if let box {
+			if let box = fit.width(0) {
 				NumberField(
 					value: value,
 					format: { paramText($0, ci) },
@@ -1991,6 +2189,7 @@ struct GlobalRow: View {
 					.accessibilityLabel(WHControls.paramName(i) + " global")
 					.midiLearnable(WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)
 			}
+			OscColumns(owner: .global, index: i, fit: fit)
 		}
 	}
 }
