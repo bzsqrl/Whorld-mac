@@ -530,7 +530,7 @@ void WhorldEngine::AddRing()
 	else
 		m_aRing.push_front(ring);
 	m_nRingsAdded++;	// Mac port: for the ring fade's end, in age
-	while (m_aRing.size() > static_cast<size_t>(m_nMaxRings)) {
+	while (m_aRing.size() > RingKeep()) {	// the Rings limit, or the trimming cap (Mac)
 		if (bReverse)
 			m_aRing.pop_front();
 		else
@@ -538,11 +538,64 @@ void WhorldEngine::AddRing()
 	}
 }
 
+// Ring trimming (Mac addition, 2026-12-08; see SetRingCap)
+void WhorldEngine::SetRingCap(double fTarget, double fRatePerSecond)
+{
+	m_fRingCapTarget = fTarget > 0 ? fTarget : 0;
+	m_fRingCapRate = std::max(fRatePerSecond, 1.0);
+}
+
+// how many rings are kept: the Rings limit, or the trimming cap's rings
+size_t WhorldEngine::RingKeep() const
+{
+	size_t	nKeep = m_nMaxRings == INT_MAX ? SIZE_MAX : static_cast<size_t>(m_nMaxRings);
+	// a ring at or past the cap as last drawn was drawn faded out: none past
+	// ceil(cap); the cap now, if higher (rising), keeps more
+	double	fCap = std::max(m_fRingCap, m_fRingCapDrawn);
+	if (fCap < HUGE_VAL)
+		nKeep = std::min(nKeep, static_cast<size_t>(std::ceil(fCap)));
+	return nKeep;
+}
+
+// Each tick: the cap eases toward its target, and the rings past it (faded
+// out entirely) go now, not at the next ring's birth, so they cost nothing.
+void WhorldEngine::UpdateRingCap()
+{
+	if (m_fRingCapTarget == HUGE_VAL && m_fRingCap == HUGE_VAL)
+		return;	// none
+	double	fLimit = m_nMaxRings == INT_MAX ? HUGE_VAL : m_nMaxRings;
+	double	fCount = static_cast<double>(m_aRing.size());
+	double	fTarget = std::min(m_fRingCapTarget, fLimit);
+	if (m_fRingCap == HUGE_VAL) {
+		if (fTarget >= std::min(fLimit, fCount))
+			return;	// nothing to trim
+		m_fRingCap = std::min(fLimit, fCount);	// from the rings there are
+	}
+	// the rings past the cap as last drawn go first: drawn faded out
+	bool	bReverse = m_params.fRingGrowth < 0;	// AddRing: the oldest at the front in reverse
+	while (m_aRing.size() > RingKeep()) {
+		if (bReverse)
+			m_aRing.pop_front();
+		else
+			m_aRing.pop_back();
+	}
+	double	fStep = m_fRingCapRate / std::max(m_nFrameRate, uint32_t(1));
+	if (m_fRingCap > fTarget)
+		m_fRingCap = std::max(fTarget, m_fRingCap - fStep);
+	else
+		m_fRingCap = std::min(fTarget, m_fRingCap + fStep);
+	// past the rings by the fade band, or at the limit: no cap
+	double	fFree = std::min(fLimit, fCount + kTrimFadeRings);
+	if (m_fRingCap >= fFree && fTarget >= fFree)
+		m_fRingCap = HUGE_VAL;
+}
+
 // ported from WhorldDraw.cpp CWhorldDraw::TimerHook
 void WhorldEngine::TimerHook()
 {
 	int	nRings = std::max(Round(m_masterEff.fRings), 0);	// keep ring count positive (Mac: modulated)
 	m_nMaxRings = nRings >= MAX_RINGS ? INT_MAX : nRings;
+	UpdateRingCap();	// Mac addition: ring trimming
 	UpdateOrigin();
 	UpdateZoom();
 	UpdateGlobals();
@@ -886,16 +939,30 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 	int		iRingDrawn = 0;	// rings drawn so far, for the ring's place in the list
 	if (m_bFadeTrace)
 		m_aFadeTrace.clear();
+	// ring trimming (Mac, 2026-12-08): the rings nearest the cap fade out,
+	// counted from the newest as AddRing adds them (front, or back in reverse)
+	const bool	bTrimFade = !m_bSnapshotMode && m_fRingCap < HUGE_VAL && nRingCount > 0;
+	if (!m_bSnapshotMode)
+		m_fRingCapDrawn = m_fRingCap;
+	const bool	bTrimNewestFirst = m_params.fRingGrowth >= 0;
+	// as the Rings limit's fade: the oldest reaches 0 as the next ring is born
+	const double	fTrimPhase = bTrimFade && m_params.fRingSpacing > 0
+		? Clamp(1 + m_fRingOffset / m_params.fRingSpacing, 0, 1) : 0;
 	while (HasNext()) {	// ring loop
 		RING&	ring = GetNextRing();
 		bool	bLast = !HasNext();
 		float	fFade = 1;	// ring fade: this ring's alpha factor
+		if (bTrimFade) {
+			int	iFront = bConvex ? nRingCount - 1 - iRingDrawn : iRingDrawn;
+			int	iNewest = bTrimNewestFirst ? iFront : nRingCount - 1 - iFront;
+			fFade = RingFadeFactor(m_fRingCap - iNewest - fTrimPhase, kTrimFadeRings);
+		}
 		if (bFade) {
 			int	iFront = bConvex ? nRingCount - 1 - iRingDrawn : iRingDrawn;	// place from the list's front
 			int	iNewest = bNewestFirst ? iFront : nRingCount - 1 - iFront;	// 0 = newest
 			double	fLeft = nFadeLimit != INT_MAX ? nFadeLimit - iNewest - fPhase : HUGE_VAL;
 			fLeft = std::min(fLeft, fEndAge - iNewest);	// the canvas
-			fFade = RingFadeFactor(fLeft, nFadeRings);
+			fFade = std::min(fFade, RingFadeFactor(fLeft, nFadeRings));	// and trimming (Mac)
 		}
 		// Live, a ring fades out as fast as it needs to but comes back only
 		// slowly, a quarter of the way a second: a ring whose shape turns or

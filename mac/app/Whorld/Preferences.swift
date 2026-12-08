@@ -45,6 +45,9 @@ enum Preferences {
 			"Render_bSmoothUpscale": true,
 			"Render_fCurveQuality": 1.0,
 			"Render_bAutoQuality": true,	// on at first (the user's request, 2026-12-08)
+			"Render_bTrimRings": true,	// automatic quality trims rings (2026-12-08)
+			"Render_nTrimOrder": 2,	// after lowering resolution to 50%
+			"Render_nMinFrameRate": 30,	// never below 30 fps
 			"Rings_bFadeEased": true,
 			"Rings_bHueFromPatch": false,
 			"OSC_bEnabled": true,
@@ -589,6 +592,27 @@ struct PreferencesView: View {
 				Text("Quality")
 			} footer: {
 				Text("Trading detail for a smoother picture on heavy patches or a slower Mac. Automatic quality, which lowers it only while frames are missed, is View › Automatic Quality (⌘;). Exports always draw at full quality.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
+			Section {
+				Toggle(isOn: $model.trimRings) {
+					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. A movie recorded meanwhile has the rings that were shown.")
+				}
+				Picker(selection: $model.trimOrder) {
+					Text("Before lowering resolution").tag(0)
+					Text("Between 75% and 50% resolution").tag(1)
+					Text("After lowering resolution to 50%").tag(2)
+				} label: {
+					InfoLabel("Trim rings", info: "When ring trimming comes among Automatic quality's steps (curves first, always). Trimming placed before a resolution step goes down to half the rings, then that step is taken, and trimming goes on only after the last step. Steps are undone in the reverse order.")
+				}
+				.disabled(!model.trimRings)
+				Stepper(value: $model.minFrameRate, in: 10...60) {
+					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate a step at a time. If the picture falls below this rate, it acts at once: every quality step, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
+				}
+			} header: {
+				Text("Automatic quality")
+			} footer: {
+				Text("These apply while View › Automatic Quality (⌘;) is on.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

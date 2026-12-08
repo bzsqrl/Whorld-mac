@@ -1115,3 +1115,55 @@ TEST(RingFadeIsByAge) {
 		}
 	}
 }
+
+// Ring trimming (Mac addition, 2026-12-08): Automatic Quality's cap on the
+// rings eases down, the rings near it fade out before they go (none goes
+// while it can be seen), and raising it lets the rings fill back out.
+TEST(RingTrimmingFadesRingsOutAndBack) {
+	auto	eng = MakeEngine();
+	eng->SetRingFadeTrace(true);
+	Patch	p = DefaultPatch();
+	p.SetMasterProp(Patch::MASTER_Rings, 300);
+	p.SetMasterProp(Patch::MASTER_CanvasScale, 1000);	// the canvas ends no ring
+	eng->OnSetPatch(p);
+	RecordingRenderer	r;
+	for (int f = 0; f < 20000 && eng->GetRingCount() < 300; f++) {
+		r.Reset();
+		eng->Draw(r);
+	}
+	CHECK_EQ(eng->GetRingCount(), size_t(300));
+	CHECK(eng->GetRingCap() == HUGE_VAL);
+	std::map<const void*, float>	fade;	// as last drawn
+	int	nGoneVisible = 0, nMaxDrop = 0;
+	auto	Frame = [&]() {
+		size_t	nBefore = eng->GetRingCount();
+		r.Reset();
+		eng->Draw(r);
+		std::map<const void*, float>	now;
+		for (const auto& t : eng->GetRingFadeTrace())
+			now[t.pRing] = t.fFade;
+		for (const auto& [pRing, f] : fade) {	// gone since: was it faded out?
+			if (!now.count(pRing) && f > 0.01f)	// as the Rings limit: under 1% as the next ring is born
+				nGoneVisible++;
+		}
+		fade.swap(now);
+		nMaxDrop = std::max(nMaxDrop, int(nBefore) - int(eng->GetRingCount()));
+	};
+	eng->SetRingCap(100, 60);	// a ring a frame at 60 Hz
+	for (int f = 0; f < 600; f++)
+		Frame();
+	std::printf("  trimmed to %zu rings (cap %.1f); most gone in a frame %d; gone while visible %d\n",
+		eng->GetRingCount(), eng->GetRingCap(), nMaxDrop, nGoneVisible);
+	CHECK(eng->GetRingCount() <= 100);
+	CHECK(eng->GetRingCount() >= 90);
+	CHECK(nMaxDrop <= 2);	// eased, not cut
+	CHECK_EQ(nGoneVisible, 0);
+	CHECK_EQ(eng->GetRingLimit(), 300);	// the patch's limit is untouched
+	// raised again: the cap lifts and new rings fill back out to the limit
+	eng->SetRingCap(HUGE_VAL, 60);
+	for (int f = 0; f < 20000 && eng->GetRingCount() < 300; f++)
+		Frame();
+	CHECK(eng->GetRingCap() == HUGE_VAL);
+	CHECK_EQ(eng->GetRingCount(), size_t(300));
+	CHECK_EQ(nGoneVisible, 0);
+}

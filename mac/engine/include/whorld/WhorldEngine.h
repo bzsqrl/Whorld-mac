@@ -89,6 +89,19 @@ public:
 	// line (an app setting, not part of the patch). Snapshots and movie
 	// frames, which don't record the limit, fade toward their own ring count.
 	void	SetRingFadeEased(bool bEased) { m_bRingFadeEased = bEased; }
+	// Ring trimming (Mac addition, 2026-12-08): Automatic Quality's cap on
+	// the rings, below the Rings limit, when a patch is too heavy to draw in
+	// time. Never saved: the patch, the Rings slider, MIDI and OSC keep the
+	// limit. The cap eases toward fTarget by at most fRatePerSecond rings a
+	// second; the rings near it fade out over kTrimFadeRings rings (as Fade
+	// does, whatever the patch's Fade), and those past it go. Raising it
+	// brings no ring back: new rings fill out to it at the patch's pace.
+	// HUGE_VAL: none (once the cap has eased past the rings). Live only: a
+	// snapshot or movie frame shows the rings it has.
+	void	SetRingCap(double fTarget, double fRatePerSecond);
+	double	GetRingCap() const { return m_fRingCap; }	// HUGE_VAL: none
+	int		GetRingLimit() const { return m_nMaxRings; }	// the Rings limit as applied (INT_MAX: none)
+	static const int	kTrimFadeRings = 16;
 	// Ring fade as last drawn, for tests (off unless enabled): each ring's
 	// fade factor, in drawing order
 	struct RingFadeTrace {
@@ -218,6 +231,10 @@ protected:
 	double	m_fNewGrowth;	// new ring growth, computed at start of TimerHook
 	int		m_nMaxRings;	// maximum number of rings
 	bool	m_bRingFadeEased;	// ring fade along an S-curve instead of a line
+	double	m_fRingCapTarget = HUGE_VAL;	// ring trimming (SetRingCap): where the cap is going,
+	double	m_fRingCap = HUGE_VAL;	// where it is (HUGE_VAL: none),
+	double	m_fRingCapDrawn = HUGE_VAL;	// where it was when last drawn,
+	double	m_fRingCapRate = 60;	// and how fast it moves, in rings a second
 	bool	m_bFadeTrace = false;	// see SetRingFadeTrace
 	int		m_nFadeRingsShown = -1;	// Fade and the Rings limit as last drawn
 	int		m_nFadeLimitShown = -1;
@@ -296,6 +313,8 @@ protected:
 	void	DrawOutline(IRenderer& renderer, const RING& ring, float fLineWidth, float fFade = 1) const;
 	ColorF	RingBrush(const ColorF& clr, float fFade) const;	// Mac: ring fade and Invert Color
 	float	RingFadeFactor(double fRingsLeft, int nFadeRings) const;
+	size_t	RingKeep() const;	// ring trimming (Mac): rings kept, the limit or the cap
+	void	UpdateRingCap();
 	// Ring fade at the canvas (Mac port): how far, in DIPs, the ring's
 	// vertices are off the canvas (Draw then deletes it); positive once off
 	double	RingCanvasMargin(const RING& ring, double fZoom, double fSnapshotScale, DPoint ptWndCenter) const;

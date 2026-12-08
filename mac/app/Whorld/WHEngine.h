@@ -536,6 +536,15 @@ typedef struct {
 // size by autoScaleFactor; autoQualityStatus says where it stands ("" at
 // the settings), for the frame rate line.
 @property (atomic) BOOL autoQuality;
+// Ring trimming and the minimum frame rate (Mac addition, 2026-12-08): with
+// automatic quality on, a patch still too heavy has its rings capped below
+// its Rings limit (WhorldEngine::SetRingCap: the outer rings fade out; never
+// saved), placed among the steps by trimOrder (0 before lowering render
+// scale, 1 between 75% and 50%, 2 after 50%). Below minFrameRate frames a
+// second, it acts at once: every step, and the cap as low as needed.
+@property (atomic) BOOL trimRings;
+@property (atomic) NSInteger trimOrder;
+@property (atomic) NSInteger minFrameRate;
 // Audio modulation and the oscillators as the last frame applied them, for
 // the panels' markers and oscillator bands (Mac addition). Offsets in value
 // units, clamped to the sliders; masterValues are the effective values.

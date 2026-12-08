@@ -184,6 +184,37 @@ final class AppModel: ObservableObject {
 			engine.curveTolerance = Self.curveTolerance(curveQuality)
 		}
 	}
+	/// Settings > Performance > Automatic quality (the user's request,
+	/// 2026-12-08): trim rings when a patch is still too heavy, where among
+	/// the steps (0 before lowering resolution, 1 between 75% and 50%, 2 after
+	/// 50%), and the frame rate never to fall below (WHEngine)
+	@Published var trimRings: Bool = {
+		Preferences.register()
+		return UserDefaults.standard.bool(forKey: "Render_bTrimRings")
+	}() {
+		didSet {
+			UserDefaults.standard.set(trimRings, forKey: "Render_bTrimRings")
+			engine.trimRings = trimRings
+		}
+	}
+	@Published var trimOrder: Int = {
+		Preferences.register()
+		return UserDefaults.standard.integer(forKey: "Render_nTrimOrder")
+	}() {
+		didSet {
+			UserDefaults.standard.set(trimOrder, forKey: "Render_nTrimOrder")
+			engine.trimOrder = trimOrder
+		}
+	}
+	@Published var minFrameRate: Int = {
+		Preferences.register()
+		return UserDefaults.standard.integer(forKey: "Render_nMinFrameRate")
+	}() {
+		didSet {
+			UserDefaults.standard.set(minFrameRate, forKey: "Render_nMinFrameRate")
+			engine.minFrameRate = minFrameRate
+		}
+	}
 	/// High (1) is 0.1 px, as exports and the golden tests draw; each step
 	/// down is a factor of 10 over the slider's length (0.5: about 0.32 px)
 	static func curveTolerance(_ quality: Double) -> Float {
@@ -269,6 +300,9 @@ final class AppModel: ObservableObject {
 		engine.curveTolerance = Self.curveTolerance(curveQuality)	// Curve quality (Mac addition)
 		engine.userRenderScale = renderScale	// and automatic quality, which steps below them
 		engine.autoQuality = autoQuality
+		engine.trimRings = trimRings	// and its ring trimming and minimum frame rate
+		engine.trimOrder = trimOrder
+		engine.minFrameRate = minFrameRate
 		engine.setHueFromPatch(Preferences.hueFromPatch)
 		restartOSC()
 		applySyphon()

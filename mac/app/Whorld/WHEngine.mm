@@ -599,6 +599,12 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	double	_oscOut[whorld::WhorldBase::PARAM_COUNT];	// the oscillators, for the panels' bands
 	double	_oscFreq[whorld::WhorldBase::PARAM_COUNT];
 	std::atomic<double>	_aqScale;	// times the view's pixel size
+	// ring trimming (2026-12-08): the cap the engine eases toward (HUGE_VAL:
+	// none) and how fast, set on the presenter thread; the rings, limit and
+	// cap as last drawn, from the render thread
+	std::atomic<double>	_aqCapTarget, _aqCapRate, _aqCapDrawn;
+	std::atomic<int>	_aqRings, _aqRingLimit;
+	double	_aqCap;	// the controller's cap (presenter thread; HUGE_VAL: none)
 }
 
 - (instancetype)init
@@ -666,6 +672,15 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_aqCpuSum = 0;
 		_aqTolerance = 0;
 		_aqScale = 1;
+		_aqCapTarget = HUGE_VAL;
+		_aqCapRate = 60;
+		_aqCapDrawn = HUGE_VAL;
+		_aqRings = 0;
+		_aqRingLimit = INT_MAX;
+		_aqCap = HUGE_VAL;
+		self.trimRings = YES;
+		self.trimOrder = 2;
+		self.minFrameRate = 30;
 		_usingMetal = false;
 		_gpuMs = 0;
 		_rendererName = @"";
@@ -2703,6 +2718,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 				continue;	// next frame switches
 			}
 		}
+		_engine->SetRingCap(_aqCapTarget, _aqCapRate);	// ring trimming (automatic quality)
 		[self stepModulation];	// Mac addition: audio modulation, before drawing
 		[self stepAutoAdvance];	// Mac addition: the playlist's next patch, when it's time
 		[self stepBlackout];	// Mac addition: the Perform Bar's blackout
@@ -2764,6 +2780,9 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		}
 		double	ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 		size_t	nRings = _engine->GetRingCount();
+		_aqRings = int(nRings);	// for ring trimming
+		_aqRingLimit = _engine->GetRingLimit();
+		_aqCapDrawn = _engine->GetRingCap();
 		whorld::DPoint	ptOrigin = _engine->GetOrigin();
 		bool	bModShown = _engine->IsModulationActive();
 		double	aModParam[whorld::WhorldBase::PARAM_COUNT], aModGlobal[whorld::WhorldBase::PARAM_COUNT];
@@ -3272,16 +3291,25 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 		return @"";
 	float	fTol = _aqTolerance;
 	double	fScale = _aqScale;
-	if (!(fTol > 0) && fScale >= 1)
+	double	fCap = _aqCapDrawn;
+	bool	bTrim = fCap < HUGE_VAL;
+	if (!(fTol > 0) && fScale >= 1 && !bTrim)
 		return @"auto: as set";
 	NSString	*s = fTol > 0 ? [NSString stringWithFormat:@"auto: curves %.1f px", fTol] : @"auto:";
 	if (fScale < 1)
 		s = [s stringByAppendingFormat:@"%@ scale %.0f%%", fTol > 0 ? @"," : @"", self.userRenderScale * fScale * 100];
+	if (bTrim) {	// ring trimming: how many of the limit (or of the rings there were)
+		int		nLimit = _aqRingLimit;
+		NSString	*sOf = nLimit != INT_MAX ? [NSString stringWithFormat:@" of %d", nLimit] : @"";
+		s = [s stringByAppendingFormat:@"%@ rings %.0f%@", (fTol > 0 || fScale < 1) ? @"," : @"",
+			std::ceil(fCap), sOf];
+	}
 	return s;
 }
 
 // Presenter thread, each refresh: every half second, one step down if more
-// than 8% of refreshes were missed; one step up after enough calm windows
+// than 8% of refreshes were missed (ring trimming among the steps; below the
+// minimum frame rate, every step at once); one step up after enough calm windows
 // (no misses, and the step up predicted to fit in 85% of the refresh),
 // waiting longer each time a step up has to be undone within two seconds. A second's pause after each
 // step lets new surfaces and timings settle.
@@ -3292,6 +3320,8 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 			_aqLevel = 0;
 			[self applyAutoQualityStep:{0.0f, 1.0}];
 		}
+		_aqCap = HUGE_VAL;	// the rings fill back out
+		_aqCapTarget = HUGE_VAL;
 		_aqRefreshes = _aqMissed = 0;
 		_aqWindowStart = now;
 		return;
@@ -3320,6 +3350,7 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 	double	fMissRate = _aqRefreshes ? double(_aqMissed) / _aqRefreshes : 0;
 	double	fBudget = 1000.0 / std::max(rate, 1);
 	double	fCost = std::max(cpuMs, gpuMs);
+	double	fFps = now > _aqWindowStart ? (_aqRefreshes - _aqMissed) / (now - _aqWindowStart) : rate;
 	_aqRefreshes = _aqMissed = 0;
 	_aqWindowStart = now;
 	auto	steps = AutoQualitySteps(self.curveTolerance, self.userRenderScale);
@@ -3330,34 +3361,110 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 	_aqSinceUp++;
 	if (_aqSinceUp == 5 && _aqUpHold > 4)	// the last step up held: wait less next time
 		_aqUpHold = std::max(4, _aqUpHold / 2);
+	// Ring trimming (2026-12-08): the level at which it starts (trimOrder:
+	// before the first render scale step, at 75% before 50%, or after every
+	// step). Until the steps after it are taken it stops at half the rings,
+	// then goes on without a floor; it's undone in the reverse order.
+	const bool	bTrim = self.trimRings;
+	int		iFirstScale = nMax + 1, iLastScale = -1;
+	for (int i = 1; i <= nMax; i++) {
+		if (steps[size_t(i)].second < 1) {
+			iFirstScale = std::min(iFirstScale, i);
+			iLastScale = i;
+		}
+	}
+	int		nOrder = int(self.trimOrder), iTrim = nMax;	// trimming starts at level iTrim
+	if (nOrder == 0 && iFirstScale <= nMax)
+		iTrim = iFirstScale - 1;
+	else if (nOrder == 1 && iLastScale > iFirstScale)
+		iTrim = iLastScale - 1;
+	else if (nOrder == 1 && iFirstScale <= nMax)	// one scale step: before it
+		iTrim = iFirstScale - 1;
+	int		nRings = _aqRings, nLimit = _aqRingLimit;
+	double	fRings = std::max(nRings, 1);
+	double	fFull = nLimit != INT_MAX ? double(nLimit) : fRings;	// the patch's rings
+	if (!bTrim)
+		_aqCap = HUGE_VAL;
+	double	fCap = _aqCap < HUGE_VAL ? _aqCap : fFull;
+	double	fHalf = iTrim < nMax ? 0.5 * fFull : 0;	// trimming's first stop, while steps remain after it
+	auto	SetCap = [&](double fNew, double fRate) {
+		_aqCap = fNew >= fFull ? HUGE_VAL : std::max(fNew, 0.0);
+		_aqCapTarget = _aqCap;
+		_aqCapRate = fRate;
+	};
+	const double	fSlow = std::max(30.0, 0.5 * fRings), fFast = std::max(120.0, 3 * fRings);	// rings a second
+	// Below the minimum frame rate (the user's setting, 2026-12-08): at
+	// once, every step, and the cap as low as it takes to get back above it
+	// with room to spare
+	// (never above 90% of the rate drawn: a frame rate limit below it isn't a
+	// shortfall)
+	double	fMinFps = std::min(double(self.minFrameRate), 0.9 * rate);
+	int		nMinFps = int(std::lround(fMinFps));
+	if (fMinFps > 0 && fFps < fMinFps && fCost > 0 && _aqSettle <= 1) {
+		_aqCalm = 0;
+		if (_aqLevel < nMax) {
+			_aqLevel = nMax;
+			[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
+		}
+		if (bTrim) {
+			double	fGoal = 0.8 * 1000.0 / std::max(nMinFps, 1);	// the frame's cost to aim for
+			SetCap(std::min(fCap, fRings) * std::clamp(fGoal / fCost, 0.2, 0.9), fFast);
+		}
+		_aqSettle = 1;
+		return;
+	}
 	if (_aqSettle > 0) {
 		_aqSettle--;
 		return;
 	}
 	if (fMissRate > 0.08) {
 		_aqCalm = 0;
-		if (_aqLevel < nMax) {
-			if (_aqSinceUp <= 4)	// stepped up too soon
-				_aqUpHold = std::min(_aqUpHold * 2, 64);
-			_aqLevel++;
+		if (_aqSinceUp <= 4)	// stepped up too soon
+			_aqUpHold = std::min(_aqUpHold * 2, 64);
+		double	fFloor = _aqLevel < nMax ? fHalf : 0;
+		if (_aqLevel < iTrim || (_aqLevel < nMax && (!bTrim || fCap <= fFloor + 0.5))) {
+			_aqLevel++;	// the next step
 			[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
 			_aqSettle = 2;
+		} else if (bTrim && fCap > fFloor + 0.5) {	// fewer rings: as many as fit, a quarter fewer at most
+			SetCap(std::max(fFloor, std::min(fCap, fRings) * std::clamp(0.85 * fBudget / std::max(fCost, 0.01), 0.75, 0.95)), fSlow);
+			_aqSettle = 2;
 		}
-	} else if (fMissRate == 0 && _aqLevel > 0) {
-		// what the step up would cost: a larger scale grows the GPU's work,
-		// less than its area as geometry stays (50% to 75%: 1.4 to 1.8 times,
-		// fish eye antialiased the most; as the scale ratio to the 1.5th
-		// power, 1.84); finer curves, everything by up to about 40% (boomer
-		// at 1 px against 0.3, measured)
-		const auto&	cur = steps[size_t(_aqLevel)];
-		const auto&	up = steps[size_t(_aqLevel - 1)];
-		double	fArea = std::pow(up.second / cur.second, 1.5);
-		double	fCurves = up.first != cur.first ? 1.4 : 1;
-		double	fNext = std::max(cpuMs * fCurves, gpuMs * fArea * fCurves);
+	} else if (fMissRate == 0 && (_aqLevel > 0 || _aqCap < HUGE_VAL)) {
+		// a step back up, the last taken first: trimming past its first
+		// stop, then the steps after it, then the rest of the trimming,
+		// then the steps before it
+		double	fRaiseTo = -1;	// the cap's next value, or a level's step up
+		bool	bCapFirst = _aqCap < HUGE_VAL && _aqLevel == nMax && fCap < (iTrim < nMax ? fHalf : fFull) - 0.5;
+		if (bCapFirst)
+			fRaiseTo = std::min(fCap * 1.1 + 2, iTrim < nMax ? fHalf : fFull);
+		else if (_aqLevel > iTrim || (_aqCap == HUGE_VAL && _aqLevel > 0))
+			fRaiseTo = -1;	// a level
+		else if (_aqCap < HUGE_VAL)
+			fRaiseTo = std::min(fCap * 1.1 + 2, fFull);
+		double	fNext;
+		if (fRaiseTo >= 0) {	// what more rings would cost: in proportion
+			fNext = fCost * fRaiseTo / fRings;
+		} else {
+			// what the step up would cost: a larger scale grows the GPU's work,
+			// less than its area as geometry stays (50% to 75%: 1.4 to 1.8 times,
+			// fish eye antialiased the most; as the scale ratio to the 1.5th
+			// power, 1.84); finer curves, everything by up to about 40% (boomer
+			// at 1 px against 0.3, measured)
+			const auto&	cur = steps[size_t(_aqLevel)];
+			const auto&	up = steps[size_t(_aqLevel - 1)];
+			double	fArea = std::pow(up.second / cur.second, 1.5);
+			double	fCurves = up.first != cur.first ? 1.4 : 1;
+			fNext = std::max(cpuMs * fCurves, gpuMs * fArea * fCurves);
+		}
 		if (fNext < 0.85 * fBudget) {
 			if (++_aqCalm >= _aqUpHold) {
-				_aqLevel--;
-				[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
+				if (fRaiseTo >= 0) {
+					SetCap(fRaiseTo, fSlow);
+				} else {
+					_aqLevel--;
+					[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
+				}
 				_aqSettle = 2;
 				_aqCalm = 0;
 				_aqSinceUp = 0;

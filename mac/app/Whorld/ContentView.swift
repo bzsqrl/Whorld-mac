@@ -823,7 +823,7 @@ private struct AutoQualityToggle: View {
 		.fixedSize()
 		.hoverTip(lowered ? "Automatic quality has lowered: \(feed.detail). Click to turn it off (View > Automatic Quality, ⌘;)."
 			: on ? "Automatic quality is on, and hasn't needed to lower anything. Click to turn it off (⌘;)."
-			: "Automatic quality is off. Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution (⌘;).")
+			: "Automatic quality is off. Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, and trims rings (⌘;).")
 	}
 }
 
