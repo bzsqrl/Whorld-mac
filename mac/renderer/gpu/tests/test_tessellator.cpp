@@ -311,6 +311,36 @@ TEST(SpansOfAShapeOffTargetAreEmpty)
 	CHECK(spans.empty());
 }
 
+// Huge figures, mostly off the target on both sides (whole edges left of
+// it flip runs of rows at once; ones right of it are skipped): the spans
+// are still exactly the pixel centers inside (2026-12-08)
+TEST(SpansOfHugeFiguresAreThePixelCentersInside)
+{
+	const int	w = 90, h = 70;
+	std::vector<Contour>	ct = {MakeContour(Star(45, 35, 4000, 13, 7, 0.37f)),
+		MakeContour(Star(-900, 40, 2000, 9, 3, 0.2f)), MakeContour(Star(1500, 20, 1480, 7, 2, 0.6f)),
+		MakeContour({{-5000, -300}, {-20, 10}, {-4000, 500}}), MakeContour({{95, -200}, {6000, 30}, {92, 400}}),
+		MakeContour({{-3000, -100}, {3000, 200}, {-2000, 60}}), MakeContour({{-2500, 50}, {60, 20}, {3500, -40}})};
+	std::vector<Vec2>	spans;
+	SpanContours(ct.data(), ct.size(), w, h, spans);
+	std::vector<int>	hits(size_t(w) * h, 0);
+	for (size_t i = 0; i + 1 < spans.size(); i += 2) {
+		int	y = int(spans[i].y);
+		for (int x = int(spans[i].x); x < int(spans[i + 1].x); x++)
+			hits[size_t(y) * w + x]++;
+	}
+	int	nBad = 0, nIn = 0;
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			bool	bRef = InsideEvenOdd(ct.data(), ct.size(), Vec2{x + 0.5f, y + 0.5f});
+			nBad += (hits[size_t(y) * w + x] != 0) != bRef || hits[size_t(y) * w + x] > 1;
+			nIn += bRef;
+		}
+	}
+	CHECK_EQ(nBad, 0);
+	CHECK(nIn > 100 && nIn < w * h - 100);	// some in, some out
+}
+
 // A wavy ring of nSeg cubic segments around (cx, cy), control points
 // bulging out and in, as a large Canvas makes: mostly off a small target.
 std::vector<PointF> WavyRing(float cx, float cy, float r, int nSeg, float fBulge)

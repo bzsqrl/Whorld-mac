@@ -154,6 +154,80 @@ void Join(std::vector<Vec2>& tris, Vec2 p, Vec2 a, Vec2 b, Vec2 ta, Vec2 tb, flo
 	}
 }
 
+// Thinning a flattened curve (2026-12-08): a curve only partly near the
+// target is still split into up to kMaxCurveSteps points along its whole
+// length, and each is stroked. Points far outside the clip rectangle can go,
+// with nothing inside it changing:
+//  - a stroke piece's exact shape (strips, folds, joins) depends on the
+//    points up to three away on either side, so a point is dropped only if
+//    the four segments on each side of it all lie entirely outside the
+//    rectangle (which is grown by the stroke's reach): every segment that
+//    can be drawn keeps the same neighbors;
+//  - the dropped points between two kept ones are replaced by the chord,
+//    and only while the bounding box of that stretch, chord ends included,
+//    lies outside the rectangle, as for a whole segment.
+// Points are only removed, never moved: the kept ones are where they were.
+const int kThinMin = 16;	// fewer points: not worth it
+
+template <class FnAt>
+void AddThinned(Contour& out, int n, Vec2 p0, Vec2 pn, FnAt At, const ClipRect& rc)
+{
+	thread_local std::vector<Vec2>	pt;
+	thread_local std::vector<uint8_t>	far, drop;
+	pt.resize(size_t(n) + 1);
+	pt[0] = p0;
+	for (int j = 1; j < n; j++)
+		pt[size_t(j)] = At(j);
+	pt[size_t(n)] = pn;
+	auto	Outside = [&rc](float x0, float y0, float x1, float y1) {
+		return x1 < rc.left || x0 > rc.right || y1 < rc.top || y0 > rc.bottom;
+	};
+	far.resize(size_t(n));	// segment j: points j to j + 1
+	for (int j = 0; j < n; j++) {
+		Vec2	a = pt[size_t(j)], b = pt[size_t(j) + 1];
+		far[size_t(j)] = Outside(std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y));
+	}
+	drop.assign(size_t(n) + 1, 0);	// point j may go: segments j - 4 to j + 3 all far
+	for (int j = 4; j + 4 <= n; j++) {
+		bool	b = true;
+		for (int k = j - 4; b && k <= j + 3; k++)
+			b = far[size_t(k)] != 0;
+		drop[size_t(j)] = b;
+	}
+	int	j = 1;
+	while (j < n) {
+		if (!drop[size_t(j)]) {
+			AddPoint(out, pt[size_t(j)], false);
+			j++;
+			continue;
+		}
+		// drop j .. k - 1, keeping k, while the stretch from j - 1 (kept) to k stays outside
+		Vec2	a = pt[size_t(j) - 1];
+		float	x0 = a.x, y0 = a.y, x1 = a.x, y1 = a.y;
+		auto	Grow = [&](Vec2 q) {
+			x0 = std::min(x0, q.x); y0 = std::min(y0, q.y);
+			x1 = std::max(x1, q.x); y1 = std::max(y1, q.y);
+		};
+		Grow(pt[size_t(j)]);
+		int	k = j;
+		while (k < n && drop[size_t(k)]) {
+			Vec2	q = pt[size_t(k) + 1];
+			if (!Outside(std::min(x0, q.x), std::min(y0, q.y), std::max(x1, q.x), std::max(y1, q.y)))
+				break;
+			Grow(q);
+			k++;
+		}
+		if (k == j) {	// not even one: keep it
+			AddPoint(out, pt[size_t(j)], false);
+			j++;
+		} else {	// j .. k - 1 dropped; k kept (the curve's end, k == n, is added by the caller)
+			if (k < n)
+				AddPoint(out, pt[size_t(k)], false);
+			j = k + 1;
+		}
+	}
+}
+
 } // namespace
 
 void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fScale,
@@ -190,18 +264,21 @@ void FlattenFigure(const PointF* pStart, int nSegments, bool bCurved, float fSca
 				if (x1 < pClip->left || x0 > pClip->right || y1 < pClip->top || y0 > pClip->bottom)
 					n = 1;
 			}
-			for (int j = 1; j <= n; j++) {
-				if (j == n) {
-					AddPoint(out, p3, true);
-					if (t1.x != 0 || t1.y != 0)
-						out.tanIn.back() = t1;
-					break;
-				}
+			auto	At = [&](int j) {	// point j of n along the curve
 				float	t = float(j) / n, u = 1 - t;
 				float	b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
-				AddPoint(out, Vec2{b0 * cur.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
-					b0 * cur.y + b1 * p1.y + b2 * p2.y + b3 * p3.y}, false);
+				return Vec2{b0 * cur.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+					b0 * cur.y + b1 * p1.y + b2 * p2.y + b3 * p3.y};
+			};
+			if (pClip && n >= kThinMin) {	// partly outside: thin the points far outside
+				AddThinned(out, n, cur, p3, At, *pClip);
+			} else {
+				for (int j = 1; j < n; j++)
+					AddPoint(out, At(j), false);
 			}
+			AddPoint(out, p3, true);
+			if (t1.x != 0 || t1.y != 0)
+				out.tanIn.back() = t1;
 			cur = p3;
 		}
 	} else {
@@ -394,7 +471,22 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 	thread_local std::vector<uint8_t>	aLeft;	// parity of crossings left of the target
 	thread_local std::vector<int32_t>	aK;
 	aStart.assign(size_t(nRows) + 1, 0);
-	aLeft.assign(size_t(nRows), 0);
+	aLeft.assign(size_t(nRows) + 1, 0);	// first as differences, for whole edges left of the target
+	// An edge entirely left of the target (every crossing's k <= 0) flips
+	// the parity of each row it crosses: a run of rows, recorded at its two
+	// ends and summed below, not row by row. One entirely right of it does
+	// nothing. Huge rings are mostly such edges. The margin covers the
+	// rounding of x between the ends.
+	const float	fRight = float(nWidth) + 1;
+	auto	Side = [fRight](Vec2 a, Vec2 b) {	// -1 left, 1 right, 0 maybe on the target
+		float	m = 1 + 1e-5f * (std::fabs(a.x) + std::fabs(b.x));
+		if (std::max(a.x, b.x) < -m)
+			return -1;
+		if (std::min(a.x, b.x) > fRight + m)
+			return 1;
+		return 0;
+	};
+	bool	bWhole = false;	// the first pass records whole edges
 	auto	ForCrossings = [&](auto fn) {
 		for (size_t c = 0; c < nContours; c++) {
 			const std::vector<Vec2>&	pts = pContour[c].pts;
@@ -410,6 +502,13 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 				int	ra = std::max(r0, int(std::ceil(a.y - 0.5f))), rb = std::min(r1, int(std::ceil(b.y - 0.5f)));
 				if (rb <= ra)
 					continue;
+				if (int side = Side(a, b)) {
+					if (side < 0 && bWhole) {
+						aLeft[size_t(ra - r0)] ^= 1;
+						aLeft[size_t(rb - r0)] ^= 1;
+					}
+					continue;
+				}
 				float	k = (b.x - a.x) / (b.y - a.y);
 				for (int r = ra; r < rb; r++) {
 					float	x = a.x + (r + 0.5f - a.y) * k;	// as before: the crossing's x
@@ -419,14 +518,23 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 			}
 		}
 	};
+	thread_local std::vector<uint8_t>	aLeftRow;	// crossings left of the target, row by row
+	aLeftRow.assign(size_t(nRows), 0);
+	bWhole = true;
 	ForCrossings([&](int r, int x) {
 		if (x <= 0)
-			aLeft[size_t(r)] ^= 1;
+			aLeftRow[size_t(r)] ^= 1;
 		else if (x < nWidth)
 			aStart[size_t(r) + 1]++;
 	});
-	for (int r = 0; r < nRows; r++)
+	bWhole = false;
+	for (int r = 0; r < nRows; r++) {
 		aStart[size_t(r) + 1] += aStart[size_t(r)];
+		if (r > 0)
+			aLeft[size_t(r)] ^= aLeft[size_t(r) - 1];	// the whole edges' runs, summed
+	}
+	for (int r = 0; r < nRows; r++)
+		aLeft[size_t(r)] ^= aLeftRow[size_t(r)];
 	aK.resize(aStart[size_t(nRows)]);
 	{
 		thread_local std::vector<uint32_t>	aFill;
