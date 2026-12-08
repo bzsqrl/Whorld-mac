@@ -19,9 +19,9 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last commit 9f45fee). CI
+- **Branch `main`, clean and pushed** (last commit 9345632). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed through 5e809e7; 9f45fee was still queued when this was written.
+  passed through dabe85d; 9345632 was still queued when this was written.
   71b90ef and 7830b00 show as failed only because GitHub found no macOS
   runner for them ("not acquired by Runner", capacity) and cancelled the
   job; the commits after each, which contain them, passed. Look at the
@@ -55,7 +55,28 @@ checked). Update the "Where things stand" section when you stop again.
   (812b08f); faster ring building in the Metal renderer, every step
   pixel-identical (71b90ef, be07b50, c23dc07, 7830b00; see "Frame rate
   work"); ring trimming and a minimum frame rate in Automatic Quality
-  (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee).
+  (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee);
+  oscillators on the Master controls, Hue and the Globals (9345632, see
+  below).
+- **Oscillators on Master, Hue and Globals** (9345632, the user's request
+  and choices): every master property (Tempo, Rings, Copies included), Hue
+  and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
+  `Patch::OSC_Master/Global/Hue`), run a tick a frame. A master's output
+  goes into the effective master in `ComputeModulation`, within the
+  property's edit range; a global's is added after its damping (moves
+  every ring at once); Hue's offsets new rings. Patch format extended
+  (approved): four more numbers on the line, written only when set; Windows
+  Whorld ignores them and drops them on save. Panels: Master, Hue and
+  Globals rows use Parameters' columns and `FormFit` (`OscColumns`,
+  `OscColumnHeader`, `ExtraOscMark`, the shared `WaveMenu` in
+  `Panels.swift`); the bridge's `oscValue`/`setOscValue`. Tests:
+  `ExtraOscillatorsAreWrittenOnlyWhenSet`, `ExtraOscillatorsMoveTheirControls`.
+  Not yet tried by hand: typing in the new boxes, Undo on them, saving from
+  the app, a panel wide enough for Frequency and Pulse Width. **Next step,
+  agreed:** MIDI and OSC targets for these columns; playlists save MIDI
+  mappings by target number, so new targets must be added at the end, never
+  in between. Beat-locking (Modulation's oscillator sync) covers only the
+  parameters' oscillators.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
