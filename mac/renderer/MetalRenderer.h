@@ -51,6 +51,12 @@ public:
 	MetalRenderer& operator=(const MetalRenderer&) = delete;
 
 	bool	IsValid() const;
+	// A new size (2026-12-08): only the size's textures are made again; the
+	// shaders, pipelines and queue stay, so automatic quality's change of
+	// render scale costs no frame (a new renderer took 11 to 44 ms). Frames
+	// already sent keep their textures until done. False if it can't (the
+	// renderer isn't valid, or the size is 0): make a new one then.
+	bool	Resize(int nWidth, int nHeight, double fScale);
 	int		GetPixelWidth() const { return m_nWidth; }
 	int		GetPixelHeight() const { return m_nHeight; }
 	double	GetScale() const { return m_fScale; }

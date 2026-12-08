@@ -893,6 +893,41 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 	}
 }
 
+bool MetalRenderer::Resize(int nWidth, int nHeight, double fScale)
+{
+	if (!IsValid() || nWidth <= 0 || nHeight <= 0 || m_bInFrame)
+		return false;
+	m_fScale = fScale;
+	if (nWidth == m_nWidth && nHeight == m_nHeight)
+		return true;
+	Impl&	im = *m_pImpl;
+	MTLTextureDescriptor	*d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+		width:nWidth height:nHeight mipmapped:NO];
+	d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	d.storageMode = im.bShared ? MTLStorageModeShared : MTLStorageModeManaged;
+	id<MTLTexture>	target = [im.device newTextureWithDescriptor:d];
+	id<MTLTexture>	scratch = im.MakeTexture(MTLPixelFormatBGRA8Unorm, nWidth, nHeight, 1, true);
+	id<MTLTexture>	mask = nil;
+	if (!m_nSamples) {
+		MTLTextureDescriptor	*md = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG32Uint
+			width:nWidth height:nHeight mipmapped:NO];
+		md.usage = MTLTextureUsageRenderTarget;
+		md.storageMode = MTLStorageModeMemoryless;
+		mask = [im.device newTextureWithDescriptor:md];
+	}
+	if (!target || !scratch || (!m_nSamples && !mask))
+		return false;
+	m_nWidth = nWidth;
+	m_nHeight = nHeight;
+	im.target = im.ownTarget = target;
+	im.scratch = scratch;
+	if (!m_nSamples)
+		im.mask = mask;
+	im.msaa.clear();	// made again at the new size when needed
+	im.stencil.clear();
+	return true;
+}
+
 MetalRenderer::~MetalRenderer()
 {
 	WaitUntilDone();

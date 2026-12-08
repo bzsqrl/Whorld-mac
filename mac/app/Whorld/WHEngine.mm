@@ -2694,7 +2694,12 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		}
 		if (w != _surfWidth || h != _surfHeight || scale != _surfScale) {	// RC_RESIZE
 			[self releaseSurfaces];
-			_metal.reset();
+			// a new render scale keeps the renderer, only its textures new
+			// (2026-12-08: a new renderer compiled its shaders, a hitch)
+			// (measured in the app: 94 and 77 ms for the steps to 75% and 50%,
+			// with a heavy patch; now an ordinary frame)
+			if (!_metal || !_metal->Resize(w, h, scale))
+				_metal.reset();
 			_surfWidth = w;
 			_surfHeight = h;
 			_surfScale = scale;

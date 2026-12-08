@@ -498,6 +498,66 @@ TEST(CurveToleranceOnlyCoarsensCurves) {
 	}
 }
 
+// Resize (2026-12-08: automatic quality's render scale steps made a new
+// renderer, a hitch of up to 94 ms): a renderer resized draws exactly what a
+// new one at that size does, smaller and back, aliased and antialiased,
+// mirrored too.
+TEST(MetalResizeMatchesANewRenderer) {
+	if (!MetalAvailable())
+		return;
+	std::string	err;
+	Patch	patch;
+	CHECK(patch.Read((fs::path(WHORLD_TESTDATA_DIR) / "patches" / "typhoon_cvx.whp").string(), &err));
+	const int	w = kSize.cx, h = kSize.cy;
+	auto	Engine = [&](bool bAA, bool bMirror, std::unique_ptr<WhorldEngine>& eng) {
+		eng = std::make_unique<WhorldEngine>();
+		eng->SetFrameRate(60);
+		eng->OnResize(SizeF{float(w), float(h)});
+		eng->OnSetPatch(patch);
+		SetMainBool(*eng, WhorldBase::MAIN_Antialiasing, bAA);
+		SetMainBool(*eng, WhorldBase::MAIN_Mirror, bMirror);
+		NullRenderer	null;
+		for (int i = 0; i < 160; i++)
+			eng->Draw(null);
+		eng->OnSetPause(true);	// the same frame each draw
+	};
+	auto	Frame = [](WhorldEngine& eng, MetalRenderer& mr) {
+		mr.BeginFrame();
+		eng.Draw(mr);
+		mr.EndFrame();
+		mr.WaitUntilDone();
+		return MetalImage(mr);
+	};
+	for (bool bAA : {false, true}) {
+		for (bool bMirror : {false, true}) {
+			std::unique_ptr<WhorldEngine>	eng;
+			Engine(bAA, bMirror, eng);
+			MetalRenderer	mr(w, h, 1, 0);
+			Frame(*eng, mr);
+			// three quarters of the size, as the render scale steps
+			int	w2 = w * 3 / 4, h2 = h * 3 / 4;
+			CHECK(mr.Resize(w2, h2, 0.75));
+			CHECK_EQ(mr.GetPixelWidth(), w2);
+			eng->OnResize(mr.GetSizeDIPs());
+			ImageRGBA	small = Frame(*eng, mr);
+			MetalRenderer	fresh(w2, h2, 0.75, 0);
+			ImageRGBA	smallNew = Frame(*eng, fresh);
+			// and back
+			CHECK(mr.Resize(w, h, 1));
+			eng->OnResize(mr.GetSizeDIPs());
+			ImageRGBA	full = Frame(*eng, mr);
+			MetalRenderer	fresh2(w, h, 1, 0);
+			ImageRGBA	fullNew = Frame(*eng, fresh2);
+			ImageDiff	d1 = CompareImages(small, smallNew, 0), d2 = CompareImages(full, fullNew, 0);
+			std::printf("  %s%s: resized vs new, max %d at 75%%, %d at 100%%\n", bAA ? "antialiased" : "aliased",
+				bMirror ? ", mirrored" : "", d1.nMaxDiff, d2.nMaxDiff);
+			CHECK(d1.bSameSize && d2.bSameSize);
+			CHECK_EQ(d1.nMaxDiff, 0);
+			CHECK_EQ(d2.nMaxDiff, 0);
+		}
+	}
+}
+
 TEST(MetalMatchesCoreGraphicsAntialiased) {
 	ComparePatches(AA_ON, kAAMaxMeanAbs, kAAMaxFracOver);
 }
