@@ -1130,8 +1130,11 @@ void MetalRenderer::Encode()
 		m_stats.nVertices = nVert;
 		size_t	nBytes = std::max<size_t>(nVert, 1) * sizeof(gpu::Vec2);
 		im.iRing = (im.iRing + 1) % Impl::kRing;
+		m_stats.fWaitMs = 0;
 		if (id<MTLCommandBuffer> pending = im.ringCmd[im.iRing]) {	// the GPU may still read this buffer
+			auto	tWait = std::chrono::steady_clock::now();
 			[pending waitUntilCompleted];
+			m_stats.fWaitMs = MsSince(tWait);
 			im.ringCmd[im.iRing] = nil;
 		}
 		id<MTLBuffer>	__strong &buf = im.ring[im.iRing];

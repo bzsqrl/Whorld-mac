@@ -584,6 +584,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	int		_aqCalm;	// calm windows in a row
 	int		_aqUpHold;	// calm windows needed to step up
 	int		_aqSinceUp;	// windows since the last step up
+	double	_aqCpuSum;	// the render thread's work, less its waits for the GPU (under _mutex)
 	double	_aqRenderSum;
 	int		_aqRenderFrames;
 	std::atomic<float>	_aqTolerance;	// 0: the setting's
@@ -662,6 +663,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 		_userRenderScale = 1;
 		_aqUpHold = 4;
 		_aqSinceUp = 1000;	// no step up yet
+		_aqCpuSum = 0;
 		_aqTolerance = 0;
 		_aqScale = 1;
 		_usingMetal = false;
@@ -2713,6 +2715,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		uint64_t	nDrawHost = mach_absolute_time();	// Phase 10.3: a recording's frame times
 		if (_pendingRecord.bActive)
 			[self startPendingRecord:nDrawHost];
+		double	fGpuWaitMs = 0;	// Metal: waiting for a buffer the GPU still reads, not CPU work
 		IOSurfaceRef	image = pSurf->surface;
 		IOSurfaceIncrementUseCount(image);	// claimed until replaced on the layer
 		CFRetain(image);
@@ -2742,6 +2745,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			});
 			_metal->SetTargetSurface(nullptr);
 			_handoff->metalActive = true;
+			fGpuWaitMs = _metal->GetStats().fWaitMs;
 		} else {
 			if (!pSurf->renderer) {
 				pSurf->renderer = std::make_unique<whorld::CGBitmapRenderer>(
@@ -2835,6 +2839,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_liveTarget = whorld::SizeF{float(w / scale), float(h / scale)};
 			_statRenderSum += ms;
 			_aqRenderSum += ms;
+			_aqCpuSum += std::max(0.0, ms - fGpuWaitMs);
 			_aqRenderFrames++;
 			_statFrames++;
 			_statRings = nRings;
@@ -3300,8 +3305,9 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 	int		rate;
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
-		cpuMs = _aqRenderFrames ? _aqRenderSum / _aqRenderFrames : 0;
+		cpuMs = _aqRenderFrames ? _aqCpuSum / _aqRenderFrames : 0;	// the CPU's own work
 		_aqRenderSum = 0;
+		_aqCpuSum = 0;
 		_aqRenderFrames = 0;
 		rate = _reqRate;
 	}

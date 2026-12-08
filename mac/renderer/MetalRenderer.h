@@ -92,6 +92,7 @@ public:
 	struct Stats {
 		double	fTessMs = 0;	// CPU: flattening and tessellation (parallel)
 		double	fEncodeMs = 0;	// CPU: buffer fill and command encoding
+		double	fWaitMs = 0;	// of fEncodeMs, waiting for the GPU to finish with a buffer (frames queued)
 		double	fGpuMs = 0;		// GPU time of the last finished frame
 		size_t	nVertices = 0;
 		size_t	nDraws = 0;
