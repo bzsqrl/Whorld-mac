@@ -379,10 +379,22 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 	if (r1 <= r0)
 		return;
 	int	nRows = r1 - r0;
-	// count crossings per row, then place them (counting sort by row)
+	// A crossing at x only matters as the first pixel whose center is past
+	// it, k = ceil(x - 0.5), clamped to the target: pixels k0 <= x < k1
+	// between crossings 2i and 2i + 1, in order. So a crossing with k <= 0
+	// (left of the target) only counts toward the row's parity on the left,
+	// and one with k >= nWidth (right of it) not at all: every row has an
+	// even number of crossings (closed contours, half-open in y), so after
+	// the ones on the target, an odd count closes at the right edge. Only
+	// the crossings on the target are stored and sorted, as integers
+	// (2026-12-08: huge rings cross every row mostly off the target, and
+	// sorting each row's floats was most of a fill's cost). The spans are
+	// the same as sorting every crossing.
 	thread_local std::vector<uint32_t>	aStart;
-	thread_local std::vector<float>	aX;
+	thread_local std::vector<uint8_t>	aLeft;	// parity of crossings left of the target
+	thread_local std::vector<int32_t>	aK;
 	aStart.assign(size_t(nRows) + 1, 0);
+	aLeft.assign(size_t(nRows), 0);
 	auto	ForCrossings = [&](auto fn) {
 		for (size_t c = 0; c < nContours; c++) {
 			const std::vector<Vec2>&	pts = pContour[c].pts;
@@ -399,33 +411,60 @@ void SpanContours(const Contour* pContour, size_t nContours, int nWidth, int nHe
 				if (rb <= ra)
 					continue;
 				float	k = (b.x - a.x) / (b.y - a.y);
-				for (int r = ra; r < rb; r++)
-					fn(r - r0, a.x + (r + 0.5f - a.y) * k);
+				for (int r = ra; r < rb; r++) {
+					float	x = a.x + (r + 0.5f - a.y) * k;	// as before: the crossing's x
+					float	c = std::ceil(x - 0.5f);	// clamped before converting (far off: no overflow)
+					fn(r - r0, c <= 0 ? 0 : c >= float(nWidth) ? nWidth : int(c));
+				}
 			}
 		}
 	};
-	ForCrossings([&](int r, float) { aStart[size_t(r) + 1]++; });
+	ForCrossings([&](int r, int x) {
+		if (x <= 0)
+			aLeft[size_t(r)] ^= 1;
+		else if (x < nWidth)
+			aStart[size_t(r) + 1]++;
+	});
 	for (int r = 0; r < nRows; r++)
 		aStart[size_t(r) + 1] += aStart[size_t(r)];
-	aX.resize(aStart[size_t(nRows)]);
+	aK.resize(aStart[size_t(nRows)]);
 	{
 		thread_local std::vector<uint32_t>	aFill;
 		aFill.assign(aStart.begin(), aStart.end() - 1);
-		ForCrossings([&](int r, float x) { aX[aFill[size_t(r)]++] = x; });
+		ForCrossings([&](int r, int x) {
+			if (x > 0 && x < nWidth)
+				aK[aFill[size_t(r)]++] = x;
+		});
 	}
 	for (int r = 0; r < nRows; r++) {
-		float	*p = aX.data() + aStart[size_t(r)], *e = aX.data() + aStart[size_t(r) + 1];
-		if (e - p < 2)
-			continue;
-		std::sort(p, e);
-		for (; p + 1 < e; p += 2) {	// even-odd: inside between crossings 2k and 2k + 1
-			// pixel x has its center at x + 0.5: inside for x0 <= x + 0.5 < x1
-			int	xa = std::max(0, int(std::ceil(p[0] - 0.5f))), xb = std::min(nWidth, int(std::ceil(p[1] - 0.5f)));
-			if (xb > xa) {
-				float	fRow = float(r0 + r);
-				spans.push_back(Vec2{float(xa), fRow});
-				spans.push_back(Vec2{float(xb), fRow});
+		int32_t	*p = aK.data() + aStart[size_t(r)], *e = aK.data() + aStart[size_t(r) + 1];
+		if (e - p <= 16) {	// usually a few: insertion sort
+			for (int32_t *q = p + 1; q < e; q++) {
+				int32_t	v = *q, *t = q;
+				for (; t > p && t[-1] > v; t--)
+					*t = t[-1];
+				*t = v;
 			}
+		} else {
+			std::sort(p, e);
+		}
+		const float	fRow = float(r0 + r);
+		bool	bInside = aLeft[size_t(r)] != 0;	// even-odd: inside after an odd count
+		int		xa = 0;
+		for (; p < e; p++) {
+			if (bInside) {
+				if (*p > xa) {
+					spans.push_back(Vec2{float(xa), fRow});
+					spans.push_back(Vec2{float(*p), fRow});
+				}
+			} else {
+				xa = *p;
+			}
+			bInside = !bInside;
+		}
+		if (bInside && nWidth > xa) {	// closed by a crossing past the right edge
+			spans.push_back(Vec2{float(xa), fRow});
+			spans.push_back(Vec2{float(nWidth), fRow});
 		}
 	}
 }

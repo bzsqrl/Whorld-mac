@@ -1066,6 +1066,11 @@ void MetalRenderer::Tessellate()
 	const bool	bStrips = !m_nSamples && !(m_nAblate & 8192);
 	const bool	bSpans = !m_nSamples && !(m_nAblate & (2048 | 16384));
 	const int	nWidth = m_nWidth, nHeight = m_nHeight;
+	// An aliased fill (the frame's setting, or XOR) drawn with spans needs
+	// its fan only for the bounding box, which the points give directly
+	// (the fan's pivot is inside it): the fan's triangles are neither built
+	// nor uploaded (2026-12-08). Antialiased fills draw bands along the fan.
+	const bool	bFrameAliased = !m_bAntialias;
 	dispatch_apply(m_aOp.size(), DISPATCH_APPLY_AUTO, ^(size_t i) {
 		Op&	op = pOps[i];
 		op.tris.clear();
@@ -1078,23 +1083,36 @@ void MetalRenderer::Tessellate()
 			bool	bAll = true;
 			for (size_t f = op.iFig; f < op.iFig + op.nFig; f++)
 				bAll = bAll && pFig[f].bFilled;
-			if (bAll) {
-				gpu::FanContours(&pCt[op.iFig], op.nFig, op.tris);
-				if (bSpans)
-					gpu::SpanContours(&pCt[op.iFig], op.nFig, nWidth, nHeight, op.spans);
-			} else {
+			const gpu::Contour	*pFill = &pCt[op.iFig];
+			size_t	nFill = op.nFig;
+			if (!bAll) {
 				for (size_t f = op.iFig; f < op.iFig + op.nFig; f++) {
 					if (pFig[f].bFilled)
 						filled.push_back(pCt[f]);
 				}
-				gpu::FanContours(filled.data(), filled.size(), op.tris);
-				if (bSpans)
-					gpu::SpanContours(filled.data(), filled.size(), nWidth, nHeight, op.spans);
+				pFill = filled.data();
+				nFill = filled.size();
 			}
+			const bool	bFan = !bSpans || !(bFrameAliased || op.bXor);
+			if (bFan)
+				gpu::FanContours(pFill, nFill, op.tris);
+			if (bSpans)
+				gpu::SpanContours(pFill, nFill, nWidth, nHeight, op.spans);
 			float	x0 = HUGE_VALF, y0 = HUGE_VALF, x1 = -HUGE_VALF, y1 = -HUGE_VALF;
-			for (gpu::Vec2 p : op.tris) {
+			auto	Grow = [&](gpu::Vec2 p) {
 				x0 = std::min(x0, p.x); y0 = std::min(y0, p.y);
 				x1 = std::max(x1, p.x); y1 = std::max(y1, p.y);
+			};
+			if (bFan) {
+				for (gpu::Vec2 p : op.tris)
+					Grow(p);
+			} else {	// the fan's box: its contours of 3 points or more (FanContours skips the rest)
+				for (size_t c = 0; c < nFill; c++) {
+					if (pFill[c].pts.size() >= 3) {
+						for (gpu::Vec2 p : pFill[c].pts)
+							Grow(p);
+					}
+				}
 			}
 			op.box[0] = x0; op.box[1] = y0; op.box[2] = x1; op.box[3] = y1;
 			break;
@@ -1435,7 +1453,7 @@ void MetalRenderer::EncodeCoverage()
 			case Op::FILL:
 			case Op::STROKE:
 			case Op::RECT: {
-				if (op.tris.empty() && op.quads.empty())
+				if (op.tris.empty() && op.quads.empty() && op.spans.empty())
 					break;
 				if (((m_nAblate & 4) && op.type == Op::FILL) || ((m_nAblate & 8) && op.type == Op::STROKE))
 					break;
@@ -1465,7 +1483,7 @@ void MetalRenderer::EncodeCoverage()
 					nDraws += 4;
 					break;
 				}
-				if (op.tris.empty())
+				if (op.tris.empty() && !(op.type == Op::FILL && !op.spans.empty()))
 					break;
 				NSUInteger	nTri = op.tris.size() / 3;
 				if (m_bProfile)
