@@ -10,9 +10,11 @@
 
 #include "whorld/MidiManager.h"
 #include "whorld/Controls.h"	// for master norm and denorm (MasterRowDlg.h)
+#include "whorld/Patch.h"
 #include "whorld/Round.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace whorld {
 
@@ -448,9 +450,67 @@ void MidiManager::DispatchTarget(int iTarget, int iProp, double fNormVal)
 			iTarget -= MASTER_COUNT;
 			if (iTarget < MISC_TARGETS) {	// if miscellanous target
 				PushMiscTarget(iTarget, fNormVal);
+			} else {	// Mac addition: an oscillator's
+				PushOscillator(iTarget + PARAM_COUNT + MASTER_COUNT, iProp, fNormVal);
 			}
 		}
 	}
+}
+
+// Mac addition (2026-12-08): the oscillators of the master properties, Hue
+// and the globals, a target each (MappingBase::IsOscTarget), the column its
+// property. Like a parameter's: the render thread gets the change at once,
+// the main thread updates the document.
+double MidiManager::OscAmpMax(int nOwner, int iIndex)
+{
+	switch (nOwner) {
+	case Patch::OSC_Master:	// the slider's range (a typed value can go far past it: Speed's to 10000%)
+		return std::fabs(Controls::MasterDenorm01(iIndex, 1) - Controls::MasterDenorm01(iIndex, 0)) / 2;
+	case Patch::OSC_Global: return GetParamInfo(iIndex).fMaxVal;	// a global goes -max to max
+	default: return 180;	// Hue: 0 to 360 degrees
+	}
+}
+
+double MidiManager::OscDenorm(int nOwner, int iIndex, int iProp, double fNormVal)
+{
+	switch (iProp) {
+	case PARAM_PROP_Wave:
+		return std::min(std::max(Trunc(fNormVal * WAVEFORM_COUNT), 0), WAVEFORM_COUNT - 1);
+	case PARAM_PROP_Amp:
+		return fNormVal * OscAmpMax(nOwner, iIndex);
+	default:	// Freq, PW: as a parameter's
+		return fNormVal;
+	}
+}
+
+double MidiManager::OscNorm(int nOwner, int iIndex, int iProp, double fVal)
+{
+	switch (iProp) {
+	case PARAM_PROP_Wave:
+		return fVal;	// an index
+	case PARAM_PROP_Amp:
+		return fVal / OscAmpMax(nOwner, iIndex);
+	default:
+		return fVal;
+	}
+}
+
+void MidiManager::PushOscillator(int iTarget, int iProp, double fNormVal)
+{
+	// This method runs in the MIDI callback's worker thread context;
+	// only push render commands or post messages to the main thread.
+	int	nOwner, iIndex;
+	if (!GetOscTarget(iTarget, nOwner, iIndex) || !IsOscProperty(iProp))
+		return;
+	double	fVal = OscDenorm(nOwner, iIndex, iProp, fNormVal);
+	PushCmd(RC_SET_OSC, OscCmdParam(nOwner, iIndex, iProp), fVal);
+	Post	post;
+	post.type = Post::OSC_CHANGE;
+	post.iVal = nOwner;
+	post.iParam = iIndex;
+	post.iProp = iProp;
+	post.fVal = fVal;
+	m_sink.PostToMain(post);
 }
 
 } // namespace whorld

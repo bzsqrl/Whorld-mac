@@ -50,6 +50,7 @@ public:
 			TOGGLE,				// Mac addition: a Toggle mapping pressed for a switch target, iVal: flip it (the main thread knows its state)
 			CUE,				// Mac addition, cue then go: iVal 0 Go, 1 Go Now, 2 Cue Next, 3 Cue Previous, 4 Bank Up, 5 Bank Down, 16 + n pad n (0 to 15)
 			RECORD,				// Mac addition: iVal 1 record a movie, 0 stop (Phase 10.4)
+			OSC_CHANGE,			// Mac addition: an extra oscillator's column; iVal owner (Patch::OSC_*), iParam index, iProp column, fVal value (Wave: its index)
 		};
 		Type	type;
 		int		iParam = 0;
@@ -83,6 +84,15 @@ public:
 	// dispatch, factored out so OSC (OscRemote) shares it; any thread that
 	// may push render commands and post to the main thread.
 	void	DispatchTarget(int iTarget, int iProp, double fNormVal);
+	// Mac addition: an oscillator target's column, from 0..1 and back
+	// (Wave: an index; Amp: none to a swing over the control's whole range;
+	// Freq: 0 to 1 Hz, PW: 0 to 1, as a parameter's)
+	static double	OscDenorm(int nOwner, int iIndex, int iProp, double fNormVal);
+	static double	OscNorm(int nOwner, int iIndex, int iProp, double fVal);
+	static double	OscAmpMax(int nOwner, int iIndex);
+	// the render command's parameter for RC_SET_OSC, and back
+	static uint32_t	OscCmdParam(int nOwner, int iIndex, int iProp) { return uint32_t(nOwner) << 16 | uint32_t(iIndex) << 8 | uint32_t(iProp); }
+	static void	OscCmdUnpack(uint32_t n, int& nOwner, int& iIndex, int& iProp) { nOwner = int(n >> 16); iIndex = int(n >> 8 & 0xff); iProp = int(n & 0xff); }
 
 // Public data
 	SafeMapping	m_midiMaps;		// MIDI mappings
@@ -95,6 +105,7 @@ protected:
 	void	PushParameter(int iParam, int iProp, double fNormVal);
 	void	PushMasterProperty(int iProp, double fNormVal);
 	void	PushMiscTarget(int iMiscTarget, double fNormVal);
+	void	PushOscillator(int iTarget, int iProp, double fNormVal);	// Mac addition
 	void	PushMainBool(int iProp, bool bVal);
 	void	PushOriginMotion(int nOrgMotion);
 	void	PushDrawMode(uint32_t nMask, bool bEnable);

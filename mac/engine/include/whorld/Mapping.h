@@ -45,6 +45,17 @@ public:
 		#include "whorld/WhorldDef.h"	// generate master property range
 		#define MAPPINGDEF_MISC_TARGET(name, type) TARGET_##name,
 		#include "whorld/MappingDef.h"	// generate miscellaneous target range
+		// Mac addition (2026-12-08): the oscillators of the master properties,
+		// Hue and the globals (Patch::OSC_ROW), one target each, its property
+		// the column (Wave, Amp, Freq, PW); last, so the targets before them
+		// keep their numbers
+		TARGET_OSC_FIRST,
+		TARGET_OSC_BEFORE = TARGET_OSC_FIRST - 1,
+		#define MASTERDEF(name, type, prefix, initval) TARGET_##name##Osc,
+		#include "whorld/WhorldDef.h"	// a master property's
+		TARGET_HueOsc,
+		#define GLOBALPARAMDEF(name) TARGET_##name##GlobalOsc,
+		#include "whorld/WhorldDef.h"	// a global's
 		TARGETS
 	};
 	enum {	// miscellaneous targets
@@ -64,7 +75,12 @@ public:
 	static bool		IsValidTarget(int iTarget) { return iTarget >= 0 && iTarget < TARGETS; }
 	// Mac additions (MappingDef.h): Windows Whorld doesn't have them
 	static bool		IsMacOnlyTarget(int iTarget) { return iTarget >= TARGET_Hue && iTarget < TARGETS; }
-	static bool		TargetHasProperty(int iTarget) { return iTarget < PARAM_COUNT; }	// parameters come first
+	static bool		TargetHasProperty(int iTarget) { return iTarget < PARAM_COUNT || IsOscTarget(iTarget); }	// parameters come first
+	// Mac addition: the oscillator targets, and the oscillator each one moves
+	static bool		IsOscTarget(int iTarget) { return iTarget >= TARGET_OSC_FIRST && iTarget < TARGETS; }
+	static bool		GetOscTarget(int iTarget, int& nOwner, int& iIndex);	// Patch::OSC_* owner and index
+	static int		FindOscTarget(int nOwner, int iIndex);	// -1 if none
+	static bool		IsOscProperty(int iProp) { return iProp >= PARAM_PROP_Wave && iProp <= PARAM_PROP_PW; }
 	static const char*	GetEventTag(int iEvent);
 	static std::string	GetEventName(int iEvent);
 	static const char*	GetTargetTag(int iTarget);

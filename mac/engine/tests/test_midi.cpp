@@ -13,6 +13,7 @@
 #include "whorld/Controls.h"
 #include "whorld/IniFile.h"
 #include "whorld/MidiManager.h"
+#include "whorld/Patch.h"
 #include "whorld/Playlist.h"
 
 #include <fstream>
@@ -315,8 +316,11 @@ TEST(MappingDefaultsAndNames) {
 	// 17 miscellaneous targets on Windows, plus the Mac's Hue, Rotate Hue, Invert Color,
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
-	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, and Record Movie
-	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 56);
+	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, and Record Movie;
+	// then the oscillators of the master properties, Hue and the globals
+	CHECK_EQ(int(MB::MISC_TARGETS), 56);
+	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 56
+		+ WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_RecordMovie), std::string("Record Movie"));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_RecordMovie), int(MB::TT_BOOL));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_RecordMovie));
@@ -741,6 +745,83 @@ TEST(MacOnlyMappingsHaveTheirOwnSection) {
 	IniFile	plain;
 	pl.Write(plain);
 	CHECK(WriteIni(plain).find("MacMapping") == std::string::npos);
+}
+
+TEST(OscillatorTargets) {
+	// Mac addition (2026-12-08): one per master property, Hue and global,
+	// after every other target, each with Wave, Amp, Freq and PW
+	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_RecordMovie) + 1);
+	CHECK_EQ(MB::TARGETS - MB::TARGET_OSC_FIRST, WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
+	for (int t = MB::TARGET_OSC_FIRST; t < MB::TARGETS; t++) {
+		CHECK(MB::IsMacOnlyTarget(t));
+		CHECK(MB::TargetHasProperty(t));
+		CHECK_EQ(MB::GetTargetType(t), int(MB::TT_RANGE));
+		CHECK_EQ(MB::FindTargetTag(MB::GetTargetTag(t)), t);
+		int	nOwner = -1, iIndex = -1;
+		CHECK(MB::GetOscTarget(t, nOwner, iIndex));
+		CHECK(Patch::IsValidOsc(nOwner, iIndex));
+		CHECK_EQ(MB::FindOscTarget(nOwner, iIndex), t);
+	}
+	CHECK(!MB::IsOscTarget(MB::TARGET_RecordMovie));
+	CHECK_EQ(std::string(MB::GetTargetTag(MB::TARGET_SpeedOsc)), std::string("SpeedOsc"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_HueOsc), std::string("Hue Osc"));
+	CHECK_EQ(std::string(MB::GetTargetTag(MB::TARGET_LineWidthGlobalOsc)), std::string("LineWidthGlobalOsc"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_LineWidthGlobalOsc), std::string("Line Width Global Osc"));
+	CHECK_EQ(MB::FindOscTarget(Patch::OSC_Global, WhorldBase::PARAM_RingGrowth), -1);	// no global
+	// dispatch: the render thread's command and the main thread's post
+	RecordingSink	sink;
+	MidiManager	mgr(sink);
+	MappingArray	maps;
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 1, MB::TARGET_ZoomOsc, WhorldBase::PARAM_PROP_Amp));
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 2, MB::TARGET_HueOsc, WhorldBase::PARAM_PROP_Wave));
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 3, MB::TARGET_PinwheelGlobalOsc, WhorldBase::PARAM_PROP_Freq));
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 4, MB::TARGET_TempoOsc, WhorldBase::PARAM_PROP_Val));	// no such column
+	mgr.m_midiMaps.SetArray(maps);
+	mgr.OnMidiEvent(MakeMidiMsg(CONTROL, 0, 1, 127));	// full: a swing over Zoom's whole slider
+	CHECK_EQ(sink.cmds.size(), size_t(1));
+	CHECK_EQ(sink.cmds[0].m_nCmd, uint32_t(WhorldBase::RC_SET_OSC));
+	int	nOwner, iIndex, iProp;
+	MidiManager::OscCmdUnpack(sink.cmds[0].m_nParam, nOwner, iIndex, iProp);
+	CHECK_EQ(nOwner, int(Patch::OSC_Master));
+	CHECK_EQ(iIndex, int(WhorldBase::MASTER_Zoom));
+	CHECK_EQ(iProp, int(WhorldBase::PARAM_PROP_Amp));
+	CHECK_NEAR(sink.cmds[0].m_prop.dblVal, (Controls::MasterDenorm01(WhorldBase::MASTER_Zoom, 1)
+		- Controls::MasterDenorm01(WhorldBase::MASTER_Zoom, 0)) / 2, 1e-12);
+	CHECK_EQ(sink.posts[0].type, MidiManager::Post::OSC_CHANGE);
+	CHECK_EQ(sink.posts[0].iVal, int(Patch::OSC_Master));
+	CHECK_EQ(sink.posts[0].iParam, int(WhorldBase::MASTER_Zoom));
+	sink.Clear();
+	mgr.OnMidiEvent(MakeMidiMsg(CONTROL, 0, 2, 127));	// the last waveform
+	CHECK_EQ(sink.posts[0].iVal, int(Patch::OSC_Hue));
+	CHECK_EQ(sink.posts[0].fVal, double(WhorldBase::WAVEFORM_COUNT - 1));
+	sink.Clear();
+	mgr.OnMidiEvent(MakeMidiMsg(CONTROL, 0, 3, 127));	// 1 Hz, as a parameter's
+	CHECK_EQ(sink.posts[0].iVal, int(Patch::OSC_Global));
+	CHECK_EQ(sink.posts[0].iParam, int(WhorldBase::PARAM_Pinwheel));
+	CHECK_NEAR(sink.posts[0].fVal, 1, 1e-12);
+	sink.Clear();
+	mgr.OnMidiEvent(MakeMidiMsg(CONTROL, 0, 4, 127));
+	CHECK(sink.cmds.empty() && sink.posts.empty());
+	// saved by tag, in [MacMapping]; a Value or Global read back as Amp
+	Playlist	pl;
+	pl.m_arrPatch = {"a.whp"};
+	pl.m_arrMapping = maps;
+	IniFile	out;
+	pl.Write(out);
+	std::string	text = WriteIni(out);
+	CHECK(text.find("[Mapping]\r\nCount=0\r\n") != std::string::npos);
+	CHECK(text.find("Target=PinwheelGlobalOsc\r\nProp=Freq") != std::string::npos);
+	std::istringstream	in(text);
+	IniFile	back;
+	back.Read(in);
+	Playlist	q;
+	CHECK(q.Read(back));
+	CHECK_EQ(q.m_arrMapping.size(), size_t(4));
+	if (q.m_arrMapping.size() == 4) {
+		CHECK(q.m_arrMapping[2] == maps[2]);
+		CHECK_EQ(q.m_arrMapping[3].m_iTarget, int(MB::TARGET_TempoOsc));
+		CHECK_EQ(q.m_arrMapping[3].m_iProp, int(WhorldBase::PARAM_PROP_Amp));
+	}
 }
 
 TEST(LearnModeAndFiltering) {

@@ -141,7 +141,11 @@ typedef struct {
 + (NSString *)targetTag:(NSInteger)iTarget;
 + (NSInteger)targetForTag:(NSString *)tag;	// -1 if none
 + (BOOL)targetIsRange:(NSInteger)iTarget;
-+ (BOOL)targetIsSwitch:(NSInteger)iTarget;	// on or off (a Toggle mapping can flip it)	// a continuous or multiple-choice value (not a switch or action)
++ (BOOL)targetIsSwitch:(NSInteger)iTarget;
+// the extra oscillators' targets (Mac addition, 2026-12-08), last of all:
+// from oscTargetFirst on, each with Wave, Amp, Freq and PW as its property
+@property (class, readonly) NSInteger oscTargetFirst;
++ (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index;	// -1 if none	// on or off (a Toggle mapping can flip it)	// a continuous or multiple-choice value (not a switch or action)
 + (WHMappingData)defaultMapping;
 // MIDI learn: strip the data from an incoming message and set the mapping's
 // event, channel and control from it (CMappingBar::OnMidiEvent). Returns NO

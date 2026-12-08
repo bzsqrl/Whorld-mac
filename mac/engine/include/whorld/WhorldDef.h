@@ -227,6 +227,7 @@ RENDERCMDDEF(MOVIE_SEEK,		intVal	)	// seeks movie playback; m_nParam: none, m_pr
 RENDERCMDDEF(MOVIE_EXPORT,		byref	)	// exports movie as image sequence; m_nParam: nTaskID, m_prop: LPCTSTR pszPath
 // Mac additions (restoring V1's Rotate Hue)
 RENDERCMDDEF(ROTATE_HUE,		dblVal	)	// rotates the hue of existing rings; m_nParam: unused, m_prop: double degrees
+RENDERCMDDEF(SET_OSC,			dblVal	)	// sets an extra oscillator's column; m_nParam: MidiManager::OscCmdParam, m_prop: double
 
 #undef RENDERCMDDEF
 #endif // RENDERCMDDEF

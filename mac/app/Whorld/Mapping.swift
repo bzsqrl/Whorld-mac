@@ -53,7 +53,7 @@ struct MappingPanel: View {
 				.width(min: 40, ideal: 56, max: 72)
 				TableColumn("Target") { row in
 					Menu {
-						Picker("", selection: binding(row, \.target, "Target")) {
+						Picker("", selection: targetBinding(row)) {
 							TargetMenuItems()
 						}
 						.pickerStyle(.inline)
@@ -79,8 +79,10 @@ struct MappingPanel: View {
 						}
 						.hoverTip("The playlist place this plays (1 to 128), whatever patch is there")
 					} else if WHMappingInfo.targetHasProperty(Int(row.data.target)) {
+						// an oscillator's: its columns only (Wave, Amp, Freq, PW)
+						let props = Int(row.data.target) >= WHMappingInfo.oscTargetFirst ? Array(1..<5) : Array(0..<6)
 						TableChoice(selection: binding(row, \.prop, "Property"),
-							options: (0..<6).map { (Int32($0), WHControls.paramPropertyName($0)) })
+							options: props.map { (Int32($0), WHControls.paramPropertyName($0)) })
 					} else {
 						Text("n/a").foregroundStyle(.secondary)	// m_sNotApplicable
 					}
@@ -172,6 +174,21 @@ struct MappingPanel: View {
 		.background(KeyWindowObserver { model.mappingWindowIsKey = $0 })
 	}
 
+	/// the Target column's: an oscillator has no Value or Global column, so
+	/// one chosen with either becomes Amplitude
+	private func targetBinding(_ row: MappingRow) -> Binding<Int32> {
+		Binding(
+			get: { row.data.target },
+			set: { v in
+				var m = row.data
+				m.target = v
+				if Int(v) >= WHMappingInfo.oscTargetFirst && !(1...4).contains(m.prop) {
+					m.prop = Int32(WHParamProperty.amp.rawValue)
+				}
+				model.setMapping(row.id, m, column: "Target")
+			})
+	}
+
 	private func binding(_ row: MappingRow, _ key: WritableKeyPath<WHMappingData, Int32>, _ column: String) -> Binding<Int32> {
 		Binding(
 			get: { row.data[keyPath: key] },
@@ -184,7 +201,8 @@ struct MappingPanel: View {
 }
 
 /// Targets grouped as in the original enumeration: parameters (in the
-/// Parameters panel's order), master properties, then miscellaneous targets.
+/// Parameters panel's order), master properties, then miscellaneous targets;
+/// then the Mac's oscillators (Master, Hue, the Globals).
 private struct TargetMenuItems: View {
 	var body: some View {
 		let nParam = WHMappingInfo.paramTargetCount
@@ -197,15 +215,19 @@ private struct TargetMenuItems: View {
 			ForEach(nParam..<(nParam + nMaster), id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
 		}
 		// cue, then go's (Go to Pad 16) a section of their own (2026-11-25)
+		let osc = WHMappingInfo.oscTargetFirst	// the oscillators', last of all (2026-12-08)
 		let cue = WHMappingInfo.target(forTag: "Go")
-		let otherEnd = cue >= 0 ? cue : all
+		let otherEnd = cue >= 0 ? cue : osc
 		Section("Other") {
 			ForEach((nParam + nMaster)..<otherEnd, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
 		}
 		if cue >= 0 {
 			Section("Cue, Then Go") {
-				ForEach(cue..<all, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
+				ForEach(cue..<osc, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
 			}
+		}
+		Section("Oscillators") {
+			ForEach(osc..<all, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
 		}
 	}
 }

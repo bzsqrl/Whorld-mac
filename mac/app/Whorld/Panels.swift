@@ -1945,9 +1945,18 @@ struct OscColumns: View {
 			width: width,
 			dimmed: dimmed)
 			.accessibilityLabel(AppModel.oscTitle(owner, index, prop))
+			.midiLearnable(learnTag, prop: prop.rawValue)	// MIDI Learn mode
+	}
+
+	/// the oscillator's mapping target, for MIDI Learn
+	private var learnTag: String? {
+		let t = WHMappingInfo.oscTarget(owner, index: index)
+		return t >= 0 ? WHMappingInfo.targetTag(t) : nil
 	}
 
 	var body: some View {
+		// redraw for the row's changes (MIDI, OSC, Undo), not only its own edits
+		let _ = owner == .master ? model.changes.master[index].n : owner == .global ? model.changes.params[index].n : model.changes.main.n
 		let e = model.engine
 		Group {
 			if let w = fit.width(1) {
@@ -1961,6 +1970,7 @@ struct OscColumns: View {
 					},
 					width: w)
 					.accessibilityLabel(AppModel.oscTitle(owner, index, .wave))
+					.midiLearnable(learnTag, prop: WHParamProperty.wave.rawValue)
 			}
 			if let w = fit.width(2) {
 				field(.amp, width: w)

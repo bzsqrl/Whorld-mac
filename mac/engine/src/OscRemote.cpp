@@ -158,6 +158,21 @@ struct Table {
 			inputs.push_back({path, iTarget, -1});
 			byPath[path] = {iTarget, -1};
 		}
+		// Mac addition (2026-12-08): the extra oscillators' columns, after
+		// their control's address: /w/m/sp/a (Speed's amplitude), /w/hue/f,
+		// and a global's with g: /w/p/lw/ga (Line Width's global's)
+		for (int iTarget = MappingBase::TARGET_OSC_FIRST; iTarget < MappingBase::TARGETS; iTarget++) {
+			int	nOwner, iIndex;
+			MappingBase::GetOscTarget(iTarget, nOwner, iIndex);
+			std::string	base = nOwner == Patch::OSC_Master ? Path(std::string("m/") + kMasterCode[iIndex]) + "/"
+				: nOwner == Patch::OSC_Global ? Path(std::string("p/") + kParamCode[iIndex]) + "/g"
+				: Path("hue/");
+			for (int iProp = WhorldBase::PARAM_PROP_Wave; iProp <= WhorldBase::PARAM_PROP_PW; iProp++) {
+				std::string	path = base + kPropCode[iProp];
+				inputs.push_back({path, iTarget, iProp});
+				byPath[path] = {iTarget, iProp};
+			}
+		}
 	}
 };
 
@@ -222,7 +237,7 @@ OscRemote::Request OscRemote::Handle(const OscMessage& msg, MidiManager& midi)
 	if (iTarget < 0)
 		return req;	// not ours
 	req.iTarget = iTarget;
-	if (iTarget < PARAM_COUNT + MASTER_COUNT) {	// parameter or master property: needs a number
+	if (iTarget < PARAM_COUNT + MASTER_COUNT || MappingBase::IsOscTarget(iTarget)) {	// parameter, master property or oscillator: needs a number
 		if (!pArg)
 			return req;
 		double	f = pArg->Number();
@@ -290,6 +305,17 @@ bool OscRemote::StateValue(const Patch& doc, int iTarget, int iProp, OscArg& arg
 			return true;
 		}
 		return false;
+	}
+	int	nOwner, iIndex;
+	if (MappingBase::GetOscTarget(iTarget, nOwner, iIndex)) {	// Mac addition: the inverse of MidiManager::PushOscillator
+		if (!MappingBase::IsOscProperty(iProp))
+			return false;
+		double	f = doc.GetOscProp(nOwner, iIndex, iProp);
+		if (iProp == PARAM_PROP_Wave)
+			arg = OscArg::Int(static_cast<int>(f));
+		else
+			arg = OscArg::Float(MidiManager::OscNorm(nOwner, iIndex, iProp, f));
+		return true;
 	}
 	if (iTarget < PARAM_COUNT + MASTER_COUNT) {
 		int	iMaster = iTarget - PARAM_COUNT;

@@ -181,7 +181,7 @@ final class KeyMap: ObservableObject {
 			Choice(target: WHMappingInfo.targetTag(WHControls.param(forGlobal: $0)), prop: WHParamProperty.global.rawValue)
 		}
 		var master = (nParams..<(nParams + nMaster)).map { Choice(target: WHMappingInfo.targetTag($0), prop: 0) }
-		let misc = ((nParams + nMaster)..<WHMappingInfo.targetCount)
+		let misc = ((nParams + nMaster)..<WHMappingInfo.oscTargetFirst)	// not the oscillators' (2026-12-08)
 			.filter { WHMappingInfo.targetIsRange($0) && WHMappingInfo.targetTag($0) != "Patch" }	// not a value
 			.map { Choice(target: WHMappingInfo.targetTag($0), prop: 0) }
 		master += misc.filter { $0.target == "Hue" }
@@ -233,7 +233,7 @@ final class KeyMap: ObservableObject {
 	nonisolated static func name(target: String, prop: Int) -> String {
 		let i = WHMappingInfo.target(forTag: target)
 		guard i >= 0 else { return target + " (unknown)" }
-		if WHMappingInfo.targetHasProperty(i) {
+		if WHMappingInfo.targetHasProperty(i) && i < WHMappingInfo.paramTargetCount {
 			let p = WHParamProperty(rawValue: prop) ?? .val
 			let base = WHControls.paramName(i)
 			return p == .val ? base : base + " " + WHControls.paramPropertyName(p.rawValue)

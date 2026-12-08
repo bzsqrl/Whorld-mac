@@ -49,7 +49,8 @@ public:
 		int		iProp;		// parameter column (PARAM_PROP_*), or -1
 	};
 	// Every address that controls something: one per target, and one per
-	// column of each parameter (Global only where the parameter has one).
+	// column of each parameter (Global only where the parameter has one) and
+	// of each extra oscillator (Wave, Amp, Freq, PW).
 	static const std::vector<Address>&	Inputs();
 	// The target an address controls, or -1 (with the shorthands too).
 	static int	Find(const std::string& sPath, int& iProp);

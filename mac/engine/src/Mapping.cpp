@@ -9,6 +9,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 #include "whorld/Mapping.h"
+#include "whorld/Patch.h"
 
 #include <algorithm>
 #include <cassert>
@@ -60,6 +61,42 @@ const int kMiscTargetType[MappingBase::MISC_TARGETS] = {
 	#include "whorld/MappingDef.h"
 };
 
+// Mac addition: the oscillator targets' tags and names, made once
+// ("SpeedOsc", "Speed Osc"; "HueOsc", "Hue Osc"; "LineWidthGlobalOsc",
+// "Line Width Global Osc": short, for MIDI Mapping's Target column)
+struct OscTargetText {
+	std::string	sTag[MappingBase::TARGETS - MappingBase::TARGET_OSC_FIRST];
+	std::string	sName[MappingBase::TARGETS - MappingBase::TARGET_OSC_FIRST];
+	OscTargetText()
+	{
+		for (int i = MappingBase::TARGET_OSC_FIRST; i < MappingBase::TARGETS; i++) {
+			int	nOwner, iIndex;
+			MappingBase::GetOscTarget(i, nOwner, iIndex);
+			std::string&	tag = sTag[i - MappingBase::TARGET_OSC_FIRST];
+			std::string&	name = sName[i - MappingBase::TARGET_OSC_FIRST];
+			switch (nOwner) {
+			case Patch::OSC_Master:
+				tag = std::string(WhorldBase::GetMasterInfo(iIndex).pszTag) + "Osc";
+				name = WhorldBase::GetMasterName(iIndex) + " Osc";
+				break;
+			case Patch::OSC_Global:
+				tag = std::string(WhorldBase::GetParamInfo(iIndex).pszTag) + "GlobalOsc";
+				name = WhorldBase::GetParamName(iIndex) + " Global Osc";
+				break;
+			default:
+				tag = "HueOsc";
+				name = "Hue Osc";
+			}
+		}
+	}
+};
+
+const OscTargetText& GetOscTargetText()
+{
+	static const OscTargetText	text;
+	return text;
+}
+
 template<class T> int SortCompareTpl(const T& a, const T& b)	// Globals.h
 {
 	if (a < b)
@@ -86,9 +123,40 @@ std::string MappingBase::GetEventName(int iEvent)
 	return kChanStatName[iEvent];
 }
 
+bool MappingBase::GetOscTarget(int iTarget, int& nOwner, int& iIndex)
+{
+	if (!IsOscTarget(iTarget))
+		return false;
+	int	i = iTarget - TARGET_OSC_FIRST;
+	if (i < MASTER_COUNT) {
+		nOwner = Patch::OSC_Master;
+		iIndex = i;
+	} else if (i == MASTER_COUNT) {
+		nOwner = Patch::OSC_Hue;
+		iIndex = 0;
+	} else {
+		nOwner = Patch::OSC_Global;
+		iIndex = MapGlobalToParam(i - MASTER_COUNT - 1);
+	}
+	return true;
+}
+
+int MappingBase::FindOscTarget(int nOwner, int iIndex)
+{
+	if (!Patch::IsValidOsc(nOwner, iIndex))
+		return -1;
+	switch (nOwner) {
+	case Patch::OSC_Master: return TARGET_OSC_FIRST + iIndex;
+	case Patch::OSC_Global: return TARGET_OSC_FIRST + MASTER_COUNT + 1 + MapParamToGlobal(iIndex);
+	default: return TARGET_HueOsc;
+	}
+}
+
 const char* MappingBase::GetTargetTag(int iTarget)
 {
 	assert(IsValidTarget(iTarget));
+	if (IsOscTarget(iTarget))
+		return GetOscTargetText().sTag[iTarget - TARGET_OSC_FIRST].c_str();
 	if (iTarget < PARAM_COUNT)
 		return GetParamInfo(iTarget).pszTag;
 	iTarget -= PARAM_COUNT;
@@ -100,6 +168,8 @@ const char* MappingBase::GetTargetTag(int iTarget)
 std::string MappingBase::GetTargetName(int iTarget)
 {
 	assert(IsValidTarget(iTarget));
+	if (IsOscTarget(iTarget))
+		return GetOscTargetText().sName[iTarget - TARGET_OSC_FIRST];
 	if (iTarget < PARAM_COUNT)
 		return GetParamName(iTarget);
 	iTarget -= PARAM_COUNT;
@@ -112,7 +182,7 @@ int MappingBase::GetTargetType(int iTarget)
 {
 	assert(IsValidTarget(iTarget));
 	// parameters and master properties are zero-initialized: TT_RANGE
-	if (iTarget < PARAM_COUNT + MASTER_COUNT)
+	if (iTarget < PARAM_COUNT + MASTER_COUNT || IsOscTarget(iTarget))	// Mac: the oscillators' too
 		return TT_RANGE;
 	return kMiscTargetType[iTarget - PARAM_COUNT - MASTER_COUNT];
 }
@@ -225,6 +295,8 @@ void Mapping::Read(const IniFile& fIn, const std::string& sSection)
 		sTag = fIn.GetString(sSection, RK_MAPPING_PROPERTY);
 		m_iProp = FindParamPropByTag(sTag.c_str());
 		STAY_POSITIVE(m_iProp);	// avoid downstream range error
+		if (IsOscTarget(m_iTarget) && !IsOscProperty(m_iProp))	// Mac: an oscillator has no Val or Global
+			m_iProp = PARAM_PROP_Amp;
 	} else {	// target doesn't have a property
 		m_iProp = PARAM_PROP_Val;	// set property to reasonable default
 	}

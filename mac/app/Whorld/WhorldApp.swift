@@ -520,6 +520,17 @@ final class AppModel: ObservableObject {
 			midiPending.master.insert(Int(value))
 			scheduleMidiRefresh()
 			showMaster(Int(value))
+		case 15:	// an extra oscillator's column (owner, index, column), from a mapping or OSC
+			guard let owner = WHOscOwner(rawValue: Int(value >> 16)),
+				let prop = WHParamProperty(rawValue: Int(value & 0xff)) else { return }
+			let index = Int(value >> 8 & 0xff)
+			switch owner {
+			case .master: midiPending.master.insert(index)
+			case .global: midiPending.params.insert(index)
+			default: midiPending.main = true
+			}
+			scheduleMidiRefresh()
+			showOsc(owner, index, prop)
 		default:	// 0: main properties or draw mode; 1: pause
 			midiPending.main = true
 			scheduleMidiRefresh()
@@ -961,6 +972,11 @@ final class AppModel: ObservableObject {
 		}
 		engine.setOscValue(value, owner: owner, index: index, property: prop)
 		oscChanged(owner, index)
+		showOsc(owner, index, prop)
+	}
+
+	/// the readout: an oscillator's column and its value
+	func showOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty) {
 		let v = engine.oscValue(owner, index: index, property: prop)
 		let shown = prop == .wave ? WHControls.waveformName(Int(v)) : paramText(v, oscControl(owner, index, prop))
 		let short = prop == .amp ? "Amp" : prop == .freq ? "Freq" : prop == .PW ? "PW" : "Wave"

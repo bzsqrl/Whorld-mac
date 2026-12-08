@@ -11,6 +11,7 @@
 #include "whorld/WhorldEngine.h"
 #include "whorld/Controls.h"
 #include "whorld/HLS.h"
+#include "whorld/MidiManager.h"	// OscCmdUnpack
 #include "whorld/Random.h"
 #include "whorld/Round.h"
 
@@ -1953,6 +1954,13 @@ void WhorldEngine::OnRenderCommand(const RenderCmd& cmd)
 		break;
 	case RC_ROTATE_HUE:	// Mac addition
 		OnRotateHue(cmd.m_prop.dblVal);
+		break;
+	case RC_SET_OSC:	// Mac addition: an extra oscillator's column (MIDI, OSC)
+		{
+			int	nOwner, iIndex, iProp;
+			MidiManager::OscCmdUnpack(cmd.m_nParam, nOwner, iIndex, iProp);
+			OnSetOscProp(nOwner, iIndex, iProp, cmd.m_prop.dblVal);
+		}
 		break;
 	case RC_SET_SNAPSHOT_SIZE:
 		OnSetSnapshotSize(cmd.m_prop.szVal);

@@ -75,11 +75,24 @@ checked). Update the "Where things stand" section when you stop again.
   `Panels.swift`); the bridge's `oscValue`/`setOscValue`. Tests:
   `ExtraOscillatorsAreWrittenOnlyWhenSet`, `ExtraOscillatorsMoveTheirControls`.
   Not yet tried by hand: typing in the new boxes, Undo on them, saving from
-  the app, a panel wide enough for Frequency and Pulse Width. **Next step,
-  agreed:** MIDI and OSC targets for these columns; playlists save MIDI
-  mappings by target number, so new targets must be added at the end, never
-  in between. Beat-locking (Modulation's oscillator sync) covers only the
-  parameters' oscillators.
+  the app, a panel wide enough for Frequency and Pulse Width. Beat-locking
+  (Modulation's oscillator sync) covers only the parameters' oscillators.
+- **MIDI and OSC for those oscillators** (uncommitted, 2026-12-08): one
+  target per oscillator (`SpeedOsc` "Speed Osc", `HueOsc`,
+  `LineWidthGlobalOsc` "Line Width Global Osc"), after every other target
+  (`MappingBase::TARGET_OSC_FIRST`, `IsOscTarget`, `GetOscTarget`,
+  `FindOscTarget`), the column as the mapping's property (Wave, Amp, Freq,
+  PW only; Value or Global read back as Amp). Saved by tag in
+  `[MacMapping]`. MIDI pushes `RC_SET_OSC` (the render thread at once) and
+  posts `OSC_CHANGE` (the document; the app's handler kind 15). Scaling in
+  `MidiManager::OscDenorm`/`OscNorm`: Amp at 1 swings as wide as the
+  control's slider (Hue 360 degrees), Freq 0 to 1 Hz, PW 0 to 1. OSC:
+  `/w/m/sp/a`, `/w/hue/f`, `/w/p/lw/gw`. MIDI Mapping's Target menu has an
+  Oscillators section; MIDI Learn works on the columns; Key Map leaves them
+  out. Fixed on the way: the oscillator boxes didn't redraw for changes
+  made elsewhere (MIDI, OSC, Undo). Tests `OscillatorTargets`,
+  `OscillatorAddressesActAndComeBack`. Checked in a test copy over OSC and
+  with a playlist holding two such mappings; not yet with a MIDI device.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing

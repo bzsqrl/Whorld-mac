@@ -63,6 +63,9 @@ void Apply(Patch& doc, const MidiManager::Post& post)
 	case Post::SET_DRAW_MODE:
 		doc.m_main.nDrawMode = (doc.m_main.nDrawMode & ~post.nMask) | (post.nValue & post.nMask);
 		break;
+	case Post::OSC_CHANGE:	// Mac addition
+		doc.SetOscProp(post.iVal, post.iParam, post.iProp, post.fVal);
+		break;
 	default:
 		break;
 	}
@@ -160,7 +163,10 @@ TEST(EveryMidiTargetHasAnAddress) {
 		CHECK_EQ(iProp, a.iProp);
 	}
 	for (int t = 0; t < MB::TARGETS; t++) {
-		if (MB::TargetHasProperty(t)) {
+		if (MB::IsOscTarget(t)) {	// an oscillator: Wave, Amp, Freq, PW
+			for (int p = 0; p < WhorldBase::PARAM_PROP_COUNT; p++)
+				CHECK_EQ(covered.count({t, p}) == 1, MB::IsOscProperty(p));
+		} else if (MB::TargetHasProperty(t)) {
 			for (int p = 0; p < WhorldBase::PARAM_PROP_COUNT; p++) {
 				bool	bHas = p != WhorldBase::PARAM_PROP_Global || WhorldBase::MapParamToGlobal(t) >= 0;
 				CHECK_EQ(covered.count({t, p}) == 1, bHas);
@@ -175,6 +181,45 @@ TEST(EveryMidiTargetHasAnAddress) {
 	CHECK_EQ(OscRemote::Find("/w/m/fd", iProp), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_Fade);
 	CHECK_EQ(OscRemote::Find("/w/movie/record", iProp), int(MappingBase::TARGET_RecordMovie));	// Phase 10.4
 	CHECK_EQ(OscRemote::Find("/w/nope", iProp), -1);
+	// the extra oscillators' (2026-12-08)
+	CHECK_EQ(OscRemote::Find("/w/m/sp/a", iProp), int(MB::TARGET_SpeedOsc));
+	CHECK_EQ(iProp, int(WhorldBase::PARAM_PROP_Amp));
+	CHECK_EQ(OscRemote::Find("/w/hue/f", iProp), int(MB::TARGET_HueOsc));
+	CHECK_EQ(iProp, int(WhorldBase::PARAM_PROP_Freq));
+	CHECK_EQ(OscRemote::Find("/w/p/lw/gw", iProp), int(MB::TARGET_LineWidthGlobalOsc));
+	CHECK_EQ(iProp, int(WhorldBase::PARAM_PROP_Wave));
+	CHECK_EQ(OscRemote::Find("/w/p/rg/gw", iProp), -1);	// Ring Growth has no global
+}
+
+TEST(OscillatorAddressesActAndComeBack) {
+	RecordingSink	sink;
+	MidiManager	midi(sink);
+	Patch	doc;
+	doc.SetDefaults();
+	int	n = 0;
+	for (const auto& a : OscRemote::Inputs()) {
+		if (!MB::IsOscTarget(a.iTarget))
+			continue;
+		n++;
+		bool	bWave = a.iProp == WhorldBase::PARAM_PROP_Wave;
+		OscArg	in = bWave ? OscArg::Int(3) : OscArg::Float(0.375);
+		sink.Clear();
+		auto	req = OscRemote::Handle(Msg(a.path, {in}), midi);
+		CHECK(req.type == OscRemote::Request::DISPATCHED);
+		CHECK(sink.cmds.size() == 1 && sink.cmds[0].m_nCmd == uint32_t(WhorldBase::RC_SET_OSC));
+		CHECK(sink.posts.size() == 1 && sink.posts[0].type == MidiManager::Post::OSC_CHANGE);
+		for (const auto& post : sink.posts)
+			Apply(doc, post);
+		OscArg	out;
+		CHECK(OscRemote::StateValue(doc, a.iTarget, a.iProp, out));
+		if (bWave)
+			CHECK(out.type == OscArg::INT && out.i == 3);
+		else
+			CHECK_NEAR(out.f, 0.375, 1e-9);
+	}
+	CHECK_EQ(n, (WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT) * 4);
+	// Hue's amplitude at 0.375 of the most, 180 degrees each way (all 360)
+	CHECK_NEAR(doc.GetOscProp(Patch::OSC_Hue, 0, WhorldBase::PARAM_PROP_Amp), 0.375 * 180, 1e-9);
 }
 
 TEST(ValuesActAsMidiAndComeBack) {

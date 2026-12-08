@@ -135,6 +135,8 @@ static NSString *ToNS(const std::string& s)
 + (NSString *)targetTag:(NSInteger)i { return ToNS(whorld::MappingBase::GetTargetTag((int)i)); }
 + (NSInteger)targetForTag:(NSString *)tag { return whorld::MappingBase::FindTargetTag(tag.UTF8String ?: ""); }
 + (BOOL)targetIsRange:(NSInteger)i { return whorld::MappingBase::GetTargetType((int)i) == whorld::MappingBase::TT_RANGE; }
++ (NSInteger)oscTargetFirst { return whorld::MappingBase::TARGET_OSC_FIRST; }
++ (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index { return whorld::MappingBase::FindOscTarget((int)owner, (int)index); }
 + (WHMappingData)defaultMapping
 {
 	whorld::Mapping	m;
@@ -2108,6 +2110,14 @@ static NSString *SourceName(MIDIEndpointRef src)
 		_modified = YES;
 		if (_midiHandler)
 			_midiHandler(6, (uint32_t)post.iProp);
+		return;
+	case Post::OSC_CHANGE:	// Mac addition: an extra oscillator's column
+		if (whorld::Patch::IsValidOsc(post.iVal, post.iParam)) {
+			_doc.SetOscProp(post.iVal, post.iParam, post.iProp, post.fVal);
+			_modified = YES;
+			if (_midiHandler)	// owner, index and column
+				_midiHandler(15, (uint32_t)post.iVal << 16 | (uint32_t)post.iParam << 8 | (uint32_t)post.iProp);
+		}
 		return;
 	case Post::MAIN_PROP_CHANGE:
 		{
