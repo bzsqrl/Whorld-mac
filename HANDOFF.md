@@ -19,12 +19,13 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last commit 7830b00). CI
+- **Branch `main`, clean and pushed** (last commit 9f45fee). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed through d620aa4; 7830b00 was still queued when this was
-  written. 71b90ef shows as failed only because GitHub found no macOS
-  runner for it ("not acquired by Runner", capacity) and cancelled the
-  job; be07b50, which contains it, passed.
+  passed through 5e809e7; 9f45fee was still queued when this was written.
+  71b90ef and 7830b00 show as failed only because GitHub found no macOS
+  runner for them ("not acquired by Runner", capacity) and cancelled the
+  job; the commits after each, which contain them, passed. Look at the
+  annotations before reading a red run as a broken build.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
   never committed, showed a new picture every other refresh (60 fps at
   120 Hz), the engine drawing the frame in between into a renderer that
@@ -53,7 +54,8 @@ checked). Update the "Where things stand" section when you stop again.
   them (6cb95c9); Automatic Quality's CPU time without waits for the GPU
   (812b08f); faster ring building in the Metal renderer, every step
   pixel-identical (71b90ef, be07b50, c23dc07, 7830b00; see "Frame rate
-  work").
+  work"); ring trimming and a minimum frame rate in Automatic Quality
+  (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee).
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
@@ -102,14 +104,26 @@ What was learned, so it isn't measured again:
   lower resolution when CPU-bound" was wrong (tried, lost frames), and
   judging each step by its result only churned while rings built up: both
   dropped.
-- **Advised against:** lowering Canvas or the Rings limit automatically
-  (changes what a patch is: rings vanish, Fade moves inward).
-- **Ideas not yet done, in the order suggested to the user:** remembering
-  the level each
-  patch settled at, to start there; ring trimming as an opt-in setting
-  (lowering the Rings limit gradually, through Fade, so outer rings fade
-  rather than vanish); heaviness marks in the patch lists; lower resolutions
-  or a third of the frame rate only if the user finds them acceptable.
+- **Ring trimming and a minimum frame rate** (d6335c9, the user's choices):
+  Automatic Quality's last kind of step caps the rings below the patch's
+  limit (`WhorldEngine::SetRingCap`: eases about a ring a frame, the rings
+  near the cap fade over 16 rings and go only once drawn faded out, raising
+  it lets new rings fill back; never saved, exports untouched, recordings
+  keep what was shown). On by default, no floor; placed before, between or
+  after the resolution steps (Settings > Performance > Automatic quality;
+  before a step it first stops at half the rings); undone in reverse.
+  Below the minimum frame rate (30 at first, 10 to 60; never above 90% of
+  the rate drawn) every step is taken at once and the cap lowered fast.
+  Settles a 1000-ring filled stress patch at 116 to 120 fps (curves 1 px,
+  50%, 790 rings). The new Settings group wasn't seen on screen by Claude:
+  the user should look. Canvas isn't lowered (it would move Fade inward).
+- **A hitch on every resolution step** (fixed in 9f45fee): each made a new
+  `MetalRenderer`, compiling its shaders again (94 and 77 ms stalls at 75%
+  and 50% under load). `MetalRenderer::Resize` now remakes only the
+  size's textures; a test checks it draws what a new renderer does.
+- **Ideas not yet done:** remembering the level each patch settled at, to
+  start there; heaviness marks in the patch lists; lower resolutions or a
+  third of the frame rate only if the user finds them acceptable.
 - **How it was measured:** a throwaway tool (not in the repository) linking
   `build-release`'s engine and renderer libraries, with an `IRenderer` that
   recorded each frame's ops and replayed them into `MetalRenderer`, timing
@@ -230,7 +244,14 @@ its settings (reading them is fine), never answer macOS permission prompts.
 - Perform Bar: `ContentView.swift` (`StripFeed`, the bar's items and tips).
 - Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
   `WHEngine.mm` (the steps, the half-second windows, the step-up
-  prediction); its default in `Preferences.swift`.
+  prediction, ring trimming's place and the minimum frame rate; the cap
+  reaches the engine through `_aqCapTarget` on the render thread); its
+  settings in `WhorldApp.swift` and Settings > Performance
+  (`Preferences.swift`); the engine's cap in `WhorldEngine.cpp`
+  (`SetRingCap`, `UpdateRingCap`, `RingKeep`), tested by
+  `RingTrimmingFadesRingsOutAndBack`. Resizing the Metal renderer:
+  `MetalRenderer::Resize`, used by the render loop's resize in
+  `WHEngine.mm`, tested by `MetalResizeMatchesANewRenderer`.
 - Ring building for the Metal renderer: `mac/renderer/gpu/Tessellator.cpp`
   (`FlattenFigure` with its `ClipRect` and `AddThinned`, `StrokeContours`,
   `SpanContours`), called from `MetalRenderer::Tessellate` with each
