@@ -44,7 +44,7 @@ enum Preferences {
 			"Render_fScale": 1.0,
 			"Render_bSmoothUpscale": true,
 			"Render_fCurveQuality": 1.0,
-			"Render_bAutoQuality": false,
+			"Render_bAutoQuality": true,	// on at first (the user's request, 2026-12-08)
 			"Rings_bFadeEased": true,
 			"Rings_bHueFromPatch": false,
 			"OSC_bEnabled": true,
