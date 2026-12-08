@@ -39,10 +39,7 @@ Run the engine tests after every engine change. Build the app after every change
 
 ## Website
 
-https://whorld.sqrl.biz lives in its own private repository, [bzsqrl/whorldsqrlbiz](https://github.com/bzsqrl/whorldsqrlbiz) (`~/whorldsqrlbiz`), served by a Cloudflare Worker. It was `site/` here until 2026-12-07 (published by a GitHub Pages workflow); it moved with its history, and this repository's GitHub Pages is off. That repository's `CLAUDE.md` covers the page itself. `docs/` here is the original Whorld's website from upstream: leave it alone.
-
-- `mac/tools/build_site_tour.py` builds the website's tour (`tour.html` and `img/tour/`) from the app's Help page `mac/app/Help/tour.html` (A First Tour of Whorld) and its pictures, writing into the website repository's `public/` folder (default `../whorldsqrlbiz/public`, or pass the folder). After editing the Help page, run it and commit the result in the website repository.
-- When features change, update the website too (in its repository). Never claim a feature the app doesn't have: take wording from the README and release notes.
+https://whorld.sqrl.biz is kept in its own repository, not here: this repository holds no website code or files (it was `site/` until 2026-12-07). Its tour page is built there from this repository's Help page `mac/app/Help/tour.html`, so the Help page stays the one source for the tour's words. When features change, the website needs updating too: say so to the user. `docs/` here is the original Whorld's website from upstream: leave it alone.
 
 ## Rules for porting
 

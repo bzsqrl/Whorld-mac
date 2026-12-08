@@ -17,17 +17,20 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-11-30)
+## Where things stand (2026-12-07)
 
-- **Branch `main`, clean, everything pushed** (last commit b592824). CI
+- **Branch `main`.** CI
   (`.github/workflows/mac.yml`) passes in all three jobs, engine-macos,
   engine-linux and app (which builds the DMG), for the first time since
   2026-11-24.
 - **Released:** `v1.0.0-rc.1` (2026-11-28, GitHub pre-release, signed and
   notarized DMG). The plan is 1.0.0 once the RC has had some use.
-- **On `main` but not yet released** (24 commits since `v1.0.0-rc.1`): the
-  website at whorld.sqrl.biz with its tour page; Help's "A First Tour of
-  Whorld"; Phase 10, the whole recording and video-export work: export
+- **The website moved out (2026-12-07).** whorld.sqrl.biz is kept in its own
+  repository; this one holds no website code (see "Website" in
+  `CLAUDE.md`). The site's tour page is built there from
+  `mac/app/Help/tour.html`.
+- **On `main` but not yet released** (since `v1.0.0-rc.1`): Help's "A First
+  Tour of Whorld"; Phase 10, the whole recording and video-export work: export
   without playing (10.1), the Record dialog (10.2), recorded sound and real
   time (10.3), in/out points, frame stepping, music, remote Record (10.4),
   the Movies panel and movie sound (10.5), seamless loops (10.6), HAP export
