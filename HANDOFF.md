@@ -19,9 +19,12 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, pushed** (last commit 812b08f). CI
+- **Branch `main`, clean and pushed** (last commit c23dc07). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed through 6cb95c9; 812b08f was still queued when this was written.
+  passed through be07b50; c23dc07 was still running when this was written.
+  71b90ef shows as failed only because GitHub found no macOS runner for it
+  ("not acquired by Runner", capacity) and cancelled the job; be07b50,
+  which contains it, passed.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
   never committed, showed a new picture every other refresh (60 fps at
   120 Hz), the engine drawing the frame in between into a renderer that
@@ -48,7 +51,8 @@ checked). Update the "Where things stand" section when you stop again.
   Since then, also unreleased: Automatic Quality on at first launch
   (f0b85bd); rings clipped to the screen before the Metal renderer builds
   them (6cb95c9); Automatic Quality's CPU time without waits for the GPU
-  (812b08f).
+  (812b08f); faster ring building in the Metal renderer, every step
+  pixel-identical (71b90ef, be07b50, c23dc07; see "Frame rate work").
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
@@ -61,10 +65,30 @@ What was learned, so it isn't measured again:
   rings fill, not the ring count. Rings that can't be seen are few on them.
 - **Many rings with a large Canvas and strong curves** (the user's stress
   test) cost per ring on the CPU: each ring's outline, and finding each
-  pixel row's span of each filled ring. Clipping to the screen (6cb95c9)
-  took a 1000-ring curved patch as lines from 17 to 45 fps, filled and
-  outlined from 8 to 13. What's left there is the per-row fill work for big
-  filled rings, every one of which crosses every row.
+  pixel row's span of each filled ring. Five pixel-identical changes to
+  `gpu/Tessellator.cpp` and `MetalRenderer::Tessellate`, each checked by
+  comparing full-screen frames of all 111 test and sample patches and two
+  stress patches, aliased and antialiased, with the previous code:
+  - clipping to the screen (6cb95c9): curve segments wholly off screen
+    become chords, stroke pieces that can't reach it are skipped;
+  - fills (71b90ef): each row's crossings clamped to pixel columns, left
+    ones only counted, right ones dropped, the rest sorted as integers; no
+    fan triangles for aliased fills (the box comes from the points);
+  - off-screen work (be07b50): edges wholly left of the screen flip a run
+    of rows' parity at once, ones wholly right are skipped; partly visible
+    curves thinned far off screen (a point goes only if the four segments
+    each side are outside the clip, kept points never move);
+  - (c23dc07) far stretches found by halving the curve on its control
+    points, so their points are never computed; each row's crossings
+    swept from the row above's order instead of sorted afresh.
+
+  Live, 1000 curved rings: as lines 17 to 120 fps (no missed refreshes),
+  filled and outlined 8 to 50 fps (CPU 20 ms, GPU 17 ms per frame). What's
+  left is mostly inherent: a big filled ring crossing the screen needs two
+  spans on each of its ~2,000 rows, millions per frame. Further ideas:
+  storing spans more compactly for the GPU (16 bytes each now); anything
+  approximate was avoided on purpose (the user cares about identical
+  pictures).
 - **Lower render scale helps the CPU too** in the app (about 26% less CPU on
   the stress patch at 50%), since fills are built row by row. So "don't
   lower resolution when CPU-bound" was wrong (tried, lost frames), and
@@ -72,8 +96,8 @@ What was learned, so it isn't measured again:
   dropped.
 - **Advised against:** lowering Canvas or the Rings limit automatically
   (changes what a patch is: rings vanish, Fade moves inward).
-- **Ideas not yet done, in the order suggested to the user:** making the
-  per-row fill work cheaper; remembering the level each
+- **Ideas not yet done, in the order suggested to the user:** remembering
+  the level each
   patch settled at, to start there; ring trimming as an opt-in setting
   (lowering the Rings limit gradually, through Fade, so outer rings fade
   rather than vanish); heaviness marks in the patch lists; lower resolutions
@@ -83,10 +107,11 @@ What was learned, so it isn't measured again:
   recorded each frame's ops and replayed them into `MetalRenderer`, timing
   CPU tessellation, encoding and GPU, and comparing last frames pixel for
   pixel. Warm up rings by running `Draw` into the recorder without
-  replaying (heavy patches otherwise take minutes). `kaleid` and
-  `swirligig` differ between any two runs (random elements): don't read
-  their differences as bugs. In the app, `WHORLD_STATS=1` prints the stats
-  line once a second on standard error.
+  replaying (heavy patches otherwise take minutes). To compare two builds,
+  save each frame as a PNG and use `whorld-render --compare` ("max 0" means
+  identical). `kaleid` and `swirligig` have random elements: two runs in
+  one process differ, while separate processes match. In the app,
+  `WHORLD_STATS=1` prints the stats line once a second on standard error.
 
 ## Open items
 
@@ -198,11 +223,12 @@ its settings (reading them is fine), never answer macOS permission prompts.
 - Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
   `WHEngine.mm` (the steps, the half-second windows, the step-up
   prediction); its default in `Preferences.swift`.
-- Clipping rings to the screen: `FlattenFigure` and `StrokeContours` in
-  `mac/renderer/gpu/Tessellator.cpp` (their `ClipRect`), called from
-  `MetalRenderer::Tessellate` with each figure's reach;
-  `WHORLD_MTL_ABLATE=32768` turns it off for comparisons; test
-  `ClippingChangesNothingOnTarget`.
+- Ring building for the Metal renderer: `mac/renderer/gpu/Tessellator.cpp`
+  (`FlattenFigure` with its `ClipRect` and `AddThinned`, `StrokeContours`,
+  `SpanContours`), called from `MetalRenderer::Tessellate` with each
+  figure's reach; `WHORLD_MTL_ABLATE=32768` turns clipping off for
+  comparisons; tests `ClippingChangesNothingOnTarget` and
+  `SpansOfHugeFiguresAreThePixelCentersInside`.
 - The Xcode project is generated: edit `mac/app/generate_project.py` and run
   it, rather than editing `project.pbxproj` by hand.
 - `test_metal` compares Metal with Core Graphics on every sample patch;
