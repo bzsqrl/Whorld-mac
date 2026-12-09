@@ -150,13 +150,14 @@ struct KeyCheatSheetView: View {
 	}
 
 	enum Kind: CaseIterable {
-		case shape, color, master, other
+		case shape, color, master, other, action
 		var title: String {
 			switch self {
 			case .shape: "Shape"
 			case .color: "Color"
 			case .master: "Master"
 			case .other: "Hue, origin"
+			case .action: "Press"
 			}
 		}
 		var tint: Color {
@@ -165,6 +166,7 @@ struct KeyCheatSheetView: View {
 			case .color: .pink
 			case .master: .orange
 			case .other: .green
+			case .action: .gray	// pressed, not held: apart from the controls' colors
 			}
 		}
 	}
@@ -173,6 +175,7 @@ struct KeyCheatSheetView: View {
 		"Bk Hue", "Bk Lightness", "Bk Saturation", "Bk Alpha"]
 
 	static func kind(_ b: KeyBinding) -> Kind {
+		if b.keyAction != nil { return .action }
 		guard let t = b.targetIndex else { return .other }
 		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
 		if t < nParams { return colorParams.contains(WHControls.paramName(t)) ? .color : .shape }
@@ -182,14 +185,14 @@ struct KeyCheatSheetView: View {
 
 	var body: some View {
 		let s = scale
-		let byKey = Dictionary(map.bindings.filter { !$0.key.isEmpty && $0.targetIndex != nil }.map { ($0.key, $0) },
+		let byKey = Dictionary(map.bindings.filter { !$0.key.isEmpty && $0.isUsable }.map { ($0.key, $0) },
 			uniquingKeysWith: { a, _ in a })
 		let onGrid = Set(Self.rows.flatMap(\.keys))
-		let others = map.bindings.filter { !$0.key.isEmpty && $0.targetIndex != nil && !onGrid.contains($0.key) }
+		let others = map.bindings.filter { !$0.key.isEmpty && $0.isUsable && !onGrid.contains($0.key) }
 		VStack(alignment: .leading, spacing: Self.gap * s) {
 			HStack(spacing: 14 * s) {
 				Text("Key Map").font(.system(size: 17 * s, weight: .bold))
-				Text("Hold a key over the picture and swipe").font(.system(size: 13 * s)).foregroundStyle(.secondary)
+				Text("Hold a key over the picture and swipe; press a gray one").font(.system(size: 13 * s)).foregroundStyle(.secondary)
 				Spacer(minLength: 0)
 				ForEach(Kind.allCases, id: \.self) { k in
 					HStack(spacing: 4 * s) {
@@ -227,7 +230,7 @@ struct KeyCheatSheetView: View {
 				.font(.system(size: 13 * s, weight: .bold, design: .monospaced))
 				.foregroundStyle(b == nil && !isSheetKey ? .tertiary : .primary)
 			if let b {
-				Text(b.displayName)
+				Text(b.keyAction?.shortTitle ?? b.displayName)
 					.font(.system(size: 10.5 * s, weight: .medium))
 					.lineLimit(2).minimumScaleFactor(0.7)
 					.multilineTextAlignment(.leading)

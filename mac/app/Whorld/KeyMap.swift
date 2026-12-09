@@ -8,7 +8,8 @@
 // any later version. See the LICENSE file at the repository root.
 
 // The key map (new in the Mac port): which key, held over the picture,
-// makes scrolling move which control (OutputKeys in WhorldApp.swift). Kept
+// makes scrolling move which control (OutputKeys.swift), and which key,
+// pressed over the picture, does an action (KeyAction). Kept
 // in Whorld's settings, not in patches or playlists; edited in the Key Map
 // window (Window > Key Map...).
 
@@ -16,15 +17,18 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A key and the control it moves. Targets are stored by their mapping tag
-/// (as playlists store MIDI mappings), so the map survives changes to the
-/// order of targets.
+/// A key and the control it moves, or the action it does. Targets are
+/// stored by their mapping tag (as playlists store MIDI mappings), so the
+/// map survives changes to the order of targets. An action row (2026-12-09)
+/// has `action` and an empty target: an older Whorld reads the file and
+/// finds a row with no control it knows, which it leaves alone.
 struct KeyBinding: Codable, Identifiable, Equatable {
 	var id = UUID()
 	var key: String		// the character the key types, lowercased; "" for none
-	var target: String	// MappingBase target tag, e.g. "RingSpacing", "Speed", "OriginX"
+	var target: String	// MappingBase target tag, e.g. "RingSpacing", "Speed", "OriginX"; "" for an action
 	var prop = 0		// a parameter target's column (WHParamProperty raw value)
 	var speed = 1.0		// times the usual step
+	var action: String?	// a KeyAction's raw value: the key does that instead (absent in older maps)
 
 	init(_ key: String, _ target: String, _ prop: WHParamProperty = .val, speed: Double = 1) {
 		self.key = key
@@ -33,13 +37,29 @@ struct KeyBinding: Codable, Identifiable, Equatable {
 		self.speed = speed
 	}
 
+	init(_ key: String, action: KeyAction) {
+		self.init(key, "")
+		self.action = action.rawValue
+	}
+
+	/// the control it moves: none for an action row
 	var targetIndex: Int? {
+		guard action == nil else { return nil }
 		let i = WHMappingInfo.target(forTag: target)
 		return i >= 0 ? i : nil
 	}
 
+	/// the action it does, if it's an action row this Whorld knows
+	var keyAction: KeyAction? { action.flatMap(KeyAction.init(rawValue:)) }
+
+	/// a control or an action this Whorld knows
+	var isUsable: Bool { targetIndex != nil || keyAction != nil }
+
 	/// as the Key Map and the readout show it
-	var displayName: String { KeyMap.name(target: target, prop: prop) }
+	var displayName: String {
+		if let action { return keyAction?.title ?? action + " (unknown)" }
+		return KeyMap.name(target: target, prop: prop)
+	}
 
 	/// as the Key column shows it
 	var keyLabel: String { key.isEmpty ? "—" : key.uppercased() }
@@ -104,6 +124,12 @@ final class KeyMap: ObservableObject {
 		return bindings.first { $0.key == key && $0.targetIndex != nil }
 	}
 
+	/// the action a key does, if it's in the map
+	func action(for key: String) -> KeyAction? {
+		guard !key.isEmpty else { return nil }
+		return bindings.first { $0.key == key && $0.keyAction != nil }?.keyAction
+	}
+
 	/// Gives a row a key; a row that had the key loses it (and says so)
 	func assign(_ key: String, to id: KeyBinding.ID) {
 		notice = nil
@@ -146,7 +172,12 @@ final class KeyMap: ObservableObject {
 
 	/// The starting map (approved 2026-11-12): the trial keys kept, the top
 	/// letter row ring shape, the home row color (with mnemonic Master keys),
-	/// the bottom row Master then background, digits curves and the origin.
+	/// the bottom row Master then background. Since 2026-12-09 (the user's
+	/// design) the digits, Minus and Equals are actions, each what the same
+	/// key does with Command (Image menu); the curves and shears moved to
+	/// ; ' ] \, and Origin X and Y have no key (pressing and dragging on the
+	/// picture moves the origin). A saved map keeps its keys: only a new one,
+	/// or Restore Defaults, starts with these.
 	static let standard: [KeyBinding] = [
 		KeyBinding("q", "RingSpacing"), KeyBinding("w", "LineWidth"), KeyBinding("e", "RingGrowth"),
 		KeyBinding("r", "Rings"), KeyBinding("t", "PolySides"), KeyBinding("y", "StarFactor"),
@@ -159,8 +190,12 @@ final class KeyMap: ObservableObject {
 		KeyBinding("v", "Copies"), KeyBinding("b", "Tempo"), KeyBinding("n", "Spread"),
 		KeyBinding("m", "BkHue"), KeyBinding(",", "BkLightness"), KeyBinding(".", "BkSaturation"),
 		KeyBinding("/", "BkAlpha"),
-		KeyBinding("1", "EvenCurve"), KeyBinding("2", "OddCurve"), KeyBinding("3", "EvenShear"),
-		KeyBinding("4", "OddShear"), KeyBinding("9", "OriginX"), KeyBinding("0", "OriginY"),
+		KeyBinding(";", "EvenCurve"), KeyBinding("'", "OddCurve"), KeyBinding("]", "EvenShear"),
+		KeyBinding("\\", "OddShear"), KeyBinding("", "OriginX"), KeyBinding("", "OriginY"),
+		KeyBinding("1", action: .fill), KeyBinding("2", action: .outline), KeyBinding("3", action: .xray),
+		KeyBinding("4", action: .mirror), KeyBinding("5", action: .convex), KeyBinding("6", action: .reverse),
+		KeyBinding("7", action: .invertColor), KeyBinding("8", action: .rotateHue), KeyBinding("9", action: .loopHue),
+		KeyBinding("0", action: .randomPhase), KeyBinding("-", action: .originCenter), KeyBinding("=", action: .originDrag),
 	]
 
 	// MARK: Targets
@@ -226,20 +261,25 @@ struct KeyMapView: View {
 		VStack(spacing: 0) {
 			Table($map.bindings, selection: $selection) {
 				TableColumn("Key") { $b in
-					KeyCaptureButton(id: b.id, label: b.keyLabel)
+					KeyCaptureButton(id: b.id, label: b.key.isEmpty ? "" : b.keyLabel)
 				}
 				.width(min: 60, ideal: 70, max: 90)
 				TableColumn("Control") { $b in
 					ControlMenu(binding: $b)
 				}
 				TableColumn("Speed") { $b in
-					Picker("", selection: $b.speed) {
-						ForEach([0.25, 0.5, 1, 2, 4], id: \.self) { s in
-							Text("×\(s.formatted())").tag(s)
+					if b.action != nil {
+						Text("—").foregroundStyle(.tertiary)	// an action has no speed
+							.hoverTip("An action key fires once on the press, so it has no speed")
+					} else {
+						Picker("", selection: $b.speed) {
+							ForEach([0.25, 0.5, 1, 2, 4], id: \.self) { s in
+								Text("×\(s.formatted())").tag(s)
+							}
 						}
+						.labelsHidden()
+						.accessibilityLabel("Speed")
 					}
-					.labelsHidden()
-					.accessibilityLabel("Speed")
 				}
 				.width(min: 70, ideal: 80, max: 100)
 			}
@@ -282,17 +322,30 @@ struct KeyMapView: View {
 }
 
 /// The Control cell: the controls a key can move, in the panels' groups
-/// and order (ControlCatalog), each a submenu of its columns, the key's checked
+/// and order (ControlCatalog), each a submenu of its columns, then the
+/// actions a key can do; the key's checked
 private struct ControlMenu: View {
 	@Binding var binding: KeyBinding
 
 	var body: some View {
+		let isAction = binding.action != nil
 		let current = PanelControl.from(target: WHMappingInfo.target(forTag: binding.target), prop: binding.prop)
 		Menu {
-			CatalogMenuItems(columns: KeyMap.columns, isCurrent: { c, col in c == current.control && col == current.column }) { c, col in
+			CatalogMenuItems(columns: KeyMap.columns, isCurrent: { c, col in !isAction && c == current.control && col == current.column }) { c, col in
 				let t = c.target(col)
+				binding.action = nil
 				binding.target = WHMappingInfo.targetTag(t.target)
 				binding.prop = t.prop
+			}
+			Section("Actions (on the press)") {
+				ForEach(KeyAction.allCases, id: \.self) { a in
+					Toggle(a.title, isOn: Binding(get: { binding.keyAction == a }, set: { _ in
+						binding.action = a.rawValue
+						binding.target = ""
+						binding.prop = 0
+						binding.speed = 1
+					}))
+				}
 			}
 		} label: {
 			Text(binding.displayName)
@@ -385,8 +438,10 @@ private struct KeyCaptureButton: View {
 		Button {
 			map.capturing = capturing ? nil : id
 		} label: {
-			Text(capturing ? "Press a key" : label)
-				.font(capturing ? .caption : .body.monospaced().weight(.semibold))
+			// no key: "none", apart from the Minus key's "-" (an em dash looked like it)
+			Text(capturing ? "Press a key" : label.isEmpty ? "none" : label)
+				.font(capturing || label.isEmpty ? .caption : .body.monospaced().weight(.semibold))
+				.foregroundStyle(label.isEmpty && !capturing ? .secondary : .primary)
 				.frame(minWidth: 44)
 		}
 		.buttonStyle(.bordered)	// looks clickable, and takes the click from the table row
@@ -419,5 +474,101 @@ final class ViewAnchor {
 			return v
 		}
 		func updateNSView(_ v: NSView, context: Context) { anchor.view = v }
+	}
+}
+
+// MARK: Actions
+
+/// What an action key does (the user's design, 2026-12-09): pressed with the
+/// pointer over the picture or the swipe pad, a key with an action does it
+/// once, on the press, as the menu item the same key has with Command (the
+/// digits, Minus and Equals at first). With Shift, Origin Center's key is
+/// Park and Origin Drag's is Random, as the menu's Shift-Command keys.
+/// Settings > Input > Action keys turns them off. (OutputKeys.takes)
+enum KeyAction: String, CaseIterable {
+	case fill, outline, xray, mirror, convex, reverse, invertColor, rotateHue, loopHue, randomPhase
+	case originCenter, originDrag, originPark, originRandom
+	case clear, pause, zoomCenter, antialiasing, audioModulation, snapshotPrevious, snapshotNext
+
+	/// the Properties chip it's the same as
+	private var item: PropItem? {
+		switch self {
+		case .fill: .fill
+		case .outline: .outline
+		case .xray: .xor
+		case .mirror: .mirror
+		case .convex: .convex
+		case .reverse: .reverse
+		case .invertColor: .invertColor
+		case .rotateHue: .rotateHue
+		case .loopHue: .loopHue
+		case .randomPhase: .randomPhase
+		case .clear: .clear
+		case .pause: .pause
+		case .zoomCenter: .zoomCenter
+		case .antialiasing: .antialiasing
+		default: nil
+		}
+	}
+
+	/// as the Key Map lists it
+	var title: String {
+		switch self {
+		case .originCenter: "Origin Center (⇧ Park)"
+		case .originDrag: "Origin Drag (⇧ Random)"
+		case .originPark: "Origin Park"
+		case .originRandom: "Origin Random"
+		case .audioModulation: "Audio Modulation"
+		case .snapshotPrevious: "Previous Snapshot"
+		case .snapshotNext: "Next Snapshot"
+		default: item?.name ?? rawValue
+		}
+	}
+
+	/// as the cheat sheet's key shows it
+	var shortTitle: String {
+		switch self {
+		case .originCenter: "Center ⇧Park"
+		case .originDrag: "Drag ⇧Random"
+		case .originPark: "Park"
+		case .originRandom: "Random"
+		case .audioModulation: "Audio Mod"
+		case .snapshotPrevious: "Prev Snap"
+		case .snapshotNext: "Next Snap"
+		default: item?.shortName ?? title
+		}
+	}
+
+	/// with Shift: the second of the menu's pair (Shift-Command-Minus is
+	/// Park, Shift-Command-Equals Random); nil: Shift does nothing
+	var shifted: KeyAction? {
+		switch self {
+		case .originCenter: .originPark
+		case .originDrag: .originRandom
+		default: nil
+		}
+	}
+
+	/// as its menu item does it, named in the Perform Bar's readout
+	@MainActor func perform(_ m: AppModel) {
+		switch self {
+		case .originCenter: m.originCenter()
+		case .originDrag: m.toggleOriginDrag()
+		case .originPark: m.setOriginMotion(.park)
+		case .originRandom: m.toggleOriginRandom()
+		case .audioModulation:
+			let map = ModMap.shared
+			map.switchOn(map.bypass)
+			StripFeed.shared.setReadout("Audio Modulation  " + (map.bypass ? "Off" : "On"))
+		case .snapshotPrevious: m.snapshotPrev()
+		case .snapshotNext: m.snapshotNext()
+		case .clear:
+			m.clear()
+			StripFeed.shared.setReadout("Clear")
+		case .pause:
+			m.togglePause()
+			StripFeed.shared.setReadout("Pause  " + (m.engine.paused ? "On" : "Off"))
+		default: item?.perform(m)
+		}
 	}
 }

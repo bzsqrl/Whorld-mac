@@ -84,6 +84,10 @@ enum Preferences {
 	/// as on Windows (SecondKeys)
 	static let functionKeysKey = "Input_bFunctionKeys"
 	static var functionKeys: Bool { defaults.object(forKey: functionKeysKey) as? Bool ?? true }
+	/// Settings > Input > Action keys (on at first; the user's choice,
+	/// 2026-12-09): the Key Map's action keys over the picture (KeyAction)
+	static let actionKeysKey = "Input_bActionKeys"
+	static var actionKeys: Bool { defaults.object(forKey: actionKeysKey) as? Bool ?? true }
 
 	/// a mouse wheel over a slider or number box, as Wheel sensitivity says
 	/// (1 at its default), with the modifiers as everywhere (ModifierLadder)
@@ -396,6 +400,7 @@ struct PreferencesView: View {
 	@AppStorage(ModifierLadder.coarseKey) private var ladderCoarse = ModifierLadder.defaults.coarse
 	@AppStorage(ModifierLadder.normalKey) private var ladderNormal = ModifierLadder.defaults.normal
 	@AppStorage(Preferences.functionKeysKey) private var functionKeys = true
+	@AppStorage(Preferences.actionKeysKey) private var actionKeys = true
 	@AppStorage("Export_sImageFolder") private var imageFolder = ""
 	@AppStorage(WhorldFolders.rootKey) private var whorldFolder = ""	// redraws when it changes
 	@AppStorage("Export_nImageWidth") private var imageWidth = 1920
@@ -723,13 +728,16 @@ struct PreferencesView: View {
 				} label: {
 					InfoLabel("Wheel sensitivity", info: "How far each click of a mouse wheel moves a value: over the picture (zoom, or a held key's control), on a slider, and in a number box. The modifiers (Modifier steps) scale it further on sliders, number boxes and a held key's control. Trackpad swipes have their own setting above.")
 				}
+				Toggle(isOn: $actionKeys) {
+					InfoLabel("Action keys", info: "With the pointer over the picture, a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Drag (⇧ Random), as with ⌘ in the Image menu. Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
+				}
 				Toggle(isOn: $functionKeys) {
 					InfoLabel("Function keys", info: "Windows Whorld's keys, each a single press: F2 Loop Hue, F3 Rotate Hue, F4 Invert Color, F5 Mirror, F6 Fill, F7 Outline, F8 XRay, F9 Random Phase, F11 full screen. Off, they do nothing in Whorld (the menus' ⌘ keys still work). On a Mac laptop, hold fn with them.")
 				}
 			} header: {
 				Text("Trackpad, mouse and keys")
 			} footer: {
-				Text("Swiping over the picture, the swipe pad, sliders and number boxes; and Windows Whorld's function keys.").font(.caption).foregroundStyle(.secondary)
+				Text("Swiping over the picture, the swipe pad, sliders and number boxes; the Key Map's action keys; and Windows Whorld's function keys.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			modifierSteps

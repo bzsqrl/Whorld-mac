@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture, Space, Delete, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys, Space, Delete, the cheat sheet key (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -255,6 +255,18 @@ final class OutputKeys {
 		if held != nil, code == heldCode {	// by key code: Shift turns [ into {
 			return true	// key repeat
 		}
+		// an action key (KeyAction; the user's design, 2026-12-09): on the
+		// press, once (its repeats taken, doing nothing), plain, or with
+		// Shift where the action has a second (Origin Center's Park); over
+		// the picture only, and not the numeric keypad's digits, left free
+		if let a = KeyMap.shared.action(for: key), !Self.keypadCodes.contains(code), Self.takesActionKeys() {
+			let shift = NSEvent.ModifierFlags.shift.rawValue
+			let fire: KeyAction? = modifiers == 0 ? a : modifiers == shift ? a.shifted : nil
+			if let fire {
+				if !isRepeat { fire.perform(AppModel.shared) }
+				return true
+			}
+		}
 		// not while the Key Map waits for a key (docked beside the picture,
 		// the pointer may be over it): the key is the new one, not a hold
 		// a hold starts plain, or with Shift or Option already down (the
@@ -290,6 +302,23 @@ final class OutputKeys {
 		default:
 			return true
 		}
+	}
+
+	/// the numeric keypad's digits and point (never action keys)
+	private static let keypadCodes: Set<CGKeyCode> = [65, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+
+	/// Whether an action key fires: Settings > Input > Action keys on, the
+	/// pointer over the picture or swipe pad, and not in a dialog or sheet,
+	/// while text is edited (a number box typing digits), in MIDI Learn mode,
+	/// or while the Key Map waits for a key.
+	private static func takesActionKeys() -> Bool {
+		guard Preferences.actionKeys, !AppModel.shared.midiLearn, NSApp.modalWindow == nil,
+			KeyMap.shared.capturing == nil else { return false }
+		if let w = NSApp.keyWindow {
+			if w.attachedSheet != nil || w.isSheet { return false }
+			if w.firstResponder is NSTextView || w.firstResponder is NSTextField { return false }
+		}
+		return pointerOverOutput()
 	}
 
 	/// the pointer is over a picture (WHRenderView), or the swipe pad standing
