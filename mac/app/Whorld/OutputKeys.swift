@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture and its action keys, Space, Delete, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys, Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -199,6 +199,21 @@ final class OutputKeys {
 			}
 			guard NSApp.modalWindow == nil, KeyMap.shared.capturing == nil else { return false }
 			if !isRepeat { AppModel.shared.clear() }
+			return true
+		}
+		// ? (Shift-/): View > Show Info Overlay (the user's choice,
+		// 2026-12-09; ⌥⌘` before), anywhere but in a dialog or while the Key
+		// Map waits for a key. Held, it toggles once. Text being edited
+		// still gets its ?, which the menu would otherwise take. Taken
+		// before the Key Map's holds, so / (Bk Alpha) held with Shift
+		// already down is this instead: press / first, then Shift.
+		if !up, key == "/", modifiers == NSEvent.ModifierFlags.shift.rawValue {
+			if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+				text.insertText("?", replacementRange: text.selectedRange())
+				return true
+			}
+			guard NSApp.modalWindow == nil, KeyMap.shared.capturing == nil else { return false }
+			if !isRepeat { AppModel.shared.showInfoOverlay.toggle() }
 			return true
 		}
 		if let taken = cueKeys(key: key, code: code, up: up, modifiers: modifiers) { return taken }

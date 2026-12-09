@@ -7,7 +7,7 @@
 // Software Foundation, either version 3 of the License, or (at your option)
 // any later version. See the LICENSE file at the repository root.
 
-// The info overlay (View > Show Info Overlay, ⌥⌘`; the user's request,
+// The info overlay (View > Show Info Overlay, ? (⌥⌘` until 2026-12-09); the user's request,
 // 2026-11-25): what the Perform Bar says, over the picture's bottom-left
 // corner, for learning the Key Map, watching performance and trying patches
 // full screen before a show. Off at launch, and turned off on entering full
