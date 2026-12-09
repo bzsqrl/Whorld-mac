@@ -19,17 +19,20 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit 35f303e). CI
+- **Branch `main`, clean and pushed** (last code commit 7acd585). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
   c35ff0e, fa848e3, 182fc50, e8d85e7, 6fb9647 and daf7865 (which
   carries c5ddb3d's code: c5ddb3d's own app job wasn't placed, its engine
   jobs passed), so everything up to ProRes 4444 alpha has been through it.
-  35f303e's run (dimmed controls) was queued when this was written. Runs
-  whose macOS job GitHub couldn't place ("not acquired by Runner",
+  35f303e (dimmed controls) and 0ba4620 haven't been through it: their
+  engine-macos jobs weren't placed (capacity); engine-linux passed.
+  7acd585's run (which carries both) was queued when this was written.
+  Runs whose macOS job GitHub couldn't place ("not acquired by Runner",
   capacity: 71b90ef, 7830b00, 9f45fee, dabe85d, 2516505's app job,
-  c5ddb3d's app job) show as failed without a test failing. Look
+  c5ddb3d's app job, 35f303e, 0ba4620) show as failed without a test
+  failing. Look
   at a red run's annotations before reading it as a broken build, and
   re-run it (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
@@ -71,7 +74,8 @@ checked). Update the "Where things stand" section when you stop again.
   a patch format addition); Geometry mode's items chosen in Settings
   (182fc50); Reset to 1.1 on the next beat (e8d85e7); ProRes 4444 with
   straight alpha (c5ddb3d); controls that do nothing now dimmed
-  (35f303e).
+  (35f303e); press and drag on the windowed picture moves the origin
+  (7acd585).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -269,6 +273,23 @@ checked). Update the "Where things stand" section when you stop again.
   Radius's oscillator on a stopped Square wave, then Amplitude 0). Not
   checked: hovering the tips; the color, background and Speed rules in
   the app; modulation rows excluding a control.
+- **Press and drag moves the origin in a window too** (7acd585, the
+  user's request): the picture in the Whorld window and the detached
+  window take the mouse button as full screen does (`RenderView` sets
+  `mouseButtonHandler` to `AppModel.outputMouse`: Origin Drag while held,
+  Park on release, one undo). A double-click still docks or detaches,
+  through `outputDoubleClick`, which undoes its first press (as the swipe
+  pad did). The user's choice: a click into a window that isn't key only
+  brings it forward, so `WHRenderView acceptsFirstMouse` is YES only for
+  the full-screen picture (panels in use on another display), and the
+  swipe pad no longer takes the first click either. Help's "Hold the mouse
+  button" item says so. Checked in a test copy: drags in the main and
+  detached windows, a double-click (origin kept), and first drags into a
+  non-key window on the detached picture and on the swipe pad (origin
+  kept; the second drag moved it). Not checked: Undo after a windowed
+  press (same code as full screen). Watch out when testing with synthetic
+  events: the test copy's floating Modulation and Key Map windows can sit
+  over the picture and swallow clicks (check what's under the point).
 - **Clear's shortcut:** the user is considering plain Delete instead of
   Shift-Delete (asked, then cancelled to think about it, 2026-12-09).
   Plain Delete was Clear 2026-11-21 to 11-25, moved for being pressed by
