@@ -19,16 +19,17 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit 5ffb2d0). CI
+- **Branch `main`, clean and pushed** (last code commit b36708d). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
   c35ff0e, fa848e3, 182fc50, e8d85e7, 6fb9647 and daf7865 (which
   carries c5ddb3d's code: c5ddb3d's own app job wasn't placed, its engine
   jobs passed) and a3d8ad2 (which carries 35f303e and 7acd585, whose own
-  engine-macos jobs were cancelled for capacity), so everything up to press
-  and drag on the windowed picture has been through it. 5ffb2d0's run
-  (action keys) was in progress when this was written.
+  engine-macos jobs were cancelled for capacity) and 157330e (which
+  carries 5ffb2d0, whose own app job was cancelled), so everything up to
+  the action keys has been through it. b36708d's run (the ? key) was in
+  progress when this was written.
   Runs whose macOS job GitHub couldn't place ("not acquired by Runner",
   capacity: 71b90ef, 7830b00, 9f45fee, dabe85d, 2516505's app job,
   c5ddb3d's app job, 35f303e, 0ba4620) show as failed without a test
@@ -75,7 +76,8 @@ checked). Update the "Where things stand" section when you stop again.
   (182fc50); Reset to 1.1 on the next beat (e8d85e7); ProRes 4444 with
   straight alpha (c5ddb3d); controls that do nothing now dimmed
   (35f303e); press and drag on the windowed picture moves the origin
-  (7acd585); action keys (5ffb2d0, a Key Map format addition).
+  (7acd585); action keys (5ffb2d0, a Key Map format addition); the Info
+  Overlay on ? (b36708d).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -318,6 +320,16 @@ checked). Update the "Where things stand" section when you stop again.
   when testing: the cmdkey helper can leave ⌘⌥ stuck in the HID state
   (flags 0x180000), which makes plain keys look like they don't fire;
   post key-ups for codes 55, 58, 56 and 59 first.
+- **Info Overlay on ? (Shift-/)** (b36708d, the user's choice,
+  2026-12-09; was ⌥⌘`): the View menu shows "?" (`keyboardShortcut("?",
+  modifiers: [])`), and `OutputKeys` takes Shift-/ first, as it does
+  Shift-Delete: anywhere but in a dialog or while the Key Map waits for a
+  key; a text view being edited gets the ? inserted instead. Taken before
+  the Key Map holds, so Shift then / no longer starts a coarse Bk Alpha
+  hold (press / first, then Shift). Help and tips updated; the tour
+  doesn't mention it. Checked in a test copy: over the picture (on), over
+  the panels (off), with a number box being edited (no toggle), and the
+  menu's label.
 - **Clear's shortcut:** the user is considering plain Delete instead of
   Shift-Delete (asked, then cancelled to think about it, 2026-12-09).
   Plain Delete was Clear 2026-11-21 to 11-25, moved for being pressed by
