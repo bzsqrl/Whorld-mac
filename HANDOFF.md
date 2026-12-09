@@ -19,16 +19,17 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit c5ddb3d). CI
+- **Branch `main`, clean and pushed** (last code commit 35f303e). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
-  c35ff0e, fa848e3, 182fc50, e8d85e7 and 6fb9647, so everything up to
-  Reset to 1.1 has been through it. c5ddb3d's run (ProRes 4444 alpha) was
-  in progress when this was written. Runs whose macOS job
-  GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
-  7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
-  test failing. Look
+  c35ff0e, fa848e3, 182fc50, e8d85e7, 6fb9647 and daf7865 (which
+  carries c5ddb3d's code: c5ddb3d's own app job wasn't placed, its engine
+  jobs passed), so everything up to ProRes 4444 alpha has been through it.
+  35f303e's run (dimmed controls) was queued when this was written. Runs
+  whose macOS job GitHub couldn't place ("not acquired by Runner",
+  capacity: 71b90ef, 7830b00, 9f45fee, dabe85d, 2516505's app job,
+  c5ddb3d's app job) show as failed without a test failing. Look
   at a red run's annotations before reading it as a broken build, and
   re-run it (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
@@ -69,7 +70,8 @@ checked). Update the "Where things stand" section when you stop again.
   oscillators switched off and on from the wave at a row's end (c35ff0e,
   a patch format addition); Geometry mode's items chosen in Settings
   (182fc50); Reset to 1.1 on the next beat (e8d85e7); ProRes 4444 with
-  straight alpha (c5ddb3d).
+  straight alpha (c5ddb3d); controls that do nothing now dimmed
+  (35f303e).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -237,6 +239,44 @@ checked). Update the "Where things stand" section when you stop again.
   Core Graphics; label and colors; fails without the fix). Help and the
   Format tooltip say ProRes 4444 keeps transparency. Not checked: Final
   Cut, Premiere, Resolume (none installed).
+- **Controls that do nothing now are dimmed** (35f303e, the user's
+  request and choice: dimming plus tips, all the cases). The rules are in
+  `mac/app/Whorld/ControlDependencies.swift`, following WhorldEngine.cpp:
+  Shear without its Curve (value and Global), Skew Angle without Skew
+  Radius (in Globals, its Global), Spread at Copies 1 and Copies at Spread
+  0, Rotate Speed without Ring Growth, Ring Growth/Rotate Speed/Color
+  Speed at Master Speed 0, ring color that can't be seen (Alpha 0,
+  Lightness 0 or 1, Saturation 0: Saturation, Lightness, Color Speed,
+  Hue), Color Speed with Loop Hue and Hue Span 0, Bk Hue/Bk Saturation
+  likewise, Line Width with Fill and no Outline, Outline without Fill
+  (the chip), Hue Span without Loop Hue, Tempo unless Origin is Random,
+  and an oscillator's columns at Amplitude 0 or switched off. Dimmed:
+  name (tertiary), slider and menus at `dimmedOpacity`, number boxes
+  through `NumberField`'s `dimmed` (the Pulse Width precedent); still
+  editable; the reason first in the name's tip (`withReason`). A control
+  dims only while what it depends on can't move: value, oscillator,
+  Global, audio modulation rows (on, not actions, amount not 0). **A
+  stopped oscillator (Frequency 0) sits at position 0** (`Resync`: Random
+  Phase doesn't move it) and still adds amp x its wave there (ramps -1/+1,
+  square and pulse +1, random its last value), so `OscillatorRest` reads
+  `sliderState` four times a second and publishes only changes; the rules
+  add that offset. Rows observe their controller's change counter by
+  reading it in the rule. Tip notes only (they depend on what's
+  happening): Pinwheel at Star 0 (bends the sides slightly, measured),
+  Trail, Damping, Zoom Center, Convex, Bk Alpha. Help: "Controls that
+  depend on others" (`#depends`). Checked in a test copy by screenshot
+  (cross_cvx; OSC: Fill, Origin Random, Spread, Loop Hue off; Skew
+  Radius's oscillator on a stopped Square wave, then Amplitude 0). Not
+  checked: hovering the tips; the color, background and Speed rules in
+  the app; modulation rows excluding a control.
+- **Clear's shortcut:** the user is considering plain Delete instead of
+  Shift-Delete (asked, then cancelled to think about it, 2026-12-09).
+  Plain Delete was Clear 2026-11-21 to 11-25, moved for being pressed by
+  accident in the panels. It already deletes text, removes patches in
+  the Patches and Playlist lists, deletes mappings (MIDI Mapping, and
+  `OutputKeys` in MIDI Learn) and clears a Key Map key while capturing;
+  Clear is in `Commands.swift` (Image menu), `OutputKeys.swift`,
+  `PropertyChips.swift` (the chip's key), Help's key table and tips.html.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
