@@ -112,7 +112,9 @@ bool ModRow::IsModulatable(int iTarget, int iProp)
 
 bool ModRow::IsOscillatorLock(int iTarget, int iProp)
 {
-	return iTarget >= 0 && iTarget < MappingBase::PARAM_COUNT && iProp == MappingBase::PARAM_PROP_Freq;
+	// a parameter's oscillator, or (Mac, 2026-12-08) a Master control's, Hue's or a global's
+	return ((iTarget >= 0 && iTarget < MappingBase::PARAM_COUNT) || MappingBase::IsOscTarget(iTarget))
+		&& iProp == MappingBase::PARAM_PROP_Freq;
 }
 
 std::vector<ModSync> ModRow::SyncsFromRows(const std::vector<ModRow>& aRow)
@@ -123,7 +125,10 @@ std::vector<ModSync> ModRow::SyncsFromRows(const std::vector<ModRow>& aRow)
 			continue;
 		ModSync	sync;
 		sync.bOn = row.bOn;
-		sync.iParam = row.iTarget;
+		if (MappingBase::IsOscTarget(row.iTarget))
+			sync.iOscTarget = row.iTarget;
+		else
+			sync.iParam = row.iTarget;
 		sync.fBeats = row.fLfoBeats;
 		sync.fPhase = row.fLfoPhase;
 		sync.fOffset = row.fOffset;
@@ -155,7 +160,8 @@ void Modulator::StepSyncs(const ModSources& src, double dt, ModOutput& out)
 	for (size_t i = 0; i < m_aSync.size(); i++) {
 		const ModSync&	sync = m_aSync[i];
 		SyncState&	st = m_aSyncState[i];
-		if (!sync.bOn || sync.iParam < 0 || sync.iParam >= MappingBase::PARAM_COUNT || !(sync.fBeats > 0)) {
+		bool	bExtra = MappingBase::IsOscTarget(sync.iOscTarget);
+		if (!sync.bOn || (!bExtra && (sync.iParam < 0 || sync.iParam >= MappingBase::PARAM_COUNT)) || !(sync.fBeats > 0)) {
 			st = SyncState();
 			continue;
 		}
@@ -174,8 +180,15 @@ void Modulator::StepSyncs(const ModSources& src, double dt, ModOutput& out)
 		if (!st.bKnown || m_bBypass)
 			continue;
 		double	fCycle = fShown / sync.fBeats + sync.fPhase;
-		out.aOscFreq[sync.iParam] = st.fTempo / 60 / sync.fBeats;
-		out.aOscCycle[sync.iParam] = fCycle - std::floor(fCycle) + 1;
+		double	fFreq = st.fTempo / 60 / sync.fBeats;
+		double	fAt = fCycle - std::floor(fCycle) + 1;
+		if (bExtra) {
+			out.aXOscFreq[sync.iOscTarget - MappingBase::TARGET_OSC_FIRST] = fFreq;
+			out.aXOscCycle[sync.iOscTarget - MappingBase::TARGET_OSC_FIRST] = fAt;
+		} else {
+			out.aOscFreq[sync.iParam] = fFreq;
+			out.aOscCycle[sync.iParam] = fAt;
+		}
 	}
 }
 

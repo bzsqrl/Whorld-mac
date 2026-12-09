@@ -1585,22 +1585,38 @@ void WhorldEngine::SyncExtraOscillators()
 	Sync(m_hueOscGen, m_oscHue);
 }
 
+// Locked to the beat (a Modulation row's Frequency target, as a
+// parameter's: LockOscillators): its frequency and clock set so the tick
+// ends at the beat's place in the cycle; unlocked, back to the patch's
+// frequency from where it is.
 void WhorldEngine::AdvanceExtraOscillators()
 {
-	auto	Advance = [this](Oscillator& osc, const OSC_ROW& row) {
+	auto	Advance = [this](Oscillator& osc, const OSC_ROW& row, int nOwner, int iIndex) {
+		int	iLock = MappingBase::FindOscTarget(nOwner, iIndex) - MappingBase::TARGET_OSC_FIRST;
+		double	fLockFreq = iLock >= 0 ? m_mod.aXOscFreq[iLock] : 0;
 		osc.SetTimerFreq(std::max(m_nFrameRate, uint32_t(1)));
-		if (osc.GetFreq() != row.fFreq)
-			osc.SetFreq(row.fFreq);	// keeps its phase
+		if (fLockFreq > 0 && m_nFrameRate > 0) {
+			osc.SetFreqSync(fLockFreq);
+			osc.SetClock(m_mod.aXOscCycle[iLock] / (fLockFreq / m_nFrameRate) - 1);
+			m_abXOscLocked[iLock] = true;
+		} else {
+			if (iLock >= 0 && m_abXOscLocked[iLock]) {
+				osc.SetFreq(row.fFreq);	// keeps its phase
+				m_abXOscLocked[iLock] = false;
+			}
+			if (osc.GetFreq() != row.fFreq)
+				osc.SetFreq(row.fFreq);	// keeps its phase
+		}
 		osc.SetClock(osc.GetClock() + 1);
 		return row.fAmp ? osc.GetVal() : 0.0;
 	};
 	for (int i = 0; i < MASTER_COUNT; i++)
-		m_aMasterOscOut[i] = Advance(m_aMasterOscGen[i], m_aMasterOsc[i]);
+		m_aMasterOscOut[i] = Advance(m_aMasterOscGen[i], m_aMasterOsc[i], OSC_Master, i);
 	for (int iGlobal = 0; iGlobal < GLOBAL_COUNT; iGlobal++) {
 		int	iParam = MapGlobalToParam(iGlobal);
-		m_aGlobalOscOut[iParam] = Advance(m_aGlobalOscGen[iParam], m_aGlobalOsc[iParam]);
+		m_aGlobalOscOut[iParam] = Advance(m_aGlobalOscGen[iParam], m_aGlobalOsc[iParam], OSC_Global, iParam);
 	}
-	m_fHueOscOut = Advance(m_hueOscGen, m_oscHue);
+	m_fHueOscOut = Advance(m_hueOscGen, m_oscHue, OSC_Hue, 0);
 }
 
 void WhorldEngine::OnSetOscProp(int nOwner, int iIndex, int iProp, double fVal)

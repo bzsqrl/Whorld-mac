@@ -305,6 +305,7 @@ protected:
 	bool	m_bModWasActive;	// last frame had modulation (so its end is applied)
 	bool	m_bLineWidthFloor = true;	// Mac: lines at least 1 pixel wide (SetLineWidthFloor)
 	bool	m_abOscLocked[PARAM_COUNT];	// the oscillator is locked to the beat (LockOscillators)
+	bool	m_abXOscLocked[MappingBase::OSC_TARGETS] = {};	// Mac: an extra oscillator is (AdvanceExtraOscillators)
 
 // Helpers
 	static double	Wrap(double fVal, double fLimit);

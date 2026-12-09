@@ -667,6 +667,59 @@ TEST(EngineLocksOscillators) {
 	CHECK_NEAR(eng->GetParamValues().fLineWidth, 5 + (fPhase * 2 - 1) * 2, 1e-9);
 }
 
+TEST(ExtraOscillatorsLockToo) {
+	// Mac (2026-12-08): a Frequency row on a Master control's, Hue's or a
+	// global's oscillator locks it as a parameter's
+	CHECK(ModRow::IsOscillatorLock(MB::TARGET_HueOsc, MB::PARAM_PROP_Freq));
+	CHECK(ModRow::IsOscillatorLock(MB::TARGET_ZoomOsc, MB::PARAM_PROP_Freq));
+	CHECK(!ModRow::IsOscillatorLock(MB::TARGET_ZoomOsc, MB::PARAM_PROP_Amp));
+	CHECK(!ModRow::IsModulatable(MB::TARGET_ZoomOsc, MB::PARAM_PROP_Freq));	// moves no control
+	ModRow	lock = MakeRow(ModSources::SRC_Bar, MB::TARGET_LineWidthGlobalOsc, 0, MB::PARAM_PROP_Freq);
+	lock.fLfoBeats = 4;
+	lock.fLfoPhase = 0.25;
+	auto	aSync = ModRow::SyncsFromRows({lock});
+	CHECK_EQ(aSync.size(), size_t(1));
+	if (aSync.size() == 1)
+		CHECK_EQ(aSync[0].iOscTarget, int(MB::TARGET_LineWidthGlobalOsc));
+	Modulator	m;
+	m.SetRows({lock});
+	m.SetSyncs(aSync);
+	ModSources	src;
+	src.bBeat = true;
+	src.fTempo = 120;
+	src.fBeatPos = 5;
+	ModOutput	out;
+	m.Step(src, 1.0 / 60, out);
+	int	i = MB::TARGET_LineWidthGlobalOsc - MB::TARGET_OSC_FIRST;
+	CHECK_NEAR(out.aXOscFreq[i], 0.5, 1e-12);
+	CHECK_NEAR(out.aXOscCycle[i], 1.5, 1e-12);
+	CHECK_EQ(out.aOscFreq[MB::PARAM_LineWidth], 0.0);	// not the parameter's own
+	// the engine: Hue's oscillator at the beat's place, then free again
+	auto	eng = MakeEngine();
+	Patch	p = StillPatch();
+	p.SetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Wave, Oscillator::RAMP_UP);
+	p.SetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Amp, 30);
+	p.SetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Freq, 0.1);
+	eng->OnSetPatch(p);
+	RunFrames(*eng, 3);
+	int	iHue = MB::TARGET_HueOsc - MB::TARGET_OSC_FIRST;
+	ModOutput	mod;
+	for (double fCycle : {1.25, 1.6, 1.9, 1.05}) {
+		mod.aXOscFreq[iHue] = 2;
+		mod.aXOscCycle[iHue] = fCycle;
+		eng->SetModulation(mod);
+		RunFrames(*eng, 1);
+		CHECK_NEAR(eng->GetExtraOscOutput(Patch::OSC_Hue, 0), (fCycle - 1) * 2 - 1, 1e-9);
+		CHECK_NEAR(eng->GetExtraOscFreq(Patch::OSC_Hue, 0), 2, 1e-12);
+	}
+	CHECK_EQ(eng->GetPatch().GetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Freq), 0.1);	// the patch is unchanged
+	eng->SetModulation(ModOutput());	// unlocked: from phase 0.05, at 0.1 Hz
+	RunFrames(*eng, 1);
+	double	fPhase = 0.05 + 0.1 / eng->GetFrameRate();
+	CHECK_NEAR(eng->GetExtraOscOutput(Patch::OSC_Hue, 0), fPhase * 2 - 1, 1e-9);
+	CHECK_NEAR(eng->GetExtraOscFreq(Patch::OSC_Hue, 0), 0.1, 1e-12);
+}
+
 // Engine
 
 TEST(ZeroModulationIsBitIdentical) {

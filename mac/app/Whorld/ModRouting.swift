@@ -134,8 +134,8 @@ struct ModRowSetting: Codable, Identifiable, Equatable {
 			return WHModRow.actionTags.contains(action)
 		}
 		let i = WHMappingInfo.target(forTag: target)
-		if isOscillator {
-			return i >= 0 && i < WHControls.paramCount && isBeatBased
+		if isOscillator {	// a parameter's, or a Master control's, Hue's or a global's (2026-12-08)
+			return i >= 0 && (i < WHControls.paramCount || i >= WHMappingInfo.oscTargetFirst) && isBeatBased
 		}
 		return i >= 0 && WHModRow.isModulatableTarget(i, prop: prop)
 	}
@@ -606,6 +606,10 @@ final class ModMap {
 		groups.append(("Frequency", WHControls.paramDisplayOrder.filter { $0 < WHMappingInfo.paramTargetCount }.map {
 			TargetChoice(target: WHMappingInfo.targetTag($0), prop: WHParamProperty.freq.rawValue)
 		}))
+		// the oscillators of the Master controls, Hue and the Globals, likewise
+		groups.append((oscillatorGroup, (WHMappingInfo.oscTargetFirst..<WHMappingInfo.targetCount).map {
+			TargetChoice(target: WHMappingInfo.targetTag($0), prop: WHParamProperty.freq.rawValue)
+		}))
 		groups.append(("Actions", WHModRow.actionTags.map { TargetChoice(action: $0) }))
 		return groups
 	}()
@@ -644,9 +648,16 @@ final class ModMap {
 		return (params, others)
 	}()
 
+	/// the Target menu's group of the extra oscillators (TargetMenu shows it as submenus)
+	static let oscillatorGroup = "Oscillators"
+
 	static func name(_ c: TargetChoice) -> String {
 		if !c.action.isEmpty {
 			return WHModRow.actionName(c.action)
+		}
+		let i = WHMappingInfo.target(forTag: c.target)
+		if i >= WHMappingInfo.oscTargetFirst {	// "Speed Osc Frequency"
+			return WHMappingInfo.targetName(i) + " Frequency"
 		}
 		return KeyMap.name(target: c.target, prop: c.prop)	// a Frequency row: "Star Factor Frequency"
 	}

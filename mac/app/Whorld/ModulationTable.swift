@@ -154,7 +154,7 @@ struct ModTablesSection: View {
 						Text("fires").foregroundStyle(.secondary)
 							.opacity(Self.rowOpacity(r))
 					} else if r.isOscillator {	// what the lock keeps
-						PatchOscillator(iParam: WHMappingInfo.target(forTag: r.target))
+						PatchOscillator(target: WHMappingInfo.target(forTag: r.target))
 							.opacity(Self.rowOpacity(r))
 					} else {
 						HStack(spacing: 4) {
@@ -382,8 +382,19 @@ private struct TargetMenu: View {
 			}
 			ForEach(menu.others, id: \.title) { g in
 				Section(g.title) {
-					ForEach(g.choices, id: \.self) { c in
-						item(ModMap.name(c), c)
+					if g.title == ModMap.oscillatorGroup {	// Master and Hue's, then the Globals', by name
+						let master = g.choices.filter { !$0.target.hasSuffix("GlobalOsc") }
+						let globals = g.choices.filter { $0.target.hasSuffix("GlobalOsc") }
+						Menu("Master") {
+							ForEach(master, id: \.self) { c in item(Self.oscOwnerName(c), c) }
+						}
+						Menu("Globals") {
+							ForEach(globals, id: \.self) { c in item(Self.oscOwnerName(c), c) }
+						}
+					} else {
+						ForEach(g.choices, id: \.self) { c in
+							item(ModMap.name(c), c)
+						}
 					}
 				}
 			}
@@ -391,6 +402,21 @@ private struct TargetMenu: View {
 			Text(ModMap.name(current))
 		}
 		.menuStyle(.borderlessButton)	// a small grey chevron, not the accent box, as the LFO's menu (the design audit, 2026-11-24)
+	}
+
+	/// an extra oscillator's control, for its submenu: "Speed", "Hue", "Line Width"
+	static func oscOwnerName(_ c: ModMap.TargetChoice) -> String {
+		var owner = WHOscOwner.master
+		var index = 0
+		let t = WHMappingInfo.target(forTag: c.target)
+		for o in [WHOscOwner.master, .hue, .global] {
+			for i in 0..<(o == .master ? WHMappingInfo.masterTargetCount : o == .hue ? 1 : WHMappingInfo.paramTargetCount)
+				where WHMappingInfo.oscTarget(o, index: i) == t {
+				owner = o
+				index = i
+			}
+		}
+		return owner == .global ? WHControls.paramName(index) : AppModel.oscOwnerName(owner, index)
 	}
 
 	private func item(_ label: String, _ c: ModMap.TargetChoice) -> some View {
@@ -595,20 +621,37 @@ private struct SourceMenu: View {
 /// A parameter's oscillator in the patch: what a lock keeps (the waveform
 /// and amplitude), and whether it moves at all.
 private struct PatchOscillator: View {
-	let iParam: Int
+	let target: Int	// a parameter, or an extra oscillator's target
+
+	/// the extra oscillator a target is, if it's one
+	private var extra: (owner: WHOscOwner, index: Int)? {
+		guard target >= WHMappingInfo.oscTargetFirst else { return nil }
+		for o in [WHOscOwner.master, .hue, .global] {
+			for i in 0..<(o == .master ? WHMappingInfo.masterTargetCount : o == .hue ? 1 : WHMappingInfo.paramTargetCount)
+				where WHMappingInfo.oscTarget(o, index: i) == target {
+				return (o, i)
+			}
+		}
+		return nil
+	}
 
 	var body: some View {
-		if iParam < 0 {
+		if target < 0 || (target >= WHMappingInfo.paramTargetCount && extra == nil) {
 			Text("—").foregroundStyle(.secondary)
 		} else {
 			let model = AppModel.shared
-			let _ = model.changes.params[iParam].n	// redraw when the row changes
-			let amp = model.engine.paramValue(iParam, property: .amp)
-			let wave = WHControls.waveformName(Int(model.engine.paramValue(iParam, property: .wave)))
+			let x = extra
+			let _ = x == nil ? model.changes.params[target].n	// redraw when the row changes
+				: x!.owner == .master ? model.changes.master[x!.index].n : x!.owner == .global ? model.changes.params[x!.index].n : model.changes.main.n
+			let amp = x.map { model.engine.oscValue($0.owner, index: $0.index, property: .amp) }
+				?? model.engine.paramValue(target, property: .amp)
+			let wave = WHControls.waveformName(Int(x.map { model.engine.oscValue($0.owner, index: $0.index, property: .wave) }
+				?? model.engine.paramValue(target, property: .wave)))
 			if amp == 0 {	// short, for the Amount column; the reason in the tip
 				Text("\(wave), amplitude 0")
 					.foregroundStyle(.orange)
-					.hoverTip("This parameter's amplitude is 0 in the patch, so its oscillator doesn't move, locked to the beat or not.")
+					.hoverTip(x == nil ? "This parameter's amplitude is 0 in the patch, so its oscillator doesn't move, locked to the beat or not."
+						: "This oscillator's amplitude is 0 in the patch, so it doesn't move, locked to the beat or not.")
 			} else {
 				Text("\(wave), amplitude \(String(format: "%.3g", amp))")
 					.foregroundStyle(.secondary)

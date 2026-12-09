@@ -58,6 +58,7 @@ public:
 		#include "whorld/WhorldDef.h"	// a global's
 		TARGETS
 	};
+	enum { OSC_TARGETS = TARGETS - TARGET_OSC_FIRST };	// Mac: how many oscillator targets
 	enum {	// miscellaneous targets
 		#define MAPPINGDEF_MISC_TARGET(name, type) MT_##name,
 		#include "whorld/MappingDef.h"	// generate enumeration

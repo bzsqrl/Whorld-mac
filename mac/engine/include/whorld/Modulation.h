@@ -133,6 +133,7 @@ struct ModRow {
 struct ModSync {
 	bool	bOn = true;
 	int		iParam = 0;		// a parameter (PARAM_*); its Val oscillator
+	int		iOscTarget = -1;	// Mac (2026-12-08): instead, an extra oscillator (MappingBase::IsOscTarget)
 	double	fBeats = 4;		// beats per cycle (0.25: a sixteenth note ... 128: 32 bars)
 	double	fPhase = 0;		// 0 to 1: where in the cycle the one falls
 	double	fOffset = 0;	// seconds (-0.3 to 0.3), as ModRow::fOffset: early (-) or late
@@ -156,6 +157,10 @@ struct ModOutput {
 	// only the fraction matters) as this frame ends; 0: the patch's own
 	double	aOscFreq[MappingBase::PARAM_COUNT] = {};
 	double	aOscCycle[MappingBase::PARAM_COUNT] = {};
+	// the same for the extra oscillators (Master, Hue, Globals), by
+	// target from MappingBase::TARGET_OSC_FIRST
+	double	aXOscFreq[MappingBase::OSC_TARGETS] = {};
+	double	aXOscCycle[MappingBase::OSC_TARGETS] = {};
 
 	void	Clear() { *this = ModOutput(); }
 };
