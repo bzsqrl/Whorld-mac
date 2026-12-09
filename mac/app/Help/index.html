@@ -179,6 +179,21 @@ A step too small for a number box to show moves it to the next value it shows. S
 <li><b>Properties:</b> the Image menu's switches as chips, grouped by job and in the order of their shortcuts: Drawing, Shape, Color (<kbd>⌘1</kbd> to <kbd>⌘9</kbd>), Actions: Random Phase (<kbd>⌘0</kbd>), Pause (<kbd>Space</kbd>) and Clear (<kbd>Delete</kbd>), Origin (Center <kbd>⌘−</kbd>, Park <kbd>⇧⌘−</kbd>, Drag <kbd>⌘=</kbd>, Random <kbd>⇧⌘=</kbd>), then Zoom Center and Antialiasing. A switch lights up while it's on; Rotate Hue and Random Phase are outlined, since they act once; Origin is one four-way switch. As the panel narrows it steps down, each group's name always shown above its chips: icons and names, then short names without icons; then icons alone; then the chips stacked down each group, short names and then icons. Hover over a chip for its name, shortcut and what it does. <kbd>Space</kbd> pauses and <kbd>⇧Space</kbd> steps, even with a number box or the playlist selected; in a text field, <kbd>Space</kbd> types a space. In a short, wide pane the groups go side by side, in fewer, longer lines (two or three groups a line, or all six in one), so they fit without scrolling.</li>
 </ul>
 
+<h3 id="depends">Controls that depend on others</h3>
+<p>Some controls do nothing while another holds them back. Such a control is <b>dimmed</b>: it still works, so you can set it up in advance, and the tip on its name says what it's waiting for. A control is dimmed only while what it depends on can't move: its value, its oscillator (a stopped one counts at the value it holds), its Global and any modulation row aimed at it all leave it where it is. A MIDI or OSC change updates the dimming as it arrives.</p>
+<ul>
+<li><b>Even Shear</b> and <b>Odd Shear</b> (Parameters and Globals) need their curve: Even Curve or Odd Curve, its value or its Global, not 0.</li>
+<li><b>Skew Angle</b> needs Skew Radius (in Globals, Skew Radius's Global).</li>
+<li><b>Spread</b> needs Copies of 2 or more, and <b>Copies</b> needs Spread: at Spread 0 the copies all sit on the origin.</li>
+<li><b>Rotate Speed</b> needs Ring Growth: rings turn as they grow. Master &gt; <b>Speed</b> at 0 stops Ring Growth, Rotate Speed and Color Speed.</li>
+<li><b>Saturation</b> needs a Lightness between 0 and 1; <b>Color Speed</b> and Master &gt; <b>Hue</b> need that and some Saturation; all of them, and <b>Lightness</b>, need an Alpha above 0. Color Speed also does nothing with Loop Hue on and Hue Span at 0.</li>
+<li><b>Bk Saturation</b> needs a Bk Lightness between 0 and 1, and <b>Bk Hue</b> that and some Bk Saturation. A new patch's Bk Lightness is 0, so its Bk Hue and Bk Saturation start dimmed.</li>
+<li><b>Line Width</b> (Parameters and Globals) does nothing with Fill on and Outline off: filled rings get a 1-pixel edge in their own color. <b>Outline</b> needs Fill.</li>
+<li>Master &gt; <b>Hue Span</b> needs Loop Hue, and <b>Tempo</b> needs Origin: Random (it sets how often the origin jumps).</li>
+<li>An oscillator's <b>Waveform</b>, <b>Frequency</b> and <b>Pulse Width</b> need an Amplitude; Pulse Width only the Pulse wave. A switched-off oscillator's columns are all dimmed.</li>
+</ul>
+<p>Some depend on what's happening, so they aren't dimmed; their tips say so. <b>Pinwheel</b> at Star Factor 0 only bends the sides slightly. <b>Trail</b> shows only while the origin moves, <b>Damping</b> only when the origin, Zoom or a Global changes, and <b>Zoom Center</b> only when Zoom changes. <b>Convex</b> shows mostly with Fill. <b>Bk Alpha</b> shows only where the picture is layered over something: Syphon, or a ProRes 4444, Hap Alpha or Hap R export.</p>
+
 <h3 id="arranging">Arranging the panels</h3>
 <ul>
 <li>The panels sit in a left, a right and a bottom area; drag the dividers between them to resize.</li>

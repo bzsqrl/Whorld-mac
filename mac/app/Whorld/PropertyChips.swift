@@ -394,6 +394,8 @@ struct PropChip: View {
 		let _ = model.changes.main.n	// redrawn on its own: its parent's redraw doesn't reach it (same inputs)
 		let fired = item.isAction ? ActionFlash.shared.count[item, default: 0] : 0
 		let on = item.isOn(model)
+		// Outline without Fill does nothing: dimmed, still a switch (ControlDependencies)
+		let why = item == .outline ? ControlDependencies(model: model).outline : nil
 		Button { item.perform(model) } label: {
 			HStack(spacing: 5) {
 				if label != .shortName {
@@ -409,8 +411,9 @@ struct PropChip: View {
 			flashing = true
 			DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { flashing = false }
 		}
+		.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
 		.focusable(false)
-		.hoverTip("\(item.name) (\(item.key))\(item.isAction ? "" : on ? ": on" : ": off"). \(item.tip)")
+		.hoverTip("\(item.name) (\(item.key))\(item.isAction ? "" : on ? ": on" : ": off"). \(item.tip)".withReason(why))
 		.accessibilityLabel(item.name)
 		.accessibilityValue(item.isAction ? "" : on ? "on" : "off")
 		.midiLearnable(item.mappingTag)	// MIDI Learn mode

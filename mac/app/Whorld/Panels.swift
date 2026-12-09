@@ -1219,7 +1219,7 @@ enum ControlTips {
 		"How far each ring's center drifts per frame, in pixels, for depth like a tunnel. Skew Angle sets the direction.",
 		"The direction rings' centers drift (see Skew Radius), in degrees: 0 is down, 90 is right.",
 		"Pushes every other corner out or in, turning polygons into stars (positive) or pinched shapes (negative).",
-		"Turns the star points to make pinwheel or turbine shapes; use it with Star Factor.",
+		"Turns the star points to make pinwheel or turbine shapes; use it with Star Factor (at Star Factor 0 it only bends the sides slightly).",
 		"How fast the ring color cycles around the hue wheel, in degrees per frame.",
 		"The rings' lightness, from 0 (black) to 1 (white).",
 		"The rings' saturation, from 0 (gray) to 1 (full color).",
@@ -1227,7 +1227,7 @@ enum ControlTips {
 		"The background's hue, in degrees. The background color also outlines rings in Outline mode.",
 		"The background's lightness, from 0 (black) to 1 (white).",
 		"The background's saturation, from 0 (gray) to 1 (full color).",
-		"The background's opacity, from 0 (transparent, e.g. over Syphon) to 1 (solid).",
+		"The background's opacity, from 0 (transparent) to 1 (solid). It shows only where the picture is layered over something: Syphon, or a ProRes 4444, Hap Alpha or Hap R export.",
 		"Curves the sides at the even corners (those Star Factor doesn't move): positive bulges, negative loops.",
 		"Curves the sides at the odd corners (the star points): positive bulges, negative loops.",
 		"Makes the curves at the even corners lopsided; needs Even Curve.",
@@ -1243,8 +1243,8 @@ enum ControlTips {
 	static let master = [
 		"The speed of the whole animation, as a percentage of normal. Pause stops it.",
 		"Magnifies the picture, as a percentage of normal; Damping smooths it.",
-		"Smooths origin movement, zoom and globals: higher is more fluid but slower to respond.",
-		"How far rings lag behind a moving origin: 0 keeps them together, higher makes a slinky trail.",
+		"Smooths origin movement, zoom and globals: higher is more fluid but slower to respond. It shows only when one of them changes.",
+		"How far rings lag behind a moving origin: 0 keeps them together, higher makes a slinky trail. It shows only while the origin moves.",
 		"The most rings at once; beyond it the oldest disappear. At the maximum, rings live until they leave the canvas.",
 		"Beats per minute: how often the origin jumps when Origin is Random.",
 		"With Loop Hue on, the size of the range of hues rings cycle through, in degrees.",
@@ -1260,9 +1260,9 @@ enum ControlTips {
 	static let xor = "Draws rings by XORing their colors with what's under them, as Whorld V1's X-Ray did: where rings cross, colors flip and cancel. Windows Whorld V2 ignores it. Affects new rings."
 	static let mirror = "Mirrors the top-left quarter of the picture into the other three, like a kaleidoscope."
 	static let reverse = "Reverses ring growth: expanding rings start contracting, and contracting rings expand."
-	static let convex = "Draws the smallest rings last, so filled rings look like a worm rather than a tunnel."
+	static let convex = "Draws the smallest rings last, so filled rings look like a worm rather than a tunnel. It shows mostly with Fill; without it, only which line is on top where lines cross."
 	static let loopHue = "Limits color cycling to a range of hues (Master > Hue Span) instead of the whole wheel."
-	static let zoomCenter = "Zooms about the window's center instead of the origin."
+	static let zoomCenter = "Zooms about the window's center instead of the origin. It shows only when Zoom changes."
 	static let antialiasing = "Smooths jagged edges; off is faster, with a crisper, pixelated look."
 	static let invertColor = "Shows the rings as a color negative (hue and lightness flip); the background is unchanged."
 	static let originMotion = "How the origin (the rings' center) moves: Center, Drag (follows the mouse), Random (jumps in time with Tempo), or Park (stays put)."
@@ -1629,11 +1629,17 @@ struct ParamRow: View {
 	var body: some View {
 		let _ = model.changes.params[iParam].n	// redraw for this row's changes only
 		let e = model.engine
+		// does nothing now (another control holds it back): dimmed, still
+		// editable, the reason in its name's tip (the user's request, 2026-12-09)
+		let deps = ControlDependencies(model: model)
+		let why = deps.param(iParam)
+		let osc = deps.oscillator(.param, iParam)
 		HStack(spacing: ParamColumn.spacing) {
 			KeyBadge(target: WHMappingInfo.targetTag(iParam), prop: WHParamProperty.val.rawValue)
 			Text(WHControls.paramName(iParam))
 				.lineLimit(1)
-				.controlTip(ControlTips.params[iParam], target: WHMappingInfo.targetTag(iParam), prop: WHParamProperty.val.rawValue)
+				.foregroundStyle(why == nil ? .primary : .tertiary)
+				.controlTip(ControlTips.params[iParam].withReason(why), target: WHMappingInfo.targetTag(iParam), prop: WHParamProperty.val.rawValue)
 				.frame(width: ParamColumn.name, alignment: .leading)
 			PositionSlider(
 				value: e.paramValue(iParam, property: .val),
@@ -1644,29 +1650,31 @@ struct ParamRow: View {
 				defaultValue: model.engine.loadedParamValue(iParam, property: .val),
 				width: FormFit.sliderMin,
 				marker: .param(iParam))
+				.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
 				// for VoiceOver: its name, and its value as the box shows it (not the position)
 				.accessibilityLabel(spoken(.val))
 				.accessibilityValue(paramText(e.paramValue(iParam, property: .val), control(0)))
 				.midiLearnable(WHMappingInfo.targetTag(iParam), prop: WHParamProperty.val.rawValue)	// MIDI Learn mode
 			if let w = fit.width(0) {
-				field(.val, column: 0, width: w)
+				field(.val, column: 0, width: w, dimmed: why != nil)
 			}
 			if let w = fit.width(1) {
 				WaveformMenu(iParam: iParam, width: w)
+					.opacity(why != nil || osc.rest ? ControlDependencies.dimmedOpacity : 1)
 					.accessibilityLabel(spoken(.wave))
 					.midiLearnable(WHMappingInfo.targetTag(iParam), prop: WHParamProperty.wave.rawValue)
 			}
 			if let w = fit.width(2) {
-				field(.amp, column: 1, width: w)
+				field(.amp, column: 1, width: w, dimmed: why != nil || osc.amp)
 			}
 			if let w = fit.width(3) {
-				field(.freq, column: 2, width: w)
+				field(.freq, column: 2, width: w, dimmed: why != nil || osc.rest)
 			}
 			if let w = fit.width(4) {
 				// only the Pulse wave uses it (WhorldDef.h PW), so it's greyed
 				// for the others, still editable (the user's request, 2026-11-23)
 				let pulse = Int(e.paramValue(iParam, property: .wave)) == WaveGlyph.pulse
-				field(.PW, column: 3, width: w, dimmed: !pulse)
+				field(.PW, column: 3, width: w, dimmed: !pulse || why != nil || osc.rest)
 			}
 			OscillatorMark(iParam: iParam)
 		}
@@ -1975,6 +1983,8 @@ struct OscColumns: View {
 	let owner: WHOscOwner
 	let index: Int
 	let fit: FormFit
+	/// the row does nothing now (ControlDependencies): all dimmed
+	var inert = false
 
 	private func field(_ prop: WHParamProperty, width: CGFloat, dimmed: Bool = false) -> some View {
 		let ci = oscControl(owner, index, prop)
@@ -2007,6 +2017,7 @@ struct OscColumns: View {
 		// redraw for the row's changes (MIDI, OSC, Undo), not only its own edits
 		let _ = owner == .master ? model.changes.master[index].n : owner == .global ? model.changes.params[index].n : model.changes.main.n
 		let e = model.engine
+		let osc = ControlDependencies(model: model).oscillator(owner, index)
 		Group {
 			if let w = fit.width(1) {
 				WaveMenu(
@@ -2018,19 +2029,20 @@ struct OscColumns: View {
 						if e.oscValue(owner, index: index, property: .wave) != d { model.setOsc(owner, index, .wave, d) }
 					},
 					width: w)
+					.opacity(inert || osc.rest ? ControlDependencies.dimmedOpacity : 1)
 					.accessibilityLabel(AppModel.oscTitle(owner, index, .wave))
 					.midiLearnable(learnTag, prop: WHParamProperty.wave.rawValue)
 			}
 			if let w = fit.width(2) {
-				field(.amp, width: w)
+				field(.amp, width: w, dimmed: inert || osc.amp)
 			}
 			if let w = fit.width(3) {
-				field(.freq, width: w)
+				field(.freq, width: w, dimmed: inert || osc.rest)
 			}
 			if let w = fit.width(4) {
 				// only the Pulse wave uses it, so it's greyed for the others, as a parameter's
 				let pulse = Int(e.oscValue(owner, index: index, property: .wave)) == WaveGlyph.pulse
-				field(.PW, width: w, dimmed: !pulse)
+				field(.PW, width: w, dimmed: !pulse || inert || osc.rest)
 			}
 			ExtraOscMark(owner: owner, index: index)
 		}
@@ -2084,11 +2096,13 @@ struct MasterRow: View {
 		let _ = model.changes.master[i].n	// redraw for this row's changes only
 		let ci = WHControls.masterControl(i)
 		let value = model.engine.masterValue(i)
+		let why = ControlDependencies(model: model).master(i)	// does nothing now: dimmed
 		HStack(spacing: SliderRowFit.spacing) {
 			KeyBadge(target: WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 			Text(WHControls.masterName(i))
 				.lineLimit(1)
-				.controlTip(ControlTips.master[i], target: WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
+				.foregroundStyle(why == nil ? .primary : .tertiary)
+				.controlTip(ControlTips.master[i].withReason(why), target: WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 				.frame(width: MasterPanel.name, alignment: .leading)
 			PositionSlider(
 				value: value,
@@ -2100,6 +2114,7 @@ struct MasterRow: View {
 				step: { masterStep(i, ci, $0, $1, $2) },
 				width: FormFit.sliderMin,
 				marker: .master(i))
+				.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
 				.accessibilityLabel(WHControls.masterName(i))	// VoiceOver: as the box shows it
 				.accessibilityValue(masterText(i, value))
 				.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))	// MIDI Learn mode
@@ -2113,11 +2128,12 @@ struct MasterRow: View {
 					lo: WHControls.masterValue(i, position: Double(ci.rangeMin)),
 					hi: WHControls.masterValue(i, position: Double(ci.rangeMax)),
 					defaultValue: model.engine.loadedMasterValue(i),
-					width: box)
+					width: box,
+					dimmed: why != nil)
 					.accessibilityLabel(WHControls.masterName(i))
 					.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 			}
-			OscColumns(owner: .master, index: i, fit: fit)
+			OscColumns(owner: .master, index: i, fit: fit, inert: why != nil)
 		}
 	}
 }
@@ -2135,11 +2151,13 @@ struct HueRow: View {
 		let step: (Double, Int, KeyStep) -> Double = { v, d, k in	// 1% of 360 degrees, as the slider, to a tenth
 			(min(max(k.apply(v, size: 3.6, direction: d), 0), 360) * 10).rounded() / 10
 		}
+		let why = ControlDependencies(model: model).hue	// does nothing now: dimmed
 		HStack(spacing: SliderRowFit.spacing) {
 			KeyBadge(target: "Hue")
 			Text("Hue")
 				.lineLimit(1)
-				.controlTip(ControlTips.hue, target: "Hue")
+				.foregroundStyle(why == nil ? .primary : .tertiary)
+				.controlTip(ControlTips.hue.withReason(why), target: "Hue")
 				.frame(width: MasterPanel.name, alignment: .leading)
 			KeySlider(position: min(max(value, 0), 360), range: 0...360,
 				set: { model.setHue($0) },
@@ -2147,6 +2165,7 @@ struct HueRow: View {
 				step: { d, k in model.setHue(step(value, d, k)) },
 				marker: .hue)
 				.frame(minWidth: FormFit.sliderMin, maxWidth: .infinity, minHeight: 18, maxHeight: 18)
+				.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
 				.accessibilityLabel("Hue")
 				.accessibilityValue(hueText(value))
 				.midiLearnable("Hue")	// MIDI Learn mode
@@ -2160,11 +2179,12 @@ struct HueRow: View {
 					lo: 0,
 					hi: 360,
 					defaultValue: model.engine.loadedHue,
-					width: box)
+					width: box,
+					dimmed: why != nil)
 					.accessibilityLabel("Hue")
 					.midiLearnable("Hue")
 			}
-			OscColumns(owner: .hue, index: 0, fit: fit)
+			OscColumns(owner: .hue, index: 0, fit: fit, inert: why != nil)
 		}
 	}
 }
@@ -2202,11 +2222,13 @@ struct GlobalRow: View {
 		let _ = model.changes.params[i].n	// redraw for this row's changes only
 		let ci = WHControls.globalControl(i)
 		let value = model.engine.paramValue(i, property: .global)
+		let why = ControlDependencies(model: model).global(i)	// does nothing now: dimmed
 		HStack(spacing: SliderRowFit.spacing) {
 			KeyBadge(target: WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)
 			Text(WHControls.paramName(i))
 				.lineLimit(1)
-				.controlTip(ControlTips.global(i), target: WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)
+				.foregroundStyle(why == nil ? .primary : .tertiary)
+				.controlTip(ControlTips.global(i).withReason(why), target: WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)
 				.frame(width: GlobalsPanel.name, alignment: .leading)
 			PositionSlider(
 				value: value,
@@ -2217,6 +2239,7 @@ struct GlobalRow: View {
 				defaultValue: model.engine.loadedParamValue(i, property: .global),
 				width: FormFit.sliderMin,
 				marker: .global(i))
+				.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
 				.accessibilityLabel(WHControls.paramName(i) + " global")	// VoiceOver: as the box shows it
 				.accessibilityValue(paramText(value, ci))
 				.midiLearnable(WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)	// MIDI Learn mode
@@ -2231,11 +2254,12 @@ struct GlobalRow: View {
 					lo: ci.editMin,
 					hi: ci.editMax,
 					defaultValue: model.engine.loadedParamValue(i, property: .global),
-					width: box)
+					width: box,
+					dimmed: why != nil)
 					.accessibilityLabel(WHControls.paramName(i) + " global")
 					.midiLearnable(WHMappingInfo.targetTag(i), prop: WHParamProperty.global.rawValue)
 			}
-			OscColumns(owner: .global, index: i, fit: fit)
+			OscColumns(owner: .global, index: i, fit: fit, inert: why != nil)
 		}
 	}
 }
