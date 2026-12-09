@@ -148,6 +148,7 @@ public:
 	void	OnSetOscProp(int nOwner, int iIndex, int iProp, double fVal);
 	double	GetExtraOscOutput(int nOwner, int iIndex) const;
 	double	GetExtraOscFreq(int nOwner, int iIndex) const;
+	double	GetExtraOscAmp(int nOwner, int iIndex) const;	// the patch's amplitude plus modulation's
 	// Mac addition: lines are never drawn thinner than 1 pixel (the user's
 	// request, 2026-11-24); off draws them as Windows does, for the tests
 	// that compare with its images
@@ -306,6 +307,7 @@ protected:
 	bool	m_bLineWidthFloor = true;	// Mac: lines at least 1 pixel wide (SetLineWidthFloor)
 	bool	m_abOscLocked[PARAM_COUNT];	// the oscillator is locked to the beat (LockOscillators)
 	bool	m_abXOscLocked[MappingBase::OSC_TARGETS] = {};	// Mac: an extra oscillator is (AdvanceExtraOscillators)
+	double	m_aXOscAmpMod[MappingBase::OSC_TARGETS] = {};	// Mac: their Amplitude offsets, in amplitude units (ComputeModulation)
 
 // Helpers
 	static double	Wrap(double fVal, double fLimit);

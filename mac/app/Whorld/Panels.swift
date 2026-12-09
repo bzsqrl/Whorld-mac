@@ -1137,7 +1137,7 @@ final class ModMarkers {
 			return oscillator(i, state, e)
 		case .master(let i):
 			guard i < state.masterOscFreqs.count else { return nil }
-			amp = e.oscValue(.master, index: i, property: .amp)
+			amp = i < state.masterOscAmps.count ? state.masterOscAmps[i].doubleValue : e.oscValue(.master, index: i, property: .amp)	// with modulation's
 			freq = state.masterOscFreqs[i].doubleValue
 			out = state.masterOscOutputs[i].doubleValue
 			center = e.masterValue(i)
@@ -1145,13 +1145,13 @@ final class ModMarkers {
 			pos = { WHControls.masterPosition(i, value: min(max($0, ci.editMin), ci.editMax)) }
 		case .global(let i):
 			guard i < state.globalOscFreqs.count else { return nil }
-			amp = e.oscValue(.global, index: i, property: .amp)
+			amp = i < state.globalOscAmps.count ? state.globalOscAmps[i].doubleValue : e.oscValue(.global, index: i, property: .amp)
 			freq = state.globalOscFreqs[i].doubleValue
 			out = state.globalOscOutputs[i].doubleValue
 			center = e.paramValue(i, property: .global) + state.globalOffsets[i].doubleValue
 			pos = { WHControls.globalPosition(i, value: $0) }
 		case .hue:
-			amp = e.oscValue(.hue, index: 0, property: .amp)
+			amp = state.hueOscAmp
 			freq = state.hueOscFreq
 			out = state.hueOscOutput
 			center = e.hue + state.hueOffset

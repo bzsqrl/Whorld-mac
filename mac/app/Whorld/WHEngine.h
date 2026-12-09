@@ -140,12 +140,16 @@ typedef struct {
 // a target's tag, as playlists store it (e.g. "RingSpacing", "Speed", "OriginX")
 + (NSString *)targetTag:(NSInteger)iTarget;
 + (NSInteger)targetForTag:(NSString *)tag;	// -1 if none
-+ (BOOL)targetIsRange:(NSInteger)iTarget;
-+ (BOOL)targetIsSwitch:(NSInteger)iTarget;
++ (BOOL)targetIsRange:(NSInteger)iTarget;	// a continuous or multiple-choice value (not a switch or action)
++ (BOOL)targetIsSwitch:(NSInteger)iTarget;	// on or off (a Toggle mapping can flip it)
 // the extra oscillators' targets (Mac addition, 2026-12-08), last of all:
 // from oscTargetFirst on, each with Wave, Amp, Freq and PW as its property
 @property (class, readonly) NSInteger oscTargetFirst;
-+ (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index;	// -1 if none	// on or off (a Toggle mapping can flip it)	// a continuous or multiple-choice value (not a switch or action)
++ (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index;	// -1 if none
+// the oscillator a target moves: its owner (WHOscOwner), or -1; and index
++ (NSInteger)oscOwnerOfTarget:(NSInteger)target index:(NSInteger *)index;
+// the Amplitude a full MIDI knob gives (half the control's slider travel)
++ (double)oscAmplitudeMax:(WHOscOwner)owner index:(NSInteger)index;
 + (WHMappingData)defaultMapping;
 // MIDI learn: strip the data from an incoming message and set the mapping's
 // event, channel and control from it (CMappingBar::OnMidiEvent). Returns NO
@@ -203,6 +207,10 @@ typedef struct {
 @property (nonatomic, copy) NSArray<NSNumber *> *globalOscFreqs;
 @property (nonatomic) double hueOscOutput;
 @property (nonatomic) double hueOscFreq;
+// their amplitudes as they swing: the patch's plus modulation's
+@property (nonatomic, copy) NSArray<NSNumber *> *masterOscAmps;
+@property (nonatomic, copy) NSArray<NSNumber *> *globalOscAmps;
+@property (nonatomic) double hueOscAmp;
 @end
 
 /// A parameter's oscillator locked to the beat (whorld::ModSync)

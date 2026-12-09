@@ -161,6 +161,8 @@ struct ModOutput {
 	// target from MappingBase::TARGET_OSC_FIRST
 	double	aXOscFreq[MappingBase::OSC_TARGETS] = {};
 	double	aXOscCycle[MappingBase::OSC_TARGETS] = {};
+	// their Amplitude, in the control's slider travel (Hue's: the hue wheel)
+	double	aXOscAmp[MappingBase::OSC_TARGETS] = {};
 
 	void	Clear() { *this = ModOutput(); }
 };

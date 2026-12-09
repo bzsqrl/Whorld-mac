@@ -720,6 +720,52 @@ TEST(ExtraOscillatorsLockToo) {
 	CHECK_NEAR(eng->GetExtraOscFreq(Patch::OSC_Hue, 0), 0.1, 1e-12);
 }
 
+TEST(ExtraOscillatorAmplitudeModulates) {
+	// Mac (2026-12-08): a row on an extra oscillator's Amplitude, in the
+	// control's slider travel; it swings even from the patch's 0
+	CHECK(ModRow::IsModulatable(MB::TARGET_HueOsc, MB::PARAM_PROP_Amp));
+	CHECK(!ModRow::IsModulatable(MB::TARGET_HueOsc, MB::PARAM_PROP_Wave));
+	ModRow	row = MakeRow(ModSources::SRC_Level, MB::TARGET_HueOsc, 0.5, MB::PARAM_PROP_Amp);
+	Modulator	m;
+	m.SetRows({row});
+	ModSources	src;
+	src.aValue[ModSources::SRC_Level] = 0.5;
+	ModOutput	out;
+	for (int i = 0; i < 200; i++)	// past the attack
+		m.Step(src, 1.0 / 60, out);
+	int	iHue = MB::TARGET_HueOsc - MB::TARGET_OSC_FIRST;
+	CHECK(out.bActive);
+	CHECK_NEAR(out.aXOscAmp[iHue], 0.25, 1e-6);
+	auto	eng = MakeEngine();
+	Patch	p = StillPatch();
+	p.SetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Wave, Oscillator::RAMP_UP);
+	p.SetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Freq, 0.5);	// amplitude 0
+	eng->OnSetPatch(p);
+	RunFrames(*eng, 3);
+	CHECK_EQ(eng->GetExtraOscOutput(Patch::OSC_Hue, 0), 0.0);	// no swing
+	ModOutput	mod;
+	mod.bActive = true;
+	mod.aXOscAmp[iHue] = 0.25;	// a quarter of the hue wheel: 90 degrees each way
+	eng->SetModulation(mod);
+	RunFrames(*eng, 2);
+	CHECK_NEAR(eng->GetExtraOscAmp(Patch::OSC_Hue, 0), 90, 1e-9);
+	CHECK(eng->GetExtraOscOutput(Patch::OSC_Hue, 0) != 0);
+	CHECK_EQ(eng->GetPatch().GetOscProp(Patch::OSC_Hue, 0, MB::PARAM_PROP_Amp), 0.0);	// the patch is untouched
+	// a Master control's: Zoom's slider travel, onto its own amplitude
+	p.SetOscProp(Patch::OSC_Master, MB::MASTER_Zoom, MB::PARAM_PROP_Amp, 0.5);
+	eng->OnSetPatch(p);
+	ModOutput	mod2;
+	mod2.bActive = true;
+	mod2.aXOscAmp[MB::TARGET_ZoomOsc - MB::TARGET_OSC_FIRST] = 0.1;
+	eng->SetModulation(mod2);
+	RunFrames(*eng, 1);
+	CHECK_NEAR(eng->GetExtraOscAmp(Patch::OSC_Master, MB::MASTER_Zoom),
+		0.5 + 0.1 * (Controls::MasterDenorm01(MB::MASTER_Zoom, 1) - Controls::MasterDenorm01(MB::MASTER_Zoom, 0)), 1e-9);
+	eng->SetModulation(ModOutput());
+	RunFrames(*eng, 1);
+	CHECK_EQ(eng->GetExtraOscAmp(Patch::OSC_Master, MB::MASTER_Zoom), 0.5);
+}
+
 // Engine
 
 TEST(ZeroModulationIsBitIdentical) {

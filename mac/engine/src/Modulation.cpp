@@ -106,6 +106,8 @@ bool ModRow::IsModulatable(int iTarget, int iProp)
 	}
 	if (iTarget >= MappingBase::TARGET_Speed && iTarget < MappingBase::TARGET_Speed + MappingBase::MASTER_COUNT)
 		return true;	// a master property
+	if (MappingBase::IsOscTarget(iTarget))	// Mac (2026-12-08): an extra oscillator's swing
+		return iProp == MappingBase::PARAM_PROP_Amp;
 	return iTarget == MappingBase::TARGET_Hue || iTarget == MappingBase::TARGET_OriginX
 		|| iTarget == MappingBase::TARGET_OriginY;
 }
@@ -389,6 +391,8 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 			out.fOriginX += fOffset;
 		} else if (row.iTarget == MappingBase::TARGET_OriginY) {
 			out.fOriginY += fOffset;
+		} else if (MappingBase::IsOscTarget(row.iTarget)) {	// Mac: an extra oscillator's Amplitude
+			out.aXOscAmp[row.iTarget - MappingBase::TARGET_OSC_FIRST] += fOffset;
 		}
 	}
 }
