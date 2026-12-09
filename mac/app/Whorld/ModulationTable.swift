@@ -358,76 +358,35 @@ struct TableChoice<Value: Hashable>: View {
 	}
 }
 
-/// A row's target: a pull-down of the parameters, each a submenu of its
-/// columns (ModMap.targetMenu), then Master, Origin and the actions; the
-/// one chosen has a check mark.
+/// A row's target: the controls a row can move, in the panels' groups and
+/// order (ControlCatalog), each a submenu of its columns, then the actions;
+/// the one chosen has a check mark.
 private struct TargetMenu: View {
 	@Binding var row: ModRowSetting
 
-	private var current: ModMap.TargetChoice {
-		ModMap.TargetChoice(target: row.isAction ? "" : row.target, prop: row.isAction ? 0 : row.prop, action: row.action)
-	}
-
 	var body: some View {
-		let menu = ModMap.targetMenu
+		let current = row.isAction ? nil : PanelControl.from(target: WHMappingInfo.target(forTag: row.target), prop: row.prop)
 		Menu {
-			Section("Parameters") {
-				ForEach(menu.params, id: \.name) { p in
-					Menu(p.name) {
-						ForEach(p.choices, id: \.choice) { c in
-							item(c.label, c.choice)
-						}
-					}
-				}
+			CatalogMenuItems(columns: ModMap.columns, isCurrent: { c, col in current.map { $0.control == c && $0.column == col } ?? false }) { c, col in
+				let t = c.target(col)
+				choose(target: WHMappingInfo.targetTag(t.target), prop: t.prop, action: "")
 			}
-			ForEach(menu.others, id: \.title) { g in
-				Section(g.title) {
-					if g.title == ModMap.oscillatorGroup {	// Master and Hue's, then the Globals', by name
-						let master = g.choices.filter { !$0.target.hasSuffix("GlobalOsc") }
-						let globals = g.choices.filter { $0.target.hasSuffix("GlobalOsc") }
-						Menu("Master") {
-							ForEach(master, id: \.self) { c in item(Self.oscOwnerName(c), c) }
-						}
-						Menu("Globals") {
-							ForEach(globals, id: \.self) { c in item(Self.oscOwnerName(c), c) }
-						}
-					} else {
-						ForEach(g.choices, id: \.self) { c in
-							item(ModMap.name(c), c)
-						}
-					}
+			Section("Actions") {
+				ForEach(ModMap.actionTags, id: \.self) { a in
+					Toggle(WHModRow.actionName(a), isOn: Binding(get: { row.action == a }, set: { _ in choose(target: "", prop: 0, action: a) }))
 				}
 			}
 		} label: {
-			Text(ModMap.name(current))
+			Text(ModMap.name(target: row.target, prop: row.prop, action: row.isAction ? row.action : ""))
 		}
 		.menuStyle(.borderlessButton)	// a small grey chevron, not the accent box, as the LFO's menu (the design audit, 2026-11-24)
 	}
 
-	/// an extra oscillator's control, for its submenu: "Speed", "Hue", "Line Width"
-	static func oscOwnerName(_ c: ModMap.TargetChoice) -> String {
-		var owner = WHOscOwner.master
-		var index = 0
-		let t = WHMappingInfo.target(forTag: c.target)
-		for o in [WHOscOwner.master, .hue, .global] {
-			for i in 0..<(o == .master ? WHMappingInfo.masterTargetCount : o == .hue ? 1 : WHMappingInfo.paramTargetCount)
-				where WHMappingInfo.oscTarget(o, index: i) == t {
-				owner = o
-				index = i
-			}
-		}
-		return owner == .global ? WHControls.paramName(index) : AppModel.oscOwnerName(owner, index)
-	}
-
-	private func item(_ label: String, _ c: ModMap.TargetChoice) -> some View {
-		Toggle(label, isOn: Binding(get: { current == c }, set: { _ in choose(c) }))
-	}
-
-	private func choose(_ c: ModMap.TargetChoice) {
-		row.action = c.action
-		if c.action.isEmpty {
-			row.target = c.target
-			row.prop = c.prop
+	private func choose(target: String, prop: Int, action: String) {
+		row.action = action
+		if action.isEmpty {
+			row.target = target
+			row.prop = prop
 		}
 		if row.isOscillator {	// its source is the cycle: a beat span
 			if !row.isBeatBased {	// a pulse or LFO keeps its length; otherwise a bar
@@ -624,16 +583,7 @@ private struct PatchOscillator: View {
 	let target: Int	// a parameter, or an extra oscillator's target
 
 	/// the extra oscillator a target is, if it's one
-	private var extra: (owner: WHOscOwner, index: Int)? {
-		guard target >= WHMappingInfo.oscTargetFirst else { return nil }
-		for o in [WHOscOwner.master, .hue, .global] {
-			for i in 0..<(o == .master ? WHMappingInfo.masterTargetCount : o == .hue ? 1 : WHMappingInfo.paramTargetCount)
-				where WHMappingInfo.oscTarget(o, index: i) == target {
-				return (o, i)
-			}
-		}
-		return nil
-	}
+	private var extra: (owner: WHOscOwner, index: Int)? { ControlCatalog.oscOwner(of: target) }
 
 	var body: some View {
 		if target < 0 || (target >= WHMappingInfo.paramTargetCount && extra == nil) {

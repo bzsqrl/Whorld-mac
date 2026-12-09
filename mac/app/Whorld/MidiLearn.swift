@@ -179,10 +179,7 @@ final class LearnMode {
 	}
 
 	static func targetText(_ t: Int, _ prop: Int) -> String {
-		let name = WHMappingInfo.targetName(t)
-		guard WHMappingInfo.targetHasProperty(t), let p = WHParamProperty(rawValue: prop), p != .val else { return name }
-		let col = ["Value", "Waveform", "Amplitude", "Frequency", "Pulse Width", "Global"]
-		return name + " · " + (prop < col.count ? col[prop] : "")
+		ControlCatalog.text(target: t, prop: prop)	// as MIDI Mapping shows it: "Speed · Amplitude"
 	}
 }
 

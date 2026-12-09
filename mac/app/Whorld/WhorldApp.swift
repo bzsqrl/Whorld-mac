@@ -242,6 +242,7 @@ final class AppModel: ObservableObject {
 	var coalesceKey: String?
 
 	private init() {
+		ControlCatalog.check()	// a debug build: every mapping target has a place in the menus
 		engine.statsHandler = { [weak self] in
 			guard let self else { return }
 			let e = self.engine
@@ -1204,6 +1205,8 @@ final class AppModel: ObservableObject {
 				}
 			}
 			shown = masterText(i, engine.masterValue(i))
+		} else if let x = ControlCatalog.oscOwner(of: t), let prop = WHParamProperty(rawValue: b.prop) {	// an oscillator's column (2026-12-08)
+			shown = adjustOsc(x.owner, x.index, prop, d, apply: apply)
 		} else {
 			switch b.target {
 			case "Hue":	// degrees, 0 to 360
@@ -1255,6 +1258,8 @@ final class AppModel: ObservableObject {
 			} else {
 				setMaster(i, value)
 			}
+		} else if let x = ControlCatalog.oscOwner(of: t), let prop = WHParamProperty(rawValue: b.prop), prop != .wave {
+			setOsc(x.owner, x.index, prop, engine.loadedOscValue(x.owner, index: x.index, property: prop))
 		} else {
 			let o = engine.loadedOrigin
 			switch b.target {
@@ -1279,6 +1284,33 @@ final class AppModel: ObservableObject {
 	/// oscillator columns (number boxes only) within the box's limits, or by
 	/// its stepper increments (one per hundredth of travel) if it has none.
 	/// Returns the new value as the panel shows it.
+	/// An extra oscillator's column, from the Key Map: a whole swipe across
+	/// is as much Amplitude as a full MIDI knob; Frequency and Pulse Width
+	/// as a parameter's
+	private func adjustOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty, _ d: Double, apply: Bool = true) -> String {
+		let old = engine.oscValue(owner, index: index, property: prop)
+		let ci = oscControl(owner, index, prop)
+		var value: Double
+		switch prop {
+		case .amp:
+			let span = WHMappingInfo.oscAmplitudeMax(owner, index: index)
+			value = min(max(old + d * span, -2 * span), 2 * span)
+		case .freq, .PW:
+			let pc = WHControls.paramControl(0, column: prop == .freq ? 2 : 3)
+			if pc.editClamp.boolValue && pc.editMax > pc.editMin {
+				value = min(max(old + d * (pc.editMax - pc.editMin), pc.editMin), pc.editMax)
+			} else {
+				value = old + d * 100 * (pc.spinDelta > 0 ? pc.spinDelta : 0.01)
+			}
+		default:
+			return ""	// waveforms aren't continuous
+		}
+		if apply, value != old {
+			setOsc(owner, index, prop, value)
+		}
+		return paramText(engine.oscValue(owner, index: index, property: prop), ci)
+	}
+
 	private func adjustParam(_ i: Int, _ prop: WHParamProperty, _ d: Double, apply: Bool = true) -> String {
 		let old = engine.paramValue(i, property: prop)
 		var value = old

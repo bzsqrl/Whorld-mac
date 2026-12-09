@@ -584,82 +584,29 @@ final class ModMap {
 
 	// MARK: Menus
 
-	/// Where a row's target can point: the controls a modulation can move,
-	/// grouped as the Key Map shows them, then the actions.
-	struct TargetChoice: Hashable {
-		var target = ""
-		var prop = 0
-		var action = ""
+	/// the columns of a control a row can point at: those it can move
+	/// (WHModRow.isModulatableTarget) and a Frequency, its oscillator locked
+	/// to the beat (ModRowSetting.isOscillator), in the panels' order
+	static func columns(_ c: PanelControl) -> [WHParamProperty] {
+		(c.columns.isEmpty ? [.val] : c.columns).filter { col in
+			let t = c.target(col)
+			if WHModRow.isModulatableTarget(t.target, prop: t.prop) { return true }
+			if case .other = c { return false }
+			return col == .freq && (t.target < WHMappingInfo.paramTargetCount || ControlCatalog.oscOwner(of: t.target) != nil)
+		}
 	}
 
-	static let targetGroups: [(title: String, choices: [TargetChoice])] = {
-		var groups: [(String, [TargetChoice])] = []
-		for g in KeyMap.groups {
-			let choices = g.choices.filter {
-				WHModRow.isModulatableTarget(WHMappingInfo.target(forTag: $0.target), prop: $0.prop)
-			}.map { TargetChoice(target: $0.target, prop: $0.prop) }
-			if !choices.isEmpty {
-				groups.append((g.title, choices))
-			}
-		}
-		// a parameter's Frequency: its oscillator locked to the beat (ModRowSetting.isOscillator)
-		groups.append(("Frequency", WHControls.paramDisplayOrder.filter { $0 < WHMappingInfo.paramTargetCount }.map {
-			TargetChoice(target: WHMappingInfo.targetTag($0), prop: WHParamProperty.freq.rawValue)
-		}))
-		// the oscillators of the Master controls, Hue and the Globals, likewise
-		groups.append((oscillatorGroup, (WHMappingInfo.oscTargetFirst..<WHMappingInfo.targetCount).map {
-			TargetChoice(target: WHMappingInfo.targetTag($0), prop: WHParamProperty.freq.rawValue)
-		}))
-		groups.append(("Actions", WHModRow.actionTags.map { TargetChoice(action: $0) }))
-		return groups
+	/// the actions, after the controls: in the order the panels show the
+	/// same things (Rotate Hue, Random Phase, Clear, Random Origin), then the rest
+	static let actionTags: [String] = {
+		let tags = WHModRow.actionTags
+		let known = tags.compactMap { t in ControlCatalog.position(ofTag: t).map { (t, $0) } }.sorted { $0.1 < $1.1 }.map(\.0)
+		return known + tags.filter { !known.contains($0) }
 	}()
 
-	/// The Target menu: a submenu for each parameter, holding its columns
-	/// (Value, Amplitude, Frequency, Pulse Width, Global, where a row can
-	/// move them), so the list is the parameters, not every column of each;
-	/// then Master, Origin and the actions as they are.
-	static let targetMenu: (params: [(name: String, choices: [(label: String, choice: TargetChoice)])],
-		others: [(title: String, choices: [TargetChoice])]) = {
-		let nParams = WHMappingInfo.paramTargetCount
-		var byParam: [String: [TargetChoice]] = [:]
-		var others: [(title: String, choices: [TargetChoice])] = []
-		for g in targetGroups {
-			var rest: [TargetChoice] = []
-			for c in g.choices {
-				let i = c.action.isEmpty ? WHMappingInfo.target(forTag: c.target) : -1
-				if i >= 0 && i < nParams {
-					byParam[c.target, default: []].append(c)
-				} else {
-					rest.append(c)
-				}
-			}
-			if !rest.isEmpty {
-				others.append((g.title, rest))
-			}
-		}
-		let order: [WHParamProperty] = [.val, .amp, .freq, .PW, .global]	// the Parameters panel's columns
-		let params = WHControls.paramDisplayOrder.filter { $0 < nParams }.compactMap { i -> (name: String, choices: [(label: String, choice: TargetChoice)])? in
-			guard let cs = byParam[WHMappingInfo.targetTag(i)] else { return nil }
-			let sorted = cs.sorted { a, b in
-				(order.firstIndex(of: WHParamProperty(rawValue: a.prop) ?? .val) ?? 0) < (order.firstIndex(of: WHParamProperty(rawValue: b.prop) ?? .val) ?? 0)
-			}
-			return (WHControls.paramName(i), sorted.map { (WHControls.paramPropertyName($0.prop), $0) })
-		}
-		return (params, others)
-	}()
-
-	/// the Target menu's group of the extra oscillators (TargetMenu shows it as submenus)
-	static let oscillatorGroup = "Oscillators"
-
-	static func name(_ c: TargetChoice) -> String {
-		if !c.action.isEmpty {
-			return WHModRow.actionName(c.action)
-		}
-		let i = WHMappingInfo.target(forTag: c.target)
-		if i >= WHMappingInfo.oscTargetFirst {	// "Speed Osc Frequency"
-			return WHMappingInfo.targetName(i) + " Frequency"
-		}
-		return KeyMap.name(target: c.target, prop: c.prop)	// a Frequency row: "Star Factor Frequency"
+	/// a row's target as one line: "Speed · Amplitude", "Next Patch"
+	static func name(target: String, prop: Int, action: String) -> String {
+		action.isEmpty ? KeyMap.name(target: target, prop: prop) : WHModRow.actionName(action)
 	}
 }
 

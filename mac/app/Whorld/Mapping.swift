@@ -52,17 +52,20 @@ struct MappingPanel: View {
 				}
 				.width(min: 40, ideal: 56, max: 72)
 				TableColumn("Target") { row in
+					let (control, column) = PanelControl.from(target: Int(row.data.target), prop: Int(row.data.prop))
 					Menu {
-						Picker("", selection: targetBinding(row)) {
-							TargetMenuItems()
+						// the controls alone: the column is the Property cell's
+						CatalogMenuItems(columns: { _ in [.val] }, isCurrent: { c, _ in c == control }) { c, _ in
+							var m = row.data
+							let t = c.target(column)	// the same column, where the new control has it
+							m.target = Int32(t.target)
+							m.prop = Int32(t.prop)
+							model.setMapping(row.id, m, column: "Target")
 						}
-						.pickerStyle(.inline)
-						.labelsHidden()
 					} label: {
 						// a Playlist slot (MIDI Learn's: the Patch target with one
 						// value) says so (2026-11-27; it read "Patch", 3.937 to 3.937)
-						Text(LearnMode.slot(of: row.data).map { "Playlist Slot \($0 + 1)" }
-							?? WHMappingInfo.targetName(Int(row.data.target)))
+						Text(LearnMode.slot(of: row.data).map { "Playlist Slot \($0 + 1)" } ?? control.fullName)
 					}
 					.menuStyle(.borderlessButton)
 					.fixedSize()
@@ -78,11 +81,18 @@ struct MappingPanel: View {
 							model.setMapping(row.id, m, column: "Slot")
 						}
 						.hoverTip("The playlist place this plays (1 to 128), whatever patch is there")
-					} else if WHMappingInfo.targetHasProperty(Int(row.data.target)) {
-						// an oscillator's: its columns only (Wave, Amp, Freq, PW)
-						let props = Int(row.data.target) >= WHMappingInfo.oscTargetFirst ? Array(1..<5) : Array(0..<6)
-						TableChoice(selection: binding(row, \.prop, "Property"),
-							options: props.map { (Int32($0), WHControls.paramPropertyName($0)) })
+					} else if case let (control, column) = PanelControl.from(target: Int(row.data.target), prop: Int(row.data.prop)),
+						!control.columns.isEmpty {
+						// the control's columns, as its panel row has them (a Master
+						// control's oscillator, a global's value, underneath)
+						TableChoice(selection: Binding(get: { Int32(column.rawValue) }, set: { v in
+								var m = row.data
+								let t = control.target(WHParamProperty(rawValue: Int(v)) ?? .val)
+								m.target = Int32(t.target)
+								m.prop = Int32(t.prop)
+								model.setMapping(row.id, m, column: "Property")
+							}),
+							options: control.columns.map { (Int32($0.rawValue), ControlCatalog.columnName($0)) })
 					} else {
 						Text("n/a").foregroundStyle(.secondary)	// m_sNotApplicable
 					}
@@ -174,21 +184,6 @@ struct MappingPanel: View {
 		.background(KeyWindowObserver { model.mappingWindowIsKey = $0 })
 	}
 
-	/// the Target column's: an oscillator has no Value or Global column, so
-	/// one chosen with either becomes Amplitude
-	private func targetBinding(_ row: MappingRow) -> Binding<Int32> {
-		Binding(
-			get: { row.data.target },
-			set: { v in
-				var m = row.data
-				m.target = v
-				if Int(v) >= WHMappingInfo.oscTargetFirst && !(1...4).contains(m.prop) {
-					m.prop = Int32(WHParamProperty.amp.rawValue)
-				}
-				model.setMapping(row.id, m, column: "Target")
-			})
-	}
-
 	private func binding(_ row: MappingRow, _ key: WritableKeyPath<WHMappingData, Int32>, _ column: String) -> Binding<Int32> {
 		Binding(
 			get: { row.data[keyPath: key] },
@@ -197,38 +192,6 @@ struct MappingPanel: View {
 				m[keyPath: key] = v
 				model.setMapping(row.id, m, column: column)
 			})
-	}
-}
-
-/// Targets grouped as in the original enumeration: parameters (in the
-/// Parameters panel's order), master properties, then miscellaneous targets;
-/// then the Mac's oscillators (Master, Hue, the Globals).
-private struct TargetMenuItems: View {
-	var body: some View {
-		let nParam = WHMappingInfo.paramTargetCount
-		let nMaster = WHMappingInfo.masterTargetCount
-		let all = WHMappingInfo.targetCount
-		Section("Parameters") {
-			ForEach(WHControls.paramDisplayOrder.filter { $0 < nParam }, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
-		}
-		Section("Master") {
-			ForEach(nParam..<(nParam + nMaster), id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
-		}
-		// cue, then go's (Go to Pad 16) a section of their own (2026-11-25)
-		let osc = WHMappingInfo.oscTargetFirst	// the oscillators', last of all (2026-12-08)
-		let cue = WHMappingInfo.target(forTag: "Go")
-		let otherEnd = cue >= 0 ? cue : osc
-		Section("Other") {
-			ForEach((nParam + nMaster)..<otherEnd, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
-		}
-		if cue >= 0 {
-			Section("Cue, Then Go") {
-				ForEach(cue..<osc, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
-			}
-		}
-		Section("Oscillators") {
-			ForEach(osc..<all, id: \.self) { t in Text(WHMappingInfo.targetName(t)).tag(Int32(t)) }
-		}
 	}
 }
 
