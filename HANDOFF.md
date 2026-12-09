@@ -19,13 +19,12 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last code commit ce6b70f). CI
+- **Branch `main`, clean and pushed** (last code commit c9c0731). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd and
-  65e52dc, so ring trimming, the resize fix, the extra oscillators, their
-  MIDI and OSC targets and beat-locking have been through it. d024165 and
-  ce6b70f were pushed together (one run, on ce6b70f, in progress when this
-  was written). Runs whose macOS job
+  passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
+  ce6b70f (with d024165, pushed together) and 851712d, so everything up to
+  the panel-ordered menus has been through it. c9c0731's run (the swipe
+  change) was queued when this was written. Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
   test failing. Look
@@ -64,7 +63,8 @@ checked). Update the "Where things stand" section when you stop again.
   oscillators on the Master controls, Hue and the Globals (9345632, see
   below), with MIDI and OSC targets (dd3f86d), beat-locking (e535bfd) and
   audio modulation of their Amplitude (d024165); the menus of controls in
-  the panels' order, and Key Map keys for those oscillators (ce6b70f).
+  the panels' order, and Key Map keys for those oscillators (ce6b70f);
+  trackpad swipes on sliders and number boxes half as far (c9c0731).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -143,6 +143,14 @@ checked). Update the "Where things stand" section when you stop again.
   Help's OSC table is grouped the same way. Checked in a test copy: all
   three menus scrolled, checks and labels right. Not yet tried by hand:
   oscillator keys with real swipes.
+- **Trackpad swipes on the panels half as far** (c9c0731, the user's
+  request: too sensitive). `Preferences.panelSwipeSense` = half of
+  Trackpad sensitivity at every setting, used by the panels' sliders and
+  number boxes (the two `scrollWheel`s in `Panels.swift`); the picture's
+  swipes (`AppModel.wheel`: zoom, a held key) and the mouse wheel are
+  unchanged, and so is the saved setting. Both sensitivity settings act on
+  the panels and the picture alike; the user chose not to split them
+  (2026-12-08). The release copy was rebuilt with it for the user to try.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
