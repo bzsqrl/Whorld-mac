@@ -19,13 +19,14 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last code commit dd3f86d). CI
+- **Branch `main`, clean and pushed** (last code commit e535bfd). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed in full on 9345632 and 95b9e8f, so ring trimming, the resize fix
-  and the extra oscillators have been through it. Runs whose macOS job
+  passed in full on 9345632, 95b9e8f, dd3f86d and 0b0b864, so ring
+  trimming, the resize fix, the extra oscillators and their MIDI and OSC
+  targets have been through it. Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
-  test failing. dd3f86d's run was in progress when this was written. Look
+  test failing. e535bfd's run was in progress when this was written. Look
   at a red run's annotations before reading it as a broken build, and
   re-run it (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
@@ -59,7 +60,7 @@ checked). Update the "Where things stand" section when you stop again.
   work"); ring trimming and a minimum frame rate in Automatic Quality
   (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee);
   oscillators on the Master controls, Hue and the Globals (9345632, see
-  below), with MIDI and OSC targets (dd3f86d).
+  below), with MIDI and OSC targets (dd3f86d) and beat-locking (e535bfd).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -74,8 +75,7 @@ checked). Update the "Where things stand" section when you stop again.
   `Panels.swift`); the bridge's `oscValue`/`setOscValue`. Tests:
   `ExtraOscillatorsAreWrittenOnlyWhenSet`, `ExtraOscillatorsMoveTheirControls`.
   Not yet tried by hand: typing in the new boxes, Undo on them, saving from
-  the app, a panel wide enough for Frequency and Pulse Width. Beat-locking
-  (Modulation's oscillator sync) covers only the parameters' oscillators.
+  the app, a panel wide enough for Frequency and Pulse Width.
 - **MIDI and OSC for those oscillators** (dd3f86d, 2026-12-08): one
   target per oscillator (`SpeedOsc` "Speed Osc", `HueOsc`,
   `LineWidthGlobalOsc` "Line Width Global Osc"), after every other target
@@ -92,6 +92,22 @@ checked). Update the "Where things stand" section when you stop again.
   made elsewhere (MIDI, OSC, Undo). Tests `OscillatorTargets`,
   `OscillatorAddressesActAndComeBack`. Checked in a test copy over OSC and
   with a playlist holding two such mappings; not yet with a MIDI device.
+- **Beat-locking for those oscillators** (e535bfd, 2026-12-08, the user's
+  request): a Modulation row on an oscillator target's Frequency locks it
+  as a parameter's (`ModRow::IsOscillatorLock` takes the oscillator
+  targets; `ModSync::iOscTarget`; `ModOutput::aXOscFreq`/`aXOscCycle`, by
+  target from `TARGET_OSC_FIRST`; `AdvanceExtraOscillators` sets frequency
+  and clock so the tick ends at the beat's place, `m_abXOscLocked`, and on
+  release `SetFreq` back to the patch's from the current phase). Modulation
+  panel: Target menu › Oscillators › Master (Hue included) or Globals; rows
+  read "Speed Osc Frequency"; the Amount column (`PatchOscillator(target:)`)
+  shows the oscillator's wave and amplitude. Video export reads such rows
+  too (`AudioVideoExport.mm` checks `IsOscillatorLock`). Test
+  `ExtraOscillatorsLockToo`. Not yet seen in the app with a beat: in the
+  test copy the Modulation panel didn't come forward from View, and with
+  no audio the lock couldn't be told apart in screenshots. To try: Speed's
+  oscillator at a small Amplitude, a row Oscillators › Master › Speed, and
+  music or Link.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
