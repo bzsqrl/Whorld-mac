@@ -93,7 +93,9 @@ typedef struct {
 
 /// The latest analysis, for the meter. Main thread.
 - (WHAudioReading)reading;
-/// The beat nearest now is "the one", 1.1 (BeatTracker::MarkDownbeat).
+/// The next beat is "the one", 1.1, or the last if it was less than 100 ms
+/// ago; before the beat is found, counted from now once it is
+/// (BeatTracker::MarkDownbeat).
 - (void)markDownbeat;
 /// The bar nearest now is bar 1, keeping the beat (BeatTracker::ResetBars).
 - (void)resetBars;

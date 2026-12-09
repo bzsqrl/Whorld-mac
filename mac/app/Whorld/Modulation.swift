@@ -30,10 +30,12 @@ enum AudioSettings {
 	static let hitThresholdKey = "Audio_fHitThreshold"
 	static let linkKey = "Link_bEnabled"
 	static let linkSyncKey = "Link_bStartStopSync"
+	static let resetOnKey = "Audio_bResetOnModOn"	// Audio > Reset to 1.1 When Turned On (2026-12-09)
 
 	static func register() {
 		UserDefaults.standard.register(defaults: [
 			inputKey: "", firstKey: 0, countKey: 0, gainKey: 0.0, rangeKey: 36.0, autoLevelKey: false, hitThresholdKey: 4.0, linkKey: false, linkSyncKey: false,
+			resetOnKey: false,
 		])
 	}
 
@@ -156,10 +158,10 @@ private struct ModTopBar: View {
 	}
 
 	@ViewBuilder private var switchAndDepth: some View {
-			Toggle("Modulation", isOn: Binding(get: { !map.bypass }, set: { map.bypass = !$0 }))
+			Toggle("Modulation", isOn: Binding(get: { !map.bypass }, set: { map.switchOn($0) }))
 				.toggleStyle(.switch)
 				.accessibilityLabel("Modulation")
-				.hoverTip("All rows on or off; off, the patches play as they are. Audio > Audio Modulation (⌘'), or Mod in the Perform Bar, OSC /w/mod/on.")
+				.hoverTip("All rows on or off; off, the patches play as they are. Audio > Audio Modulation (⌘'), or Mod in the Perform Bar, OSC /w/mod/on. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
 			// its state in words, where you're looking (the design audit,
 			// 2026-11-24: off, the rows below looked as live as on)
 			(map.bypass
@@ -454,7 +456,7 @@ extension AudioInputSection {
 			Button("Reset to 1.1") { ModMap.markDownbeat() }
 				.controlSize(.small)
 				.fixedSize()	// the text gives way, not the button
-				.hoverTip("Press on the \"one\" (a drop, the start of a phrase): the beat nearest the press becomes beat 1 of bar 1, a little early or late alike. Audio > Reset to 1.1 (⌘\\), OSC /w/mod/downbeat.")
+				.hoverTip("Press just before the \"one\" (a drop, the start of a phrase): the next beat becomes beat 1 of bar 1; a press up to 100 ms late makes the beat just gone 1.1. Before the beat is found, the press is remembered and the count starts from it. Audio > Reset to 1.1 (⌘\\), OSC /w/mod/downbeat.")
 			Button { Self.step(-1, mods(), link) } label: { Text("\u{2212}").frame(minWidth: 10) }	// text, not a symbol: docked, the symbols sometimes didn't draw
 				.controlSize(.small)
 				.accessibilityLabel(link ? "Bar Back" : "Beat Back")

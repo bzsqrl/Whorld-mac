@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) BOOL reconnecting;
 /// beats since the one, and whether there's a beat now (main thread, for the meter)
 - (BOOL)beatPosition:(double *)position;
-/// The beat nearest now is "the one", 1.1.
+/// The next beat is "the one", 1.1, or the last if it was less than 100 ms ago.
 - (void)markDownbeat;
 // The nearest bar becomes bar 1, keeping the beat within the bar
 - (void)resetBars;

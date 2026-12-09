@@ -49,6 +49,9 @@ const double kOnsetDelayHops = 1.5;
 const double kSmallPhaseError = 0.15;
 const double kJumpConfirmBeats = 16;
 const double kSubBassMargin = 3.0;
+// A Reset to 1.1 while unlocked is remembered this long (seconds); counting
+// back further over the tempo found would risk a wrong beat
+const double kMarkMemorySeconds = 16;
 
 } // namespace
 
@@ -72,7 +75,7 @@ void BeatTracker::Reset(double fHopRate)
 	m_nUnsure = 0;
 	m_nBeats = 0;
 	m_iBeat = -1;
-	m_bMarkNext = false;
+	m_nMarkHop = -1;
 	m_fUserShift = 0;
 	m_nMoves = 0;
 	std::fill(std::begin(m_aSpanCount), std::end(m_aSpanCount), 0u);
@@ -141,23 +144,41 @@ void BeatTracker::ShiftHalfBeats(int nHalves)
 
 void BeatTracker::MarkDownbeat()
 {
-	if (!m_bLocked || m_iBeat < 0) {	// the next beat counted is the one
-		m_bMarkNext = true;
+	if (!m_bLocked) {	// remembered: the beats are numbered from it once locked
+		m_nMarkHop = static_cast<int64_t>(m_nHops);
 		return;
 	}
-	if (GetPhase() < 0.5) {	// the last beat was the one (pressed a little late):
+	m_nMarkHop = -1;
+	double	fSince = GetPhase() * m_fPeriod / m_fHopRate;	// seconds since the last beat
+	if (fSince < kMarkGraceSeconds) {	// the last beat was the one (pressed a little late):
 		m_iBeat = 0;		// it begins every span, so they fire now
 		for (uint32_t& n : m_aSpanCount)
 			n++;
-	} else {				// the next is (pressed a little early)
+	} else {				// the next is
 		m_iBeat = -1;
 	}
+}
+
+void BeatTracker::MarkFromHop()
+{
+	double	fAgo = static_cast<double>(m_nHops - static_cast<uint64_t>(m_nMarkHop));	// hops
+	m_nMarkHop = -1;
+	if (fAgo > kMarkMemorySeconds * m_fHopRate) {	// too long ago: the next beat is the one
+		m_iBeat = -1;
+		return;
+	}
+	double	fNow = m_fClock + kOnsetDelayHops / m_fPeriod - m_fUserShift;	// beats, as counted
+	double	fMark = fNow - fAgo / m_fPeriod;
+	// the beat after the press, or the one before it if less than the grace before
+	double	fOne = std::ceil(fMark - kMarkGraceSeconds * m_fHopRate / m_fPeriod);
+	// the beat last counted is floor(fNow); -1 if the one is still to come
+	m_iBeat = std::max<int64_t>(-1, static_cast<int64_t>(std::floor(fNow) - fOne));
 }
 
 void BeatTracker::ResetBars()
 {
 	if (!m_bLocked || m_iBeat < 0) {
-		m_bMarkNext = true;
+		MarkDownbeat();
 		return;
 	}
 	int64_t	iInBar = m_iBeat % 4;
@@ -236,16 +257,14 @@ void BeatTracker::Process(double fOnset, double fPhaseOnset, bool bSilent)
 		if (m_bLocked) {
 			m_nBeats++;
 			m_iBeat++;	// the first after locking is 0, the one
-			if (m_bMarkNext) {
-				m_iBeat = 0;
-				m_bMarkNext = false;
-			}
 			for (int i = 0; i < SPANS; i++) {
 				if (m_iBeat % kSpanBeats[i] == 0)
 					m_aSpanCount[i]++;
 			}
 		}
 	}
+	if (m_bLocked && m_nMarkHop >= 0)	// locked since a Reset to 1.1
+		MarkFromHop();
 }
 
 // Autocorrelation of the onsets over the tempo range; an echo at twice the

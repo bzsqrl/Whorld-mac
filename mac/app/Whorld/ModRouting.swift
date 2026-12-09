@@ -293,6 +293,18 @@ final class ModMap {
 		}
 	}
 	var followTempo: Bool { didSet { changed() } }	// Tempo follows the beat
+
+	/// Audio modulation on or off, from the switch, the menu, the Perform
+	/// Bar, MIDI or OSC (not a load). Turned on, with Audio > Reset to 1.1
+	/// When Turned On, it's Reset to 1.1 too: the next beat is 1.1 (the
+	/// user's request, 2026-12-09)
+	func switchOn(_ on: Bool) {
+		let wasOn = !bypass
+		bypass = !on
+		if on && !wasOn && UserDefaults.standard.bool(forKey: AudioSettings.resetOnKey) {
+			Self.markDownbeat()
+		}
+	}
 	/// what an import skipped, for the window to say
 	var notice: String?
 	@ObservationIgnored private weak var engine: WHEngine?
@@ -527,7 +539,7 @@ final class ModMap {
 		} else if kind == 8 {
 			Self.shiftHalfBeat()
 		} else if kind == 0 {
-			bypass = value < 0 ? !bypass : value == 0
+			switchOn(value < 0 ? bypass : value != 0)
 		} else {
 			undo.unrecorded { depth = min(max(value, 0), 1) }	// remote control (MIDI, OSC): no undo step
 		}
@@ -563,7 +575,8 @@ final class ModMap {
 		}
 	}
 
-	/// Reset to 1.1 (Mark Downbeat): Ableton Link's beat while it drives, else the tracker's
+	/// Reset to 1.1 (Mark Downbeat): the next beat is 1.1, or the last if it
+	/// was less than 100 ms ago; Ableton Link's beat while it drives, else the tracker's
 	static func markDownbeat() {
 		if WHLink.shared.drivesBeat {
 			WHLink.shared.markDownbeat()

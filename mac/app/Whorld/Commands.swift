@@ -17,6 +17,7 @@ struct WhorldCommands: Commands {
 	let model: AppModel	// not observed: MenuRefresh says when to refresh
 	@Environment(\.openWindow) private var openWindow
 	@AppStorage(AudioSettings.linkKey) private var linkEnabled = false	// Audio > Ableton Link
+	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false	// Audio > Reset to 1.1 When Turned On
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0	// Image > Cue > Launch Timing
 	@AppStorage(KeyBadge.defaultsKey) private var keyBadges = false	// View > Show Key Map in Panels
 	@AppStorage(HoverTips.key) private var hoverTips = true	// View > Show Tips on Hover
@@ -361,8 +362,10 @@ struct WhorldCommands: Commands {
 		// where the beat comes from
 		CommandMenu("Audio") {
 			// Mac addition (AUDIO_PLAN.md): the Modulation panel's rows on or off
-			toggle("Audio Modulation", !ModMap.shared.bypass) { ModMap.shared.bypass.toggle() }
+			toggle("Audio Modulation", !ModMap.shared.bypass) { ModMap.shared.switchOn(ModMap.shared.bypass) }
 				.keyboardShortcut("'")	// with the beat keys, Command [ ] \ (the user's request, 2026-11-19; was Command-8)
+			// turning it on resets the count too (the user's request, 2026-12-09)
+			Toggle("Reset to 1.1 When Turned On", isOn: $resetOnModOn)
 			Divider()
 			// the count, to keep the rows' phrases with the music's (the
 			// Modulation panel's beat buttons; Reset Bar Count, the nearest
@@ -371,7 +374,7 @@ struct WhorldCommands: Commands {
 			// user's menu audit, 2026-11-18; were Option-Command, with Shift
 			// for bars): the beat with Command, the bar or the half beat
 			// with Shift-Command
-			Button("Reset to 1.1") { ModMap.markDownbeat() }	// the beat nearest now is the one
+			Button("Reset to 1.1") { ModMap.markDownbeat() }	// the next beat is the one (the last, less than 100 ms ago)
 				.keyboardShortcut("\\", modifiers: .command)
 			Button("Beat Back") { ModMap.nudge(beats: -1) }
 				.keyboardShortcut("[", modifiers: .command)

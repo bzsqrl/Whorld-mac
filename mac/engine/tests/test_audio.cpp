@@ -573,23 +573,26 @@ TEST(BarsAndPhrasesCountFromTheLock) {
 }
 
 TEST(MarkDownbeatMovesTheOne) {
-	// mark a quarter beat after a beat: that beat becomes the one (the bars
-	// fire at once, then every 4 beats from it); a three-quarter-beat mark
-	// makes the next beat the one
+	// Reset to 1.1 (2026-12-09): the next beat becomes the one, unless the
+	// last was less than 100 ms ago (pressed a little late: that beat is
+	// the one, and the bars fire at once, then every 4 beats from it)
 	std::vector<float>	a = Sine(440, 0.02, 30);
 	for (double t : Grid(124, 0.5, 29.5))
 		AddKick(a, static_cast<size_t>(t * 48000), 0.7);
 	AudioAnalyzer	an;
 	an.Reset(48000);
 	const BeatTracker&	bt = an.GetBeatTracker();
+	const double	kBeat = 60.0 / 124;
 	size_t	i = 0;
 	auto	until = [&](auto done) {
 		for (; i + 512 <= a.size() && !done(); i += 512)
 			an.Process(&a[i], 512);
 	};
-	until([&] { return bt.GetBeatCount() >= 9 && bt.GetBeatInBar() == 1 && bt.GetPhase() > 0.2; });
+	// 50 to 70 ms after beat 2 of a bar: late, that beat becomes the one
+	until([&] { return bt.GetBeatCount() >= 9 && bt.GetBeatInBar() == 1 && bt.GetPhase() * kBeat > 0.05; });
+	CHECK(bt.GetPhase() * kBeat < 0.07);
 	uint32_t	nBars = an.GetSources().aCount[Src::SRC_Bar];
-	an.MarkDownbeat();	// late: beat 1 of the bar becomes the one
+	an.MarkDownbeat();
 	an.Process(&a[i], 512);	// (sources update with the next analysis)
 	i += 512;
 	CHECK_EQ(bt.GetBeatInBar(), 0);
@@ -598,12 +601,54 @@ TEST(MarkDownbeatMovesTheOne) {
 	until([&] { return bt.GetBeatCount() == nBeats + 4; });
 	CHECK_EQ(bt.GetBeatInBar(), 0);	// 4 beats on: the next bar
 	CHECK_EQ(an.GetSources().aCount[Src::SRC_Bar], nBars + 2);
-	until([&] { return bt.GetBeatCount() == nBeats + 6 && bt.GetPhase() > 0.7; });
-	an.MarkDownbeat();	// early: the next beat is the one
+	// 150 ms after a beat (a third of one): past the grace, the next beat is the one
+	until([&] { return bt.GetBeatCount() == nBeats + 5 && bt.GetPhase() * kBeat > 0.15; });
 	nBars = an.GetSources().aCount[Src::SRC_Bar];
-	until([&] { return bt.GetBeatCount() == nBeats + 7; });
+	an.MarkDownbeat();
+	an.Process(&a[i], 512);
+	i += 512;
+	CHECK_EQ(an.GetSources().aCount[Src::SRC_Bar], nBars);	// nothing fires yet
+	until([&] { return bt.GetBeatCount() == nBeats + 6; });
 	CHECK_EQ(bt.GetBeatInBar(), 0);
 	CHECK_EQ(an.GetSources().aCount[Src::SRC_Bar], nBars + 1);
+	// three quarters through a beat: the next beat
+	until([&] { return bt.GetBeatCount() == nBeats + 8 && bt.GetPhase() > 0.7; });
+	an.MarkDownbeat();
+	nBars = an.GetSources().aCount[Src::SRC_Bar];
+	until([&] { return bt.GetBeatCount() == nBeats + 9; });
+	CHECK_EQ(bt.GetBeatInBar(), 0);
+	CHECK_EQ(an.GetSources().aCount[Src::SRC_Bar], nBars + 1);
+}
+
+TEST(MarkDownbeatBeforeTheLockCountsFromThePress) {
+	// Reset to 1.1 before the beat is found (2026-12-09): once it's found,
+	// the beats are numbered from the press, so the count is right when it
+	// appears. Pressed 50 ms before beat 4 or 50 ms after it, beat 4 is the
+	// one; 150 ms after it, beat 5
+	const double	kBpm = 124, kBeat = 60 / kBpm, kFirst = 0.5;
+	for (double fOffset : {-0.05, 0.05, 0.15}) {
+		std::vector<float>	a = Sine(440, 0.02, 30);
+		for (double t : Grid(kBpm, kFirst, 29.5))
+			AddKick(a, static_cast<size_t>(t * 48000), 0.7);
+		AudioAnalyzer	an;
+		an.Reset(48000);
+		const BeatTracker&	bt = an.GetBeatTracker();
+		const double	fPress = kFirst + 4 * kBeat + fOffset;
+		const int		iOne = fOffset < BeatTracker::kMarkGraceSeconds ? 4 : 5;
+		size_t	i = 0;
+		for (; i + 512 <= a.size() && (i + 512) / 48000.0 < fPress; i += 512)
+			an.Process(&a[i], 512);
+		CHECK(!bt.IsLocked());	// pressed before the beat is found
+		an.MarkDownbeat();
+		for (; i + 512 <= a.size() && i < 48000 * 20; i += 512)	// 20 s on: locked, counting
+			an.Process(&a[i], 512);
+		CHECK(bt.IsLocked());
+		// where the count is against the music: beats since the one
+		double	fWant = (static_cast<double>(i) / 48000 - (kFirst + iOne * kBeat)) / kBeat;
+		double	fPos = bt.GetBeatPosition();
+		std::printf("  pressed %+.0f ms from beat 4: position %.2f, %.2f wanted\n", fOffset * 1000, fPos, fWant);
+		CHECK(std::fabs(fPos - fWant) < 0.25);
+	}
 }
 
 TEST(NudgesMoveTheCountAndHalfBeatTheBeat) {

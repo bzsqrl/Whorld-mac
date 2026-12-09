@@ -14,6 +14,7 @@
 
 #define LINK_PLATFORM_MACOSX 1
 #include <ableton/Link.hpp>
+#include "whorld/BeatTracker.h"
 
 #include <atomic>
 #include <chrono>
@@ -208,11 +209,16 @@ double Now()
 {
 	if (!self.drivesBeat)
 		return;
-	double	fBeat = _link->captureAppSessionState().beatAtTime(_link->clock().micros(), kQuantum);
+	auto	state = _link->captureAppSessionState();
+	double	fBeat = state.beatAtTime(_link->clock().micros(), kQuantum);
+	double	fSince = (fBeat - std::floor(fBeat)) * 60 / state.tempo();	// seconds since the last beat
 	std::lock_guard<std::mutex>	lock(_offsetMutex);
-	// the nearest session beat becomes the one (only its place within the
-	// 32-bar phrase matters)
-	_oneOffset = std::fmod(std::round(fBeat), 128.0);
+	// the next session beat becomes the one, or the last if it was less
+	// than 100 ms ago, as the tracker's (whorld::BeatTracker::
+	// kMarkGraceSeconds; the user's request, 2026-12-09: was the nearest);
+	// only its place within the 32-bar phrase matters
+	double	fOne = fSince < whorld::BeatTracker::kMarkGraceSeconds ? std::floor(fBeat) : std::ceil(fBeat);
+	_oneOffset = std::fmod(fOne, 128.0);
 }
 
 - (void)resetBars

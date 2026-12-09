@@ -408,7 +408,7 @@ private struct StatsStripContent: View {
 			// user's request, 2026-11-21). Mod and Syphon
 			// are labels a click toggles, their dots saying on or off (no
 			// checkboxes, for the readout's room)
-			Button { ModMap.shared.bypass.toggle() } label: {
+			Button { ModMap.shared.switchOn(ModMap.shared.bypass) } label: {
 				HStack(spacing: 5) {
 					Text("Mod").foregroundStyle(ModMap.shared.bypass ? .secondary : .primary)
 					StripText(part: .beat)	// off, finding the beat, or locked (flashing on the beat)
@@ -1086,7 +1086,7 @@ struct StripText: NSViewRepresentable {
 
 		static let fpsTip = "Frames drawn a second; orange when display refreshes were missed. Click for the rest of the statistics."
 
-		static let tempoTip = "The bar and beat (bar 1 to 32), and the tempo, BPM. Click to reset the count to 1.1: the beat nearest now becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
+		static let tempoTip = "The bar and beat (bar 1 to 32), and the tempo, BPM. Click to reset the count to 1.1: the next beat becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
 
 		override func viewDidMoveToWindow() {
 			super.viewDidMoveToWindow()

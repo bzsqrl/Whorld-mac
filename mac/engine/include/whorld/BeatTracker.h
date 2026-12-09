@@ -48,16 +48,21 @@ public:
 	uint32_t	GetBeatCount() const { return m_nBeats; }
 	// Bars and phrases (Mac addition, user's request): beats are numbered
 	// from the first after locking, which is "the one" until MarkDownbeat
-	// says otherwise; it makes the beat nearest now the one (the last beat if
-	// it's less than half a beat ago, and then every span fires at once; else
-	// the next). 4 beats to a bar.
+	// says otherwise. It makes the next beat the one, or the last if it was
+	// less than kMarkGraceSeconds ago (pressed a little late: then every
+	// span fires at once). Unlocked, it remembers when it came, and once the
+	// beat is found the beats are numbered from there (counted back over the
+	// tempo found), so the count is right when it appears (the user's
+	// request, 2026-12-09; it was the nearest beat, and unlocked the first
+	// beat after locking). 4 beats to a bar.
+	static constexpr double	kMarkGraceSeconds = 0.1;
 	void	MarkDownbeat();
 	// Mac addition (user's request, 2026-11-17): the bar nearest now becomes
 	// bar 1 of the phrase, keeping the beat within the bar (Mark Downbeat
 	// moves that too). In a bar's first half, it's that bar (begun less than
 	// half a beat ago: its 4-Bar ... 32-Bar spans fire now, as Mark
 	// Downbeat's); in its second half, the next bar. Unlocked: as
-	// MarkDownbeat, the next beat counted is the one.
+	// MarkDownbeat.
 	void	ResetBars();
 	// Mac additions (user's request, 2026-11-18), to keep the count in line
 	// with the music's phrasing. NudgeBeats moves the count by whole beats
@@ -105,7 +110,7 @@ private:
 	size_t	m_nSinceLost = 0;	// hops since the beat was lost (while m_bMayLock is false)
 	uint32_t	m_nBeats = 0;
 	int64_t	m_iBeat = -1;		// the last beat counted, numbered from the one (-1: none yet)
-	bool	m_bMarkNext = false;	// MarkDownbeat while unlocked: the next beat is the one
+	int64_t	m_nMarkHop = -1;	// MarkDownbeat while unlocked: the hop it came in (-1: none)
 	double	m_fUserShift = 0;	// ShiftHalfBeat(s): beats (0 or 0.5) the beats come after the tracker's
 	uint32_t	m_nMoves = 0;	// NudgeBeats and ShiftHalfBeat so far
 	uint32_t	m_aSpanCount[SPANS] = {};
@@ -114,6 +119,7 @@ private:
 	void	EstimateTempo();
 	void	TrackPhase();
 	double	SubBassComb(double fAgo) const;
+	void	MarkFromHop();	// once locked: numbers the beats from m_nMarkHop
 };
 
 } // namespace whorld
