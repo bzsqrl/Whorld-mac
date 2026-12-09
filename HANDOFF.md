@@ -19,12 +19,12 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last code commit c9c0731). CI
+- **Branch `main`, clean and pushed** (last code commit c35ff0e). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
-  ce6b70f (with d024165, pushed together) and 851712d, so everything up to
-  the panel-ordered menus has been through it. c9c0731's run (the swipe
-  change) was queued when this was written. Runs whose macOS job
+  ce6b70f (with d024165, pushed together), 851712d, c9c0731 and 18b69a9,
+  so everything up to the swipe change has been through it. c35ff0e's run
+  (the oscillator switch) was in progress when this was written. Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
   test failing. Look
@@ -64,7 +64,9 @@ checked). Update the "Where things stand" section when you stop again.
   below), with MIDI and OSC targets (dd3f86d), beat-locking (e535bfd) and
   audio modulation of their Amplitude (d024165); the menus of controls in
   the panels' order, and Key Map keys for those oscillators (ce6b70f);
-  trackpad swipes on sliders and number boxes half as far (c9c0731).
+  trackpad swipes on sliders and number boxes half as far (c9c0731);
+  oscillators switched off and on from the wave at a row's end (c35ff0e,
+  a patch format addition).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -151,6 +153,33 @@ checked). Update the "Where things stand" section when you stop again.
   unchanged, and so is the saved setting. Both sensitivity settings act on
   the panels and the picture alike; the user chose not to split them
   (2026-12-08). The release copy was rebuilt with it for the user to try.
+- **Oscillators off and on** (c35ff0e, the user's request and choices):
+  the wave at a row's end (`OscSwitch` in `Panels.swift`, for Parameters,
+  Master with Hue, and Globals) is a button: off greys it and hides the
+  band, the settings kept; right-click switches the panel's all off or
+  on; Undo (`AppModel.setOscOff`/`setOscsOff`, one step per click, a
+  panel's at once one). The oscillator keeps running while off, so it
+  comes back in step. Engine: `Patch::m_abParamOscOff` and
+  `OSC_ROW::bOff` (`IsOscOff`/`SetOscOff`, owner `OSC_Param` =
+  `WHOscOwnerParam` for a parameter's own); `ParamOscGain` in TimerHook,
+  `GetExtraOscAmp` 0 while off. **Patch format (approved):** an `OscOff`
+  line of MIDI target tags (`StarFactor SpeedOsc HueOsc
+  LineWidthGlobalOsc`), written only when one is off; Windows skips it.
+  MIDI/OSC: a switch target per oscillator after all others
+  (`TARGET_SWITCH_FIRST`..`TARGETS`, tags `RingGrowthOscOn`, `SpeedOscOn`,
+  `HueOscOn`, `LineWidthGlobalOscOn`; TT_BOOL, so Toggle and OSC's
+  no-argument flip work through `toggleTarget`), `RC_SET_OSC_OFF`,
+  `Post::OSC_SWITCH` (app kind 16). Note `IsOscTarget` now ends at
+  `TARGET_SWITCH_FIRST`, not `TARGETS`. OSC `/w/p/sf/on`, `/w/m/sp/on`,
+  `/w/hue/on`, `/w/p/lw/gon`. In the menus it's the column
+  `WHParamPropertyOscOn` (100, the app's alone; MIDI Mapping only, not
+  the Key Map or Modulation); MIDI Learn maps it from the wave. Tests
+  `OscillatorsOffAreWrittenOnlyWhenOff`, `OscillatorsOffKeepRunningSilently`,
+  `OscillatorSwitchTargets`, `OscillatorSwitchAddressesActAndComeBack`.
+  Checked in a test copy (click, right-click, Undo, save, OSC, the MIDI
+  Property menu). Not yet: a real MIDI device, reopening a saved patch in
+  the app, a locked oscillator coming back on the beat; the TouchOSC
+  layout has no buttons for it.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
