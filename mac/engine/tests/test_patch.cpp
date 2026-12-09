@@ -477,6 +477,91 @@ TEST(MergeGeometryKeepsColorsMasterMainAndGlobals) {
 	CHECK(!merged.m_main.bAntialiasing);
 }
 
+// Mac addition (2026-12-09): Geometry mode's items chosen in Settings
+TEST(MergeGeometryTakesWhatTheMaskChooses) {
+	Patch	cur, next;
+	cur.SetDefaults();
+	next.SetDefaults();
+	for (int i = 0; i < WhorldBase::PARAM_COUNT; i++) {
+		WhorldBase::PARAM_ROW&	a = cur.GetParamRow(i);
+		WhorldBase::PARAM_ROW&	b = next.GetParamRow(i);
+		a.fVal = 1; a.iWave = 1; a.fAmp = 0.1; a.fGlobal = 0.4;
+		b.fVal = 2; b.iWave = 4; b.fAmp = 0.5; b.fGlobal = 0.8;
+		next.m_aGlobalOsc[i] = {2, 0.25, 1, 0.5};
+	}
+	cur.m_master.fZoom = 1.5;
+	next.m_master.fZoom = 0.5;
+	cur.m_master.fCopies = 1;
+	next.m_master.fCopies = 4;
+	next.m_aMasterOsc[Patch::MASTER_Copies] = {1, 2, 0.5, 0.5};
+	cur.m_main.nDrawMode = WhorldBase::DM_OUTLINE;
+	next.m_main.nDrawMode = WhorldBase::DM_FILL | WhorldBase::DM_XRAY;
+	cur.m_main.bReverse = false;
+	next.m_main.bReverse = true;
+	cur.m_main.fHue = 90;
+	next.m_main.fHue = 200;
+	next.m_oscHue = {2, 90, 0.05, 0.5};
+
+	// the default is the shape and motion rows: the same as before Settings
+	Patch::GeometryMask	mask = Patch::GeometryMask::Default();
+	for (int i = 0; i < WhorldBase::PARAM_COUNT; i++)
+		CHECK_EQ(mask.abParam[i], Patch::IsGeometryParam(i));
+	for (int i = 0; i < WhorldBase::MASTER_COUNT; i++)
+		CHECK(!mask.abMaster[i]);
+	for (int i = 0; i < WhorldBase::MAIN_COUNT; i++)
+		CHECK(!mask.abMain[i]);
+	CHECK_EQ(mask.nDrawMode, 0u);
+	CHECK(!mask.bGlobals);
+	CHECK(mask.bOscillators);
+
+	// by tag
+	bool	bOn = false;
+	CHECK(mask.Get("PolySides", bOn) && bOn);
+	CHECK(mask.Get("Lightness", bOn) && !bOn);
+	CHECK(mask.Set("Lightness", true));
+	CHECK(mask.Set("PolySides", false));
+	CHECK(mask.Set("Copies", true));
+	CHECK(mask.Set("Fill", true));
+	CHECK(mask.Set("Reverse", true));
+	CHECK(mask.Set("Hue", true));
+	CHECK(mask.Set("Globals", true));
+	CHECK(!mask.Set("DrawMode", true));	// its bits are separate
+	CHECK(!mask.Set("NoSuchThing", true));
+	CHECK(mask.Get("Fill", bOn) && bOn);
+	CHECK(mask.Get("XRay", bOn) && !bOn);
+	CHECK(mask != Patch::GeometryMask::Default());
+
+	Patch	merged = cur;
+	merged.MergeGeometry(next, mask);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_Lightness).fVal, 2.0);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_Lightness).iWave, 4);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_PolySides).fVal, 1.0);	// kept
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_RingGrowth).fVal, 2.0);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_Saturation).fVal, 1.0);	// kept
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_PolySides).fGlobal, 0.8);	// Globals taken, every row
+	CHECK_EQ(merged.m_aGlobalOsc[WhorldBase::PARAM_PolySides].iWave, 2);
+	CHECK_EQ(merged.m_master.fCopies, 4.0);
+	CHECK_EQ(merged.m_aMasterOsc[Patch::MASTER_Copies].iWave, 1);
+	CHECK_EQ(merged.m_master.fZoom, 1.5);	// kept
+	CHECK_EQ(merged.m_main.nDrawMode, unsigned(WhorldBase::DM_OUTLINE | WhorldBase::DM_FILL));	// Fill taken, Outline and XRay kept
+	CHECK(merged.m_main.bReverse);
+	CHECK_EQ(merged.m_main.fHue, 200.0);
+	CHECK_EQ(merged.m_oscHue.iWave, 2);
+
+	// values without their oscillators
+	mask.bOscillators = false;
+	merged = cur;
+	merged.MergeGeometry(next, mask);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_RingGrowth).fVal, 2.0);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_RingGrowth).iWave, 1);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_RingGrowth).fAmp, 0.1);
+	CHECK_EQ(merged.GetParamRow(WhorldBase::PARAM_RingGrowth).fGlobal, 0.8);
+	CHECK_EQ(merged.m_aGlobalOsc[WhorldBase::PARAM_PolySides].iWave, 0);
+	CHECK_EQ(merged.m_master.fCopies, 4.0);
+	CHECK_EQ(merged.m_aMasterOsc[Patch::MASTER_Copies].iWave, 0);
+	CHECK_EQ(merged.m_oscHue.iWave, 0);
+}
+
 // Mac addition (2026-12-08): the master properties', globals' and Hue's
 // oscillators, as four more numbers on their lines, written only when set
 TEST(ExtraOscillatorsAreWrittenOnlyWhenSet) {

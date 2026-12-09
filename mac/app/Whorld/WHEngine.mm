@@ -580,6 +580,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	// main thread only
 	whorld::Patch	_doc;	// the document, as CWhorldDoc
 	whorld::Patch	_loaded;	// the patch as it was loaded (Mac addition: what a key-map reset restores)
+	whorld::Patch::GeometryMask	_geometryMask;	// what Geometry mode takes (Settings; main thread)
 	BOOL	_paused;
 	BOOL	_modified;
 	BOOL	_snapshotMode;
@@ -641,6 +642,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	if ((self = [super init])) {
 		_quit = false;
 		_frameRequested = false;
+		_geometryMask = whorld::Patch::GeometryMask::Default();
 		_reqWidth = _reqHeight = 0;
 		_reqScale = 1;
 		_reqRate = 60;
@@ -825,7 +827,7 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 {
 	if (_geometryMode) {
 		whorld::Patch	merged = _doc;
-		merged.MergeGeometry(patch);
+		merged.MergeGeometry(patch, _geometryMask);
 		merged.m_sAuthor = patch.m_sAuthor;	// whose patch is playing
 		[self sendDocument:merged];
 	} else {
@@ -836,11 +838,11 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 }
 
 // Makes doc the document, whole, and sends it: in Geometry mode keeping the
-// running hue, as playing a patch there does
+// running hue, as playing a patch there does (unless it takes the patch's Hue)
 - (void)sendDocument:(const whorld::Patch&)doc
 {
 	_doc = doc;
-	if (_geometryMode) {
+	if (_geometryMode && !_geometryMask.abMain[whorld::WhorldBase::MAIN_Hue]) {
 		whorld::WhorldEngine	*pEngine = _engine.get();
 		[self pushJob:[pEngine, doc] {
 			pEngine->OnSetPatch(doc, true);	// keeping the running hue
@@ -848,6 +850,29 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	} else {
 		[self pushPatch];
 	}
+}
+
++ (BOOL)geometryDefaultForTag:(NSString *)tag
+{
+	bool	bOn = false;
+	whorld::Patch::GeometryMask::Default().Get(tag.UTF8String, bOn);
+	return bOn;
+}
+
+- (void)setGeometryChangedTags:(NSArray<NSString *> *)tags
+{
+	whorld::Patch::GeometryMask	mask = whorld::Patch::GeometryMask::Default();
+	for (NSString *tag in tags) {
+		bool	bOn = false;
+		if (mask.Get(tag.UTF8String, bOn))
+			mask.Set(tag.UTF8String, !bOn);
+	}
+	_geometryMask = mask;
+}
+
+- (BOOL)geometryTakesOrigin
+{
+	return _geometryMask.abMain[whorld::WhorldBase::MAIN_Origin];
 }
 
 - (WHDocumentState *)documentState

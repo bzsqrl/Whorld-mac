@@ -448,11 +448,20 @@ typedef struct {
 @property (nonatomic, copy, nullable) NSString *playlistLayout;
 // V1's patch mode (Mac addition), saved with the playlist: NO, Full (a
 // patch changes everything, as on Windows V2); YES, Geometry (a patch
-// changes only the shape and motion parameters, whorld::Patch::
-// MergeGeometry, keeping colors, Hue, master and main properties and the
-// Global column). Applies to New, Open and playing a patch. Changed by
+// changes only what setGeometryChangedTags: chooses, whorld::Patch::
+// MergeGeometry: by default the shape and motion parameters, keeping
+// colors, Hue, master and main properties and the Global column). Applies to New, Open and playing a patch. Changed by
 // the MIDI and OSC Geometry Mode target too (midiHandler kind 7).
 @property (nonatomic) BOOL geometryMode;
+// What Geometry mode takes (Settings > Picture > Geometry mode, the user's
+// request, 2026-12-09; whorld::Patch::GeometryMask): items by tag, a
+// parameter's, master or main property's (RingGrowth, Zoom, Mirror), Fill,
+// Outline, XRay, Globals, Oscillators. Set as the tags that differ from the
+// default (the shape and motion rows, their oscillators too); unknown tags
+// are ignored. The origin taken, a loaded patch's origin is its own.
++ (BOOL)geometryDefaultForTag:(NSString *)tag;
+- (void)setGeometryChangedTags:(NSArray<NSString *> *)tags;
+@property (nonatomic, readonly) BOOL geometryTakesOrigin;
 // Playlist auto-advance (Mac addition, whorld::AutoAdvance, stepped on the
 // render thread): every autoAdvanceLength seconds, beats or bars (unit 0, 1,
 // 2; saved with the playlist), while autoAdvancing, autoAdvanceHandler is

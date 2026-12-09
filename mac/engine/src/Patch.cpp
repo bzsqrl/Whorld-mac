@@ -229,17 +229,119 @@ bool Patch::IsGeometryParam(int iParam)
 	}
 }
 
-void Patch::MergeGeometry(const Patch& src)
+const char* const Patch::GeometryMask::m_aDrawModeTag[3] = {"Fill", "Outline", "XRay"};
+
+Patch::GeometryMask Patch::GeometryMask::Default()
+{
+	GeometryMask	m = {};
+	for (int iParam = 0; iParam < PARAM_COUNT; iParam++)
+		m.abParam[iParam] = IsGeometryParam(iParam);
+	m.bOscillators = true;
+	return m;
+}
+
+// the item a tag names: a flag, or a DrawMode bit (pnBit)
+static bool* FindGeometryItem(Patch::GeometryMask& m, const std::string& sTag, unsigned int& nBit)
+{
+	nBit = 0;
+	const char	*pszTag = sTag.c_str();
+	int	i = WhorldBase::FindParamByTag(pszTag);
+	if (i >= 0)
+		return &m.abParam[i];
+	i = WhorldBase::FindMasterByTag(pszTag);
+	if (i >= 0)
+		return &m.abMaster[i];
+	i = WhorldBase::FindMainByTag(pszTag);
+	if (i >= 0)
+		return i == WhorldBase::MAIN_DrawMode ? nullptr : &m.abMain[i];
+	for (i = 0; i < 3; i++) {
+		if (sTag == Patch::GeometryMask::m_aDrawModeTag[i]) {
+			nBit = 1u << i;
+			return nullptr;
+		}
+	}
+	if (sTag == "Globals")
+		return &m.bGlobals;
+	if (sTag == "Oscillators")
+		return &m.bOscillators;
+	return nullptr;
+}
+
+bool Patch::GeometryMask::Get(const std::string& sTag, bool& bOn) const
+{
+	GeometryMask	m = *this;
+	unsigned int	nBit;
+	if (bool *p = FindGeometryItem(m, sTag, nBit)) {
+		bOn = *p;
+		return true;
+	}
+	if (nBit) {
+		bOn = (nDrawMode & nBit) != 0;
+		return true;
+	}
+	return false;
+}
+
+bool Patch::GeometryMask::Set(const std::string& sTag, bool bOn)
+{
+	unsigned int	nBit;
+	if (bool *p = FindGeometryItem(*this, sTag, nBit)) {
+		*p = bOn;
+		return true;
+	}
+	if (nBit) {
+		nDrawMode = bOn ? nDrawMode | nBit : nDrawMode & ~nBit;
+		return true;
+	}
+	return false;
+}
+
+bool Patch::GeometryMask::operator==(const GeometryMask& m) const
+{
+	return std::equal(abParam, abParam + PARAM_COUNT, m.abParam)
+		&& std::equal(abMaster, abMaster + MASTER_COUNT, m.abMaster)
+		&& std::equal(abMain, abMain + MAIN_COUNT, m.abMain)
+		&& nDrawMode == m.nDrawMode && bGlobals == m.bGlobals && bOscillators == m.bOscillators;
+}
+
+void Patch::MergeGeometry(const Patch& src, const GeometryMask& mask)
 {
 	for (int iParam = 0; iParam < PARAM_COUNT; iParam++) {
-		if (!IsGeometryParam(iParam))
-			continue;
 		PARAM_ROW&	row = m_aParam.row[iParam];
 		const PARAM_ROW&	from = src.m_aParam.row[iParam];
-		double	fGlobal = row.fGlobal;	// globals belong to the performance (V1 kept them in the playlist)
-		row = from;
-		row.fGlobal = fGlobal;
-		m_abParamOscOff[iParam] = src.m_abParamOscOff[iParam];	// Mac: with its oscillator
+		if (mask.abParam[iParam]) {
+			if (mask.bOscillators) {
+				double	fGlobal = row.fGlobal;	// the Global column has its own switch
+				row = from;
+				row.fGlobal = fGlobal;
+				m_abParamOscOff[iParam] = src.m_abParamOscOff[iParam];	// Mac: with its oscillator
+			} else {
+				row.fVal = from.fVal;	// the value alone, the oscillator kept
+			}
+		}
+		if (mask.bGlobals) {	// globals belong to the performance by default (V1 kept them in the playlist)
+			row.fGlobal = from.fGlobal;
+			if (mask.bOscillators)
+				m_aGlobalOsc[iParam] = src.m_aGlobalOsc[iParam];
+		}
+	}
+	for (int i = 0; i < MASTER_COUNT; i++) {
+		if (mask.abMaster[i]) {
+			m_master.a[i] = src.m_master.a[i];
+			if (mask.bOscillators)
+				m_aMasterOsc[i] = src.m_aMasterOsc[i];
+		}
+	}
+	for (int i = 0; i < MAIN_COUNT; i++) {
+		if (i == MAIN_DrawMode) {
+			m_main.nDrawMode = (m_main.nDrawMode & ~mask.nDrawMode) | (src.m_main.nDrawMode & mask.nDrawMode);
+		} else if (mask.abMain[i]) {
+			VARIANT_PROP	prop;
+			src.GetMainProp(i, prop);
+			SetMainProp(i, prop);
+			if (i == MAIN_Hue && mask.bOscillators)
+				m_oscHue = src.m_oscHue;
+		}
 	}
 }
 

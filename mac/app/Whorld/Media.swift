@@ -2151,8 +2151,8 @@ struct PlaylistPanel: View {
 					.controlSize(.small)
 					.fixedSize()
 					.hoverTip(geometry
-						? "Geometry mode: playing a patch changes only its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Image > Geometry Only, ⌘G)."
-						: "Full mode: playing a patch changes everything. Click for Geometry mode, where only its shape and motion change, keeping colors, Hue, Master, Properties and Global values. Saved with the playlist (Image > Geometry Only, ⌘G).")
+						? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Image > Geometry Only, ⌘G)."
+						: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Image > Geometry Only, ⌘G).")
 					.midiLearnable("GeometryMode")	// MIDI Learn mode
 			}
 		}

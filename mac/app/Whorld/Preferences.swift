@@ -50,6 +50,7 @@ enum Preferences {
 			"Render_nMinFrameRate": 30,	// never below 30 fps
 			"Rings_bFadeEased": true,
 			"Rings_bHueFromPatch": false,
+			geometryKey: "",	// Geometry mode takes its default items
 			"OSC_bEnabled": true,
 			"OSC_nReceivePort": 8000,
 			"OSC_nSendPort": 8001,
@@ -171,6 +172,16 @@ enum Preferences {
 	static var hueFromPatch: Bool {
 		register()
 		return defaults.bool(forKey: "Rings_bHueFromPatch")
+	}
+
+	/// Settings > Picture > Geometry mode (the user's request, 2026-12-09):
+	/// the items whose choice differs from the default, as space-separated
+	/// tags (WHEngine setGeometryChangedTags:), so items added later get
+	/// their default
+	static let geometryKey = "Geometry_sChanged"
+	static var geometryChangedTags: [String] {
+		register()
+		return (defaults.string(forKey: geometryKey) ?? "").split(separator: " ").map(String.init)
 	}
 
 	/// Reopen the last playlist and patch at launch (Session; new in the Mac port)
@@ -548,6 +559,7 @@ struct PreferencesView: View {
 				Text("Patches move a step each frame, so the frame rate sets how fast they run.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
+			GeometrySection()
 	}
 
 	@ViewBuilder private var performanceTab: some View {
@@ -847,6 +859,110 @@ struct PreferencesView: View {
 		panel.canCreateDirectories = true
 		if panel.runModal() == .OK, let url = panel.url {
 			imageFolder = url.path
+		}
+	}
+}
+
+/// Settings > Picture > Geometry mode (the user's request, 2026-12-09): what
+/// playing a patch in Geometry mode takes from it (whorld::Patch::
+/// GeometryMask), in groups that switch together. Speed, Tempo and
+/// Antialiasing aren't offered: they're always kept.
+private struct GeometrySection: View {
+	@EnvironmentObject private var model: AppModel
+	@AppStorage(Preferences.geometryKey) private var changed = ""
+
+	struct Item {
+		let tag: String
+		let name: String
+	}
+
+	struct Group {
+		let title: String
+		let items: [Item]
+	}
+
+	private static func params(_ tags: [String]) -> [Item] {
+		tags.map { Item(tag: $0, name: WHControls.paramName(WHMappingInfo.target(forTag: $0))) }
+	}
+
+	private static func masters(_ tags: [String]) -> [Item] {
+		tags.map { Item(tag: $0, name: WHControls.masterName(WHMappingInfo.target(forTag: $0) - WHMappingInfo.paramTargetCount)) }
+	}
+
+	static let groups: [Group] = [
+		Group(title: "Motion", items: params(["RingGrowth", "RingSpacing", "RotateSpeed"])),
+		Group(title: "Shape", items: params(["PolySides", "LineWidth", "AspectRatio", "SkewRadius", "SkewAngle",
+			"StarFactor", "Pinwheel", "EvenCurve", "OddCurve", "EvenShear", "OddShear"])),
+		Group(title: "Ring color", items: params(["ColorSpeed", "Lightness", "Saturation", "Alpha"])),
+		Group(title: "Background", items: params(["BkHue", "BkLightness", "BkSaturation", "BkAlpha"])),
+		Group(title: "Drawing", items: [Item(tag: "Fill", name: "Fill"), Item(tag: "Outline", name: "Outline"),
+			Item(tag: "XRay", name: "XRay"), Item(tag: "Mirror", name: "Mirror"), Item(tag: "Convex", name: "Convex"),
+			Item(tag: "Reverse", name: "Reverse")]),
+		Group(title: "Copies", items: masters(["Copies", "Spread"])),
+		Group(title: "Rings", items: masters(["Rings", "Fade", "Trail", "Damping"])),
+		Group(title: "View", items: masters(["Zoom", "CanvasScale"]) + [Item(tag: "ZoomCenter", name: "Zoom Center"),
+			Item(tag: "Origin", name: "Origin"), Item(tag: "OrgMotion", name: "Origin Motion")]),
+		Group(title: "Color cycle", items: [Item(tag: "Hue", name: "Hue")] + masters(["HueSpan"])
+			+ [Item(tag: "LoopHue", name: "Loop Hue"), Item(tag: "InvertColor", name: "Invert Color")]),
+	]
+
+	private var changedTags: Set<String> {
+		Set(changed.split(separator: " ").map(String.init))
+	}
+
+	private func isOn(_ tag: String) -> Bool {
+		WHEngine.geometryDefault(forTag: tag) != changedTags.contains(tag)
+	}
+
+	private func set(_ tags: [String], _ on: Bool) {
+		var s = changedTags
+		for t in tags {
+			if on == WHEngine.geometryDefault(forTag: t) { s.remove(t) } else { s.insert(t) }
+		}
+		changed = s.sorted().joined(separator: " ")
+		model.engine.setGeometryChangedTags(Array(s))
+	}
+
+	private func binding(_ tag: String) -> Binding<Bool> {
+		Binding(get: { isOn(tag) }, set: { set([tag], $0) })
+	}
+
+	var body: some View {
+		Section {
+			ForEach(Self.groups, id: \.title) { group in
+				DisclosureGroup {
+					ForEach(group.items, id: \.tag) { item in
+						Toggle(item.name, isOn: binding(item.tag))
+							.frame(maxWidth: .infinity, alignment: .leading)	// under the group's name, not centered
+							.padding(.leading, 20)
+					}
+				} label: {
+					// on, off or mixed: a click takes or keeps the whole group
+					Toggle(group.title, sources: group.items.map { binding($0.tag) }, isOn: \.self)
+				}
+			}
+			.toggleStyle(.checkbox)	// a group partly taken shows a dash (a switch can't)
+			Toggle(isOn: binding("Globals")) {
+				InfoLabel("Global values", info: "The Globals panel's values, which shift a parameter on every patch alike. Off, they stay as they are, belonging to the performance rather than the patch.")
+			}
+			.toggleStyle(.checkbox)
+			Toggle(isOn: binding("Oscillators")) {
+				InfoLabel("Oscillators with their controls", info: "On: a control taken from the patch takes its oscillator too (Waveform, Amplitude, Frequency, Pulse Width, and whether it's switched on). Off: only its value is taken, and the oscillator you have keeps running.")
+			}
+			.toggleStyle(.checkbox)
+			HStack {
+				Spacer()
+				Button("Restore Defaults") {
+					changed = ""
+					model.engine.setGeometryChangedTags([])
+				}
+					.disabled(changed.isEmpty)
+			}
+		} header: {
+			Text("Geometry mode")
+		} footer: {
+			Text("What playing a patch in Geometry mode (the Playlist's Geom, Image › Geometry Only, ⌘G) takes from the patch; everything else stays as it is. By default the shape and motion. Speed, Tempo and Antialiasing always stay.").font(.caption).foregroundStyle(.secondary)
+				.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 }

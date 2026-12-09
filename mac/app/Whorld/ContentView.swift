@@ -874,8 +874,8 @@ private struct GeometryToggle: View {
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
 		.hoverTip(geometry
-			? "Geometry mode: playing a patch changes only its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode (Image > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only its shape and motion change (Image > Geometry Only, ⌘G).")
+			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion. Click for Full mode (Image > Geometry Only, ⌘G)."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings chooses changes, by default its shape and motion (Image > Geometry Only, ⌘G).")
 		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }

@@ -334,8 +334,8 @@ extension AppModel {
 	}
 
 	/// V1's patch mode (Mac addition, saved with the playlist): in Geometry
-	/// mode New, Open and playing a patch change only its shape and motion
-	/// parameters (WHEngine geometryMode). Set from the menu or the panel,
+	/// mode New, Open and playing a patch change only what Settings chooses
+	/// (by default its shape and motion parameters; WHEngine geometryMode). Set from the menu or the panel,
 	/// it marks the playlist edited; from MIDI or OSC (onMidi kind 7) it
 	/// doesn't, as V1's PatchMode controller didn't, so live switching
 	/// doesn't leave a playlist to save.

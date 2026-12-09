@@ -109,14 +109,33 @@ public:
 	double	GetGlobalParam(int iParam) const;
 	void	SetGlobalParam(int iParam, double fVal);
 	// Mac addition, Geometry patch mode (V1's Edit > Patch Mode > Geometry,
-	// narrowed at the user's request): the parameters a patch played in
-	// Geometry mode changes, the ring's shape and motion. Ring color
-	// (Color Speed, Lightness, Saturation, Alpha) and background color
-	// (Bk Hue, Bk Lightness, Bk Saturation, Bk Alpha) are kept.
+	// narrowed at the user's request): what a patch played in Geometry mode
+	// changes. Chosen in Settings (the user's request, 2026-12-09); by
+	// default the ring's shape and motion, keeping ring color (Color Speed,
+	// Lightness, Saturation, Alpha), background color (Bk Hue ... Bk
+	// Alpha), master and main properties and the Global column.
+	struct GeometryMask {
+		bool	abParam[PARAM_COUNT];	// parameter rows taken (Val, and the oscillator with bOscillators)
+		bool	abMaster[MASTER_COUNT];	// master properties taken (and the oscillator with bOscillators)
+		bool	abMain[MAIN_COUNT];		// main properties taken; DrawMode's is unused (nDrawMode)
+		unsigned int	nDrawMode;		// the DrawMode bits taken (DM_FILL, DM_OUTLINE, DM_XRAY)
+		bool	bGlobals;		// the Global column (and the globals' oscillators with bOscillators)
+		bool	bOscillators;	// a control taken takes its oscillator too (else only its value)
+		static GeometryMask	Default();
+		// Items by tag: a parameter's, master or main property's (RingGrowth,
+		// Zoom, Mirror; not DrawMode), Fill, Outline, XRay, Globals,
+		// Oscillators. False if the tag isn't one.
+		static const char* const	m_aDrawModeTag[3];	// Fill, Outline, XRay
+		bool	Get(const std::string& sTag, bool& bOn) const;
+		bool	Set(const std::string& sTag, bool bOn);
+		bool	operator==(const GeometryMask& m) const;
+		bool	operator!=(const GeometryMask& m) const { return !(*this == m); }
+	};
+	// a parameter the default mask takes
 	static bool	IsGeometryParam(int iParam);
-	// Copies src's geometry rows (value and oscillator: Val, Wave, Amp, Freq,
-	// PW), not their Global column; master and main properties are kept
-	void	MergeGeometry(const Patch& src);
+	// Copies what the mask takes from src (by default, the geometry rows'
+	// value and oscillator: Val, Wave, Amp, Freq, PW, not their Global)
+	void	MergeGeometry(const Patch& src, const GeometryMask& mask = GeometryMask::Default());
 
 // Operations
 	static std::string	ParamToString(int iProp, const VARIANT_PROP& prop);

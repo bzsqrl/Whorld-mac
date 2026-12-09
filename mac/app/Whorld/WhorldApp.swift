@@ -305,6 +305,7 @@ final class AppModel: ObservableObject {
 		engine.trimOrder = trimOrder
 		engine.minFrameRate = minFrameRate
 		engine.setHueFromPatch(Preferences.hueFromPatch)
+		engine.setGeometryChangedTags(Preferences.geometryChangedTags)	// what Geometry mode takes (Settings)
 		restartOSC()
 		applySyphon()
 		_ = AudioInputWatch.shared	// sees the audio input's changes from the start
@@ -681,9 +682,9 @@ final class AppModel: ObservableObject {
 	}
 
 	/// A patch loaded (New, Open, played): its own origin, unless Geometry
-	/// mode kept the one before
+	/// mode kept the one before (as it does unless Settings has it take it)
 	func originFromPatch() {
-		if !engine.geometryMode { originMoved = false }
+		if !engine.geometryMode || engine.geometryTakesOrigin { originMoved = false }
 	}
 
 	/// After an edit: refresh the title if it went from saved to edited, and
