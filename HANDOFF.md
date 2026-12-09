@@ -17,14 +17,15 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-08)
+## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit c35ff0e). CI
+- **Branch `main`, clean and pushed** (last code commit e8d85e7). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
-  ce6b70f (with d024165, pushed together), 851712d, c9c0731 and 18b69a9,
-  so everything up to the swipe change has been through it. c35ff0e's run
-  (the oscillator switch) was in progress when this was written. Runs whose macOS job
+  ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
+  c35ff0e, fa848e3 and 182fc50, so everything up to the Geometry mode
+  settings has been through it. e8d85e7's run (Reset to 1.1) was queued
+  when this was written. Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
   test failing. Look
@@ -180,6 +181,43 @@ checked). Update the "Where things stand" section when you stop again.
   Property menu). Not yet: a real MIDI device, reopening a saved patch in
   the app, a locked oscillator coming back on the beat; the TouchOSC
   layout has no buttons for it.
+- **Geometry mode chosen in Settings** (182fc50, the user's request):
+  Settings > Picture > Geometry mode (the tab's last section,
+  `GeometrySection` in `Preferences.swift`) picks what playing a patch in
+  Geometry mode takes: groups Motion, Shape, Ring color, Background,
+  Drawing, Copies, Rings, View, Color cycle (checkboxes, mixed when part
+  is on; the arrow shows each control), Global values, and Oscillators
+  with their controls (off: values only, your oscillators kept). Speed,
+  Tempo and Antialiasing aren't offered (always kept). App-wide, no file
+  change: `Geometry_sChanged` holds the tags that differ from the default
+  (shape and motion, the old behavior), so new controls get their
+  default. Engine `Patch::GeometryMask` (`Get`/`Set` by tag: parameter,
+  master and main tags, `Fill`/`Outline`/`XRay` as DrawMode bits,
+  `Globals`, `Oscillators`), `MergeGeometry(src, mask)`; bridge
+  `setGeometryChangedTags:`, `geometryTakesOrigin` (the app's
+  `originFromPatch`); taking Hue sends the patch without keeping the
+  running hue. Test `MergeGeometryTakesWhatTheMaskChooses`. Checked in a
+  test copy with two patches over OSC (Fill and Lightness followed, Zoom
+  and Reverse kept; a change applied at once). Not tried by hand: Hue,
+  Origin, Globals, the oscillators switch off.
+- **Reset to 1.1, the next beat** (e8d85e7, the user's request: press it
+  on the music's "one" as heard): `BeatTracker::MarkDownbeat` makes the
+  next beat 1.1, or the last if less than `kMarkGraceSeconds` (100 ms)
+  ago (was the nearest beat); WHLink's `markDownbeat` the same. Pressed
+  before the beat is found (about 5 s of music: 4 s for the tempo, 9
+  beats for the phase), it's remembered (`m_nMarkHop`, up to 16 s) and
+  `MarkFromHop` numbers the beats from it once locked, over the tempo
+  found (was: the first beat after locking, 1 time in 4 the right one).
+  `ResetBars` unlocked does the same. **Audio > Reset to 1.1 When Turned
+  On** (`Audio_bResetOnModOn`, off by default): `ModMap.switchOn`, used by
+  the switch, menu, Perform Bar and MIDI/OSC (not loads), resets on
+  turning on. Latency, measured from the code: once locked the reset is
+  immediate; the count shows 20 to 40 ms after the sound (device buffer,
+  an 11 ms hop, a frame). Tests: `MarkDownbeatMovesTheOne` (50 ms late,
+  150 ms, three quarters), `MarkDownbeatBeforeTheLockCountsFromThePress`
+  (within 0.01 beat 20 s on). Not tried with live music, nor the Link
+  rule or the turn-on option. Video export's `--downbeat` keeps the
+  nearest beat (a typed time, exact).
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
