@@ -102,6 +102,11 @@ enum Preferences {
 	/// where the setting's ×0.25 had been ×1); the setting scales from here
 	static let swipeBase = 0.125
 
+	/// a swipe on a slider or in a number box: half the picture's, at every
+	/// setting of Trackpad sensitivity (the user's request, 2026-12-08: too
+	/// sensitive there); the picture's zoom and held keys are unchanged
+	static var panelSwipeSense: Double { swipeSense * 0.5 }
+
 	/// Trackpad sensitivity moved down two octaves on 2026-11-24 (swipeBase
 	/// 0.5 to 0.125): a value set before is multiplied by 4 once, up to the
 	/// new top, so swipes feel as they did

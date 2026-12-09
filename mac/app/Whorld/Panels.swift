@@ -497,7 +497,7 @@ struct KeyTextField: NSViewRepresentable {
 				return
 			}
 			if t.first { swipeTravel = 0 }
-			swipeTravel += t.points * Preferences.swipeSense	// Settings > Input > Trackpad sensitivity
+			swipeTravel += t.points * Preferences.panelSwipeSense	// Settings > Input > Trackpad sensitivity
 			let q = swipeTravel / SwipeSteps.pointsPerStep
 			let n = Int(q + (q < 0 ? -1e-9 : 1e-9))	// whole steps, toward zero
 			guard n != 0 else { return }
@@ -945,7 +945,7 @@ struct KeySlider: NSViewRepresentable {
 			}
 			if t.first { swipePosition = doubleValue }
 			guard t.points != 0 else { return }
-			let steps = t.points * Preferences.swipeSense / SwipeSteps.pointsPerStep	// (Trackpad sensitivity)
+			let steps = t.points * Preferences.panelSwipeSense / SwipeSteps.pointsPerStep	// (Trackpad sensitivity)
 			swipePosition = min(max(swipePosition + steps * rate * normalStep, minValue), maxValue)
 			let pos = swipePosition.rounded()	// whole positions, as dragging
 			if pos != doubleValue {
