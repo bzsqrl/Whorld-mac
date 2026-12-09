@@ -19,14 +19,16 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-08)
 
-- **Branch `main`, clean and pushed** (last code commit e535bfd). CI
+- **Branch `main`, clean and pushed** (last code commit ce6b70f). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
-  passed in full on 9345632, 95b9e8f, dd3f86d and 0b0b864, so ring
-  trimming, the resize fix, the extra oscillators and their MIDI and OSC
-  targets have been through it. Runs whose macOS job
+  passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd and
+  65e52dc, so ring trimming, the resize fix, the extra oscillators, their
+  MIDI and OSC targets and beat-locking have been through it. d024165 and
+  ce6b70f were pushed together (one run, on ce6b70f, in progress when this
+  was written). Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
-  test failing. e535bfd's run was in progress when this was written. Look
+  test failing. Look
   at a red run's annotations before reading it as a broken build, and
   re-run it (`gh run rerun <id> -R bzsqrl/Whorld-mac`) if it's capacity.
 - **Half rate: tried and removed (2026-12-08).** A temporary switch,
@@ -60,7 +62,9 @@ checked). Update the "Where things stand" section when you stop again.
   work"); ring trimming and a minimum frame rate in Automatic Quality
   (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee);
   oscillators on the Master controls, Hue and the Globals (9345632, see
-  below), with MIDI and OSC targets (dd3f86d) and beat-locking (e535bfd).
+  below), with MIDI and OSC targets (dd3f86d), beat-locking (e535bfd) and
+  audio modulation of their Amplitude (d024165); the menus of controls in
+  the panels' order, and Key Map keys for those oscillators (ce6b70f).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -86,9 +90,9 @@ checked). Update the "Where things stand" section when you stop again.
   posts `OSC_CHANGE` (the document; the app's handler kind 15). Scaling in
   `MidiManager::OscDenorm`/`OscNorm`: Amp at 1 swings as wide as the
   control's slider (Hue 360 degrees), Freq 0 to 1 Hz, PW 0 to 1. OSC:
-  `/w/m/sp/a`, `/w/hue/f`, `/w/p/lw/gw`. MIDI Mapping's Target menu has an
-  Oscillators section; MIDI Learn works on the columns; Key Map leaves them
-  out. Fixed on the way: the oscillator boxes didn't redraw for changes
+  `/w/m/sp/a`, `/w/hue/f`, `/w/p/lw/gw`. In MIDI Mapping an oscillator is
+  its control's Amplitude, Frequency... (see "Menus in the panels'
+  order"); MIDI Learn works on the columns. Fixed on the way: the oscillator boxes didn't redraw for changes
   made elsewhere (MIDI, OSC, Undo). Tests `OscillatorTargets`,
   `OscillatorAddressesActAndComeBack`. Checked in a test copy over OSC and
   with a playlist holding two such mappings; not yet with a MIDI device.
@@ -99,15 +103,46 @@ checked). Update the "Where things stand" section when you stop again.
   target from `TARGET_OSC_FIRST`; `AdvanceExtraOscillators` sets frequency
   and clock so the tick ends at the beat's place, `m_abXOscLocked`, and on
   release `SetFreq` back to the patch's from the current phase). Modulation
-  panel: Target menu › Oscillators › Master (Hue included) or Globals; rows
-  read "Speed Osc Frequency"; the Amount column (`PatchOscillator(target:)`)
+  panel: Target menu › Master › Speed › Frequency (or a global's); rows
+  read "Speed · Frequency"; the Amount column (`PatchOscillator(target:)`)
   shows the oscillator's wave and amplitude. Video export reads such rows
   too (`AudioVideoExport.mm` checks `IsOscillatorLock`). Test
   `ExtraOscillatorsLockToo`. Not yet seen in the app with a beat: in the
   test copy the Modulation panel didn't come forward from View, and with
   no audio the lock couldn't be told apart in screenshots. To try: Speed's
-  oscillator at a small Amplitude, a row Oscillators › Master › Speed, and
+  oscillator at a small Amplitude, a row Master › Speed › Frequency, and
   music or Link.
+- **Audio modulation of their Amplitude** (d024165, 2026-12-08): a row on
+  an oscillator target's Amp widens or narrows its swing
+  (`ModRow::IsModulatable`; `ModOutput::aXOscAmp`, a share of the
+  control's slider; `ComputeModulation` makes `m_aXOscAmpMod` = offset ×
+  2·`OscAmpMax`; `WhorldEngine::GetExtraOscAmp` = the patch's + that,
+  used wherever the oscillators run, so it swings at the patch's
+  amplitude 0). `WHModState` `masterOscAmps`/`globalOscAmps`/`hueOscAmp`
+  feed the panels' teal band. Test `ExtraOscillatorAmplitudeModulates`;
+  checked with an audio-reactive export (Hue swings with the row, not
+  without).
+- **Menus in the panels' order** (ce6b70f, the user's principle: lists of
+  controls follow the panels, so what's learned in one place holds in
+  the others). `mac/app/Whorld/ControlCatalog.swift`: `PanelControl`
+  (a Parameters, Master, Hue, Globals row, or `.other` target) with its
+  columns, mapping each control+column to the stored target+property and
+  back (`target(_:)`, `from(target:prop:)`); `ControlCatalog.groups`:
+  Parameters, Master (Hue after Hue Span), Globals, Properties (Drawing,
+  Shape, Color, Actions, Origin, Quality), Playlist (Cue, Then Go a
+  submenu), Audio, Output; `check()` asserts in a debug build that every
+  target has a place (add a new target there); `text(target:prop:)`
+  names it ("Speed · Amplitude", "Line Width Global"). `CatalogMenuItems`
+  draws it for MIDI Mapping's Target (controls only; the column is the
+  Property cell, kept when the target changes), the Key Map's Control
+  (`KeyMap.columns`) and Modulation's Target (`ModMap.columns`, then
+  `ModMap.actionTags`, the actions in the panels' order), each control a
+  submenu of its columns there. Files and settings unchanged. The Key Map
+  can now hold an oscillator's Amplitude, Frequency or Pulse Width
+  (`adjustOsc` in `WhorldApp.swift`: a whole swipe is `OscAmpMax`).
+  Help's OSC table is grouped the same way. Checked in a test copy: all
+  three menus scrolled, checks and labels right. Not yet tried by hand:
+  oscillator keys with real swipes.
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
