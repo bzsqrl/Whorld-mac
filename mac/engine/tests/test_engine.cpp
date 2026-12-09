@@ -1230,3 +1230,39 @@ TEST(ExtraOscillatorsMoveTheirControls) {
 	RunFrames(*eng3, 60);
 	CHECK(eng3->GetEffectiveMaster().fSpeed != 1.0 || eng3->GetExtraOscOutput(Patch::OSC_Master, Patch::MASTER_Speed) == 0);
 }
+
+// Mac addition (2026-12-08): an oscillator switched off moves nothing but
+// keeps running, so switching it on resumes in step
+TEST(OscillatorsOffKeepRunningSilently) {
+	auto	eng = MakeEngine();
+	Patch	patch = DefaultPatch();
+	Patch::PARAM_ROW&	row = patch.GetParamRow(Patch::PARAM_StarFactor);
+	row.iWave = Patch::WAVEFORM_SINE;
+	row.fAmp = 0.5;
+	row.fFreq = 1;
+	eng->OnSetPatch(patch);
+	RunFrames(*eng, 10);
+	eng->OnSetOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor, true);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Zoom, Patch::PARAM_PROP_Freq, 1);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Zoom, Patch::PARAM_PROP_Amp, 0.5);
+	eng->OnSetOscOff(Patch::OSC_Master, Patch::MASTER_Zoom, true);
+	bool	bStill = true, bRunning = false;
+	double	fPrevOut = eng->GetOscillatorOutput(Patch::PARAM_StarFactor);
+	for (int f = 0; f < 30; f++) {
+		RunFrames(*eng, 1);
+		bStill = bStill && eng->GetParamValues().fStarFactor == row.fVal
+			&& eng->GetEffectiveMaster().fZoom == eng->GetPatch().m_master.fZoom;
+		double	o = eng->GetOscillatorOutput(Patch::PARAM_StarFactor);
+		bRunning = bRunning || o != fPrevOut;
+		fPrevOut = o;
+	}
+	CHECK(bStill);	// nothing moves
+	CHECK(bRunning);	// but the oscillator runs on
+	CHECK(eng->GetPatch().IsOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor));
+	// on again: it moves from where it has got to
+	eng->OnSetOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor, false);
+	RunFrames(*eng, 1);
+	double	fExpect = row.fVal + eng->GetOscillatorOutput(Patch::PARAM_StarFactor) * row.fAmp;
+	CHECK(std::fabs(eng->GetParamValues().fStarFactor - fExpect) < 1e-9);
+	CHECK(eng->GetParamValues().fStarFactor != row.fVal);
+}

@@ -51,6 +51,7 @@ public:
 			CUE,				// Mac addition, cue then go: iVal 0 Go, 1 Go Now, 2 Cue Next, 3 Cue Previous, 4 Bank Up, 5 Bank Down, 16 + n pad n (0 to 15)
 			RECORD,				// Mac addition: iVal 1 record a movie, 0 stop (Phase 10.4)
 			OSC_CHANGE,			// Mac addition: an extra oscillator's column; iVal owner (Patch::OSC_*), iParam index, iProp column, fVal value (Wave: its index)
+			OSC_SWITCH,			// Mac addition: an oscillator switched off or on; iVal owner (Patch::OSC_*, OSC_Param), iParam index, fVal 1 off, 0 on
 		};
 		Type	type;
 		int		iParam = 0;
@@ -106,6 +107,7 @@ protected:
 	void	PushMasterProperty(int iProp, double fNormVal);
 	void	PushMiscTarget(int iMiscTarget, double fNormVal);
 	void	PushOscillator(int iTarget, int iProp, double fNormVal);	// Mac addition
+	void	PushOscSwitch(int iTarget, double fNormVal);	// Mac: an oscillator's on/off
 	void	PushMainBool(int iProp, bool bVal);
 	void	PushOriginMotion(int nOrgMotion);
 	void	PushDrawMode(uint32_t nMask, bool bEnable);

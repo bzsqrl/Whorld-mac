@@ -69,7 +69,7 @@ struct OscTargetText {
 	std::string	sName[MappingBase::TARGETS - MappingBase::TARGET_OSC_FIRST];
 	OscTargetText()
 	{
-		for (int i = MappingBase::TARGET_OSC_FIRST; i < MappingBase::TARGETS; i++) {
+		for (int i = MappingBase::TARGET_OSC_FIRST; i < MappingBase::TARGET_SWITCH_FIRST; i++) {
 			int	nOwner, iIndex;
 			MappingBase::GetOscTarget(i, nOwner, iIndex);
 			std::string&	tag = sTag[i - MappingBase::TARGET_OSC_FIRST];
@@ -86,6 +86,22 @@ struct OscTargetText {
 			default:
 				tag = "HueOsc";
 				name = "Hue Osc";
+			}
+		}
+		// the on/off switches (2026-12-08): "RingGrowthOscOn", "Ring Growth
+		// Osc On"; "SpeedOscOn"; "HueOscOn"; "LineWidthGlobalOscOn"
+		for (int i = MappingBase::TARGET_SWITCH_FIRST; i < MappingBase::TARGETS; i++) {
+			int	nOwner, iIndex;
+			MappingBase::GetOscSwitchTarget(i, nOwner, iIndex);
+			std::string&	tag = sTag[i - MappingBase::TARGET_OSC_FIRST];
+			std::string&	name = sName[i - MappingBase::TARGET_OSC_FIRST];
+			if (nOwner == Patch::OSC_Param) {
+				tag = std::string(WhorldBase::GetParamInfo(iIndex).pszTag) + "OscOn";
+				name = WhorldBase::GetParamName(iIndex) + " Osc On";
+			} else {
+				int	iOsc = MappingBase::FindOscTarget(nOwner, iIndex) - MappingBase::TARGET_OSC_FIRST;
+				tag = sTag[iOsc] + "On";
+				name = sName[iOsc] + " On";
 			}
 		}
 	}
@@ -141,6 +157,27 @@ bool MappingBase::GetOscTarget(int iTarget, int& nOwner, int& iIndex)
 	return true;
 }
 
+bool MappingBase::GetOscSwitchTarget(int iTarget, int& nOwner, int& iIndex)
+{
+	if (!IsOscSwitchTarget(iTarget))
+		return false;
+	int	i = iTarget - TARGET_SWITCH_FIRST;
+	if (i < PARAM_COUNT) {
+		nOwner = Patch::OSC_Param;
+		iIndex = i;
+		return true;
+	}
+	return GetOscTarget(TARGET_OSC_FIRST + i - PARAM_COUNT, nOwner, iIndex);	// the rest as the oscillator targets
+}
+
+int MappingBase::FindOscSwitchTarget(int nOwner, int iIndex)
+{
+	if (nOwner == Patch::OSC_Param)
+		return IsValidParamIdx(iIndex) ? TARGET_SWITCH_FIRST + iIndex : -1;
+	int	iOsc = FindOscTarget(nOwner, iIndex);
+	return iOsc < 0 ? -1 : TARGET_SWITCH_FIRST + PARAM_COUNT + iOsc - TARGET_OSC_FIRST;
+}
+
 int MappingBase::FindOscTarget(int nOwner, int iIndex)
 {
 	if (!Patch::IsValidOsc(nOwner, iIndex))
@@ -155,7 +192,7 @@ int MappingBase::FindOscTarget(int nOwner, int iIndex)
 const char* MappingBase::GetTargetTag(int iTarget)
 {
 	assert(IsValidTarget(iTarget));
-	if (IsOscTarget(iTarget))
+	if (IsOscTarget(iTarget) || IsOscSwitchTarget(iTarget))
 		return GetOscTargetText().sTag[iTarget - TARGET_OSC_FIRST].c_str();
 	if (iTarget < PARAM_COUNT)
 		return GetParamInfo(iTarget).pszTag;
@@ -168,7 +205,7 @@ const char* MappingBase::GetTargetTag(int iTarget)
 std::string MappingBase::GetTargetName(int iTarget)
 {
 	assert(IsValidTarget(iTarget));
-	if (IsOscTarget(iTarget))
+	if (IsOscTarget(iTarget) || IsOscSwitchTarget(iTarget))
 		return GetOscTargetText().sName[iTarget - TARGET_OSC_FIRST];
 	if (iTarget < PARAM_COUNT)
 		return GetParamName(iTarget);
@@ -184,6 +221,8 @@ int MappingBase::GetTargetType(int iTarget)
 	// parameters and master properties are zero-initialized: TT_RANGE
 	if (iTarget < PARAM_COUNT + MASTER_COUNT || IsOscTarget(iTarget))	// Mac: the oscillators' too
 		return TT_RANGE;
+	if (IsOscSwitchTarget(iTarget))	// Mac: an oscillator's on/off
+		return TT_BOOL;
 	return kMiscTargetType[iTarget - PARAM_COUNT - MASTER_COUNT];
 }
 

@@ -450,8 +450,10 @@ void MidiManager::DispatchTarget(int iTarget, int iProp, double fNormVal)
 			iTarget -= MASTER_COUNT;
 			if (iTarget < MISC_TARGETS) {	// if miscellanous target
 				PushMiscTarget(iTarget, fNormVal);
-			} else {	// Mac addition: an oscillator's
+			} else if (IsOscTarget(iTarget + PARAM_COUNT + MASTER_COUNT)) {	// Mac addition: an oscillator's
 				PushOscillator(iTarget + PARAM_COUNT + MASTER_COUNT, iProp, fNormVal);
+			} else {	// Mac addition: an oscillator's on/off
+				PushOscSwitch(iTarget + PARAM_COUNT + MASTER_COUNT, fNormVal);
 			}
 		}
 	}
@@ -510,6 +512,23 @@ void MidiManager::PushOscillator(int iTarget, int iProp, double fNormVal)
 	post.iParam = iIndex;
 	post.iProp = iProp;
 	post.fVal = fVal;
+	m_sink.PostToMain(post);
+}
+
+// Mac addition (2026-12-08): an oscillator's on/off switch, as the other
+// switches: on while the value isn't 0 (a Toggle mapping flips it instead)
+void MidiManager::PushOscSwitch(int iTarget, double fNormVal)
+{
+	int	nOwner, iIndex;
+	if (!GetOscSwitchTarget(iTarget, nOwner, iIndex))
+		return;
+	double	fOff = fNormVal != 0 ? 0 : 1;
+	PushCmd(RC_SET_OSC_OFF, OscCmdParam(nOwner, iIndex, 0), fOff);
+	Post	post;
+	post.type = Post::OSC_SWITCH;
+	post.iVal = nOwner;
+	post.iParam = iIndex;
+	post.fVal = fOff;
 	m_sink.PostToMain(post);
 }
 

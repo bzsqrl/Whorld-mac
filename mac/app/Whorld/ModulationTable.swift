@@ -597,7 +597,11 @@ private struct PatchOscillator: View {
 				?? model.engine.paramValue(target, property: .amp)
 			let wave = WHControls.waveformName(Int(x.map { model.engine.oscValue($0.owner, index: $0.index, property: .wave) }
 				?? model.engine.paramValue(target, property: .wave)))
-			if amp == 0 {	// short, for the Amount column; the reason in the tip
+			if model.engine.oscOff(x?.owner ?? .param, index: x?.index ?? target) {	// switched off on its panel (OscSwitch)
+				Text("\(wave), off")
+					.foregroundStyle(.orange)
+					.hoverTip("This oscillator is switched off (the wave at its row's end on its panel), so it doesn't move, locked to the beat or not. Click the wave to switch it on.")
+			} else if amp == 0 {	// short, for the Amount column; the reason in the tip
 				Text("\(wave), amplitude 0")
 					.foregroundStyle(.orange)
 					.hoverTip(x == nil ? "This parameter's amplitude is 0 in the patch, so its oscillator doesn't move, locked to the beat or not."

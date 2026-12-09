@@ -137,6 +137,16 @@ static NSString *ToNS(const std::string& s)
 + (BOOL)targetIsRange:(NSInteger)i { return whorld::MappingBase::GetTargetType((int)i) == whorld::MappingBase::TT_RANGE; }
 + (NSInteger)oscTargetFirst { return whorld::MappingBase::TARGET_OSC_FIRST; }
 + (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index { return whorld::MappingBase::FindOscTarget((int)owner, (int)index); }
++ (NSInteger)oscSwitchTarget:(WHOscOwner)owner index:(NSInteger)index { return whorld::MappingBase::FindOscSwitchTarget((int)owner, (int)index); }
++ (NSInteger)oscSwitchOwnerOfTarget:(NSInteger)target index:(NSInteger *)index
+{
+	int	nOwner, iIndex;
+	if (!whorld::MappingBase::GetOscSwitchTarget((int)target, nOwner, iIndex))
+		return -1;
+	if (index)
+		*index = iIndex;
+	return nOwner;
+}
 + (NSInteger)oscOwnerOfTarget:(NSInteger)target index:(NSInteger *)index
 {
 	int	nOwner, iIndex;
@@ -1010,6 +1020,25 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	whorld::WhorldEngine	*pEngine = _engine.get();
 	int	nOwner = (int)owner, i = (int)index, iProp = (int)prop;
 	[self pushJob:[pEngine, nOwner, i, iProp, value] { pEngine->OnSetOscProp(nOwner, i, iProp, value); }];
+}
+
+static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == whorld::Patch::OSC_Hue, "WHOscOwner is Patch's OSC_ owner");
+
+- (BOOL)oscOff:(WHOscOwner)owner index:(NSInteger)index
+{
+	return _doc.IsOscOff((int)owner, (int)index);
+}
+
+- (void)setOscOff:(BOOL)off owner:(WHOscOwner)owner index:(NSInteger)index
+{
+	if (!whorld::Patch::IsValidOscOff((int)owner, (int)index) || _doc.IsOscOff((int)owner, (int)index) == (bool)off)
+		return;
+	_doc.SetOscOff((int)owner, (int)index, off);
+	_modified = YES;
+	whorld::WhorldEngine	*pEngine = _engine.get();
+	int	nOwner = (int)owner, i = (int)index;
+	bool	b = off;
+	[self pushJob:[pEngine, nOwner, i, b] { pEngine->OnSetOscOff(nOwner, i, b); }];
 }
 
 - (void)setMasterValue:(double)value prop:(NSInteger)iProp
@@ -2131,6 +2160,14 @@ static NSString *SourceName(MIDIEndpointRef src)
 			_modified = YES;
 			if (_midiHandler)	// owner, index and column
 				_midiHandler(15, (uint32_t)post.iVal << 16 | (uint32_t)post.iParam << 8 | (uint32_t)post.iProp);
+		}
+		return;
+	case Post::OSC_SWITCH:	// Mac addition: an oscillator off or on
+		if (whorld::Patch::IsValidOscOff(post.iVal, post.iParam)) {
+			_doc.SetOscOff(post.iVal, post.iParam, post.fVal != 0);
+			_modified = YES;
+			if (_midiHandler)	// owner and index; bit 0: off
+				_midiHandler(16, (uint32_t)post.iVal << 16 | (uint32_t)post.iParam << 8 | (post.fVal != 0 ? 1u : 0u));
 		}
 		return;
 	case Post::MAIN_PROP_CHANGE:

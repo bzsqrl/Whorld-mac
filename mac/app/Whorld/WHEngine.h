@@ -29,6 +29,9 @@ typedef NS_ENUM(NSInteger, WHParamProperty) {
 	WHParamPropertyFreq = 3,
 	WHParamPropertyPW = 4,
 	WHParamPropertyGlobal = 5,
+	// the app's alone (2026-12-08): an oscillator's on/off as a control's
+	// column in the menus (ControlCatalog); a switch target underneath
+	WHParamPropertyOscOn = 100,
 };
 
 // Whose extra oscillator (Mac addition, 2026-12-08; whorld::Patch::OSC_*):
@@ -38,6 +41,7 @@ typedef NS_ENUM(NSInteger, WHOscOwner) {
 	WHOscOwnerMaster = 0,
 	WHOscOwnerGlobal = 1,
 	WHOscOwnerHue = 2,
+	WHOscOwnerParam = 3,	// a parameter's own oscillator: only oscOff / setOscOff
 };
 
 // whorld::ControlInfo: how a pane row's slider and edit box behave.
@@ -148,6 +152,10 @@ typedef struct {
 + (NSInteger)oscTarget:(WHOscOwner)owner index:(NSInteger)index;	// -1 if none
 // the oscillator a target moves: its owner (WHOscOwner), or -1; and index
 + (NSInteger)oscOwnerOfTarget:(NSInteger)target index:(NSInteger *)index;
+// an oscillator's on/off switch target (2026-12-08; owner WHOscOwnerParam
+// for a parameter's own), -1 if none; and the inverse, -1 if not one
++ (NSInteger)oscSwitchTarget:(WHOscOwner)owner index:(NSInteger)index;
++ (NSInteger)oscSwitchOwnerOfTarget:(NSInteger)target index:(NSInteger *)index;
 // the Amplitude a full MIDI knob gives (half the control's slider travel)
 + (double)oscAmplitudeMax:(WHOscOwner)owner index:(NSInteger)index;
 + (WHMappingData)defaultMapping;
@@ -296,6 +304,10 @@ typedef struct {
 - (double)oscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
 - (double)loadedOscValue:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
 - (void)setOscValue:(double)value owner:(WHOscOwner)owner index:(NSInteger)index property:(WHParamProperty)property;
+// an oscillator switched off (the click on its row's wave, 2026-12-08): it
+// keeps running but moves nothing, its settings kept; saved in the patch
+- (BOOL)oscOff:(WHOscOwner)owner index:(NSInteger)index;
+- (void)setOscOff:(BOOL)off owner:(WHOscOwner)owner index:(NSInteger)index;
 @property (nonatomic) CGPoint origin;	// normalized; setting it moves the origin without damping
 // The origin as the render thread last drew it: where Drag or Random have
 // moved it, which `origin` (the document's) doesn't follow.

@@ -56,9 +56,22 @@ public:
 		TARGET_HueOsc,
 		#define GLOBALPARAMDEF(name) TARGET_##name##GlobalOsc,
 		#include "whorld/WhorldDef.h"	// a global's
+		// Mac addition (2026-12-08): every oscillator's on/off switch
+		// (Patch::IsOscOff), a switch target each: a parameter's own, the
+		// master properties', Hue's and the globals'
+		TARGET_SWITCH_FIRST,
+		TARGET_SWITCH_BEFORE = TARGET_SWITCH_FIRST - 1,
+		#define PARAMDEF(name, minval, maxval, steps, scale, initval) TARGET_##name##OscOn,
+		#include "whorld/WhorldDef.h"	// a parameter's
+		#define MASTERDEF(name, type, prefix, initval) TARGET_##name##OscOn,
+		#include "whorld/WhorldDef.h"	// a master property's
+		TARGET_HueOscOn,
+		#define GLOBALPARAMDEF(name) TARGET_##name##GlobalOscOn,
+		#include "whorld/WhorldDef.h"	// a global's
 		TARGETS
 	};
-	enum { OSC_TARGETS = TARGETS - TARGET_OSC_FIRST };	// Mac: how many oscillator targets
+	enum { OSC_TARGETS = TARGET_SWITCH_FIRST - TARGET_OSC_FIRST };	// Mac: how many oscillator targets
+	enum { SWITCH_TARGETS = TARGETS - TARGET_SWITCH_FIRST };	// Mac: how many on/off switches
 	enum {	// miscellaneous targets
 		#define MAPPINGDEF_MISC_TARGET(name, type) MT_##name,
 		#include "whorld/MappingDef.h"	// generate enumeration
@@ -78,7 +91,12 @@ public:
 	static bool		IsMacOnlyTarget(int iTarget) { return iTarget >= TARGET_Hue && iTarget < TARGETS; }
 	static bool		TargetHasProperty(int iTarget) { return iTarget < PARAM_COUNT || IsOscTarget(iTarget); }	// parameters come first
 	// Mac addition: the oscillator targets, and the oscillator each one moves
-	static bool		IsOscTarget(int iTarget) { return iTarget >= TARGET_OSC_FIRST && iTarget < TARGETS; }
+	static bool		IsOscTarget(int iTarget) { return iTarget >= TARGET_OSC_FIRST && iTarget < TARGET_SWITCH_FIRST; }
+	// Mac addition: an oscillator's on/off switch, and which (nOwner
+	// Patch::OSC_Param for a parameter's own)
+	static bool		IsOscSwitchTarget(int iTarget) { return iTarget >= TARGET_SWITCH_FIRST && iTarget < TARGETS; }
+	static bool		GetOscSwitchTarget(int iTarget, int& nOwner, int& iIndex);
+	static int		FindOscSwitchTarget(int nOwner, int iIndex);	// -1 if none
 	static bool		GetOscTarget(int iTarget, int& nOwner, int& iIndex);	// Patch::OSC_* owner and index
 	static int		FindOscTarget(int nOwner, int iIndex);	// -1 if none
 	static bool		IsOscProperty(int iProp) { return iProp >= PARAM_PROP_Wave && iProp <= PARAM_PROP_PW; }

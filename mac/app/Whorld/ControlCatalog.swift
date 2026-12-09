@@ -32,10 +32,22 @@ enum PanelControl: Hashable {
 	case global(Int)	// a Globals row, by its parameter
 	case other(Int)		// a target without columns (a property, an action...), by target
 
-	/// the columns it has, in the panels' order (none: the target alone)
+	/// the columns it has, in the panels' order (none: the target alone),
+	/// then its oscillator's on/off (the wave at the row's end, 2026-12-08)
 	var columns: [WHParamProperty] {
 		if case .other = self { return [] }
-		return [.val, .wave, .amp, .freq, .PW]
+		return [.val, .wave, .amp, .freq, .PW, .oscOn]
+	}
+
+	/// whose oscillator it has (WHOscOwnerParam: a parameter's own)
+	var oscillator: (owner: WHOscOwner, index: Int)? {
+		switch self {
+		case .param(let i): (.param, i)
+		case .master(let i): (.master, i)
+		case .hue: (.hue, 0)
+		case .global(let i): (.global, i)
+		case .other: nil
+		}
 	}
 
 	/// as a menu item in its group: "Speed", "Line Width", "Fill"
@@ -59,6 +71,9 @@ enum PanelControl: Hashable {
 	func target(_ column: WHParamProperty) -> (target: Int, prop: Int) {
 		let col = columns.contains(column) ? column : .val
 		let nParams = WHMappingInfo.paramTargetCount
+		if col == .oscOn, let o = oscillator {	// a switch target, without a property
+			return (WHMappingInfo.oscSwitchTarget(o.owner, index: o.index), 0)
+		}
 		switch self {
 		case .param(let i):
 			return (i, col.rawValue)
@@ -87,6 +102,15 @@ enum PanelControl: Hashable {
 			return (.hue, .val)
 		}
 		var index = 0
+		let s = WHMappingInfo.oscSwitchOwner(ofTarget: t, index: &index)
+		if s >= 0, let owner = WHOscOwner(rawValue: s) {	// an oscillator's on/off
+			switch owner {
+			case .param: return (.param(index), .oscOn)
+			case .master: return (.master(index), .oscOn)
+			case .global: return (.global(index), .oscOn)
+			default: return (.hue, .oscOn)
+			}
+		}
 		let n = WHMappingInfo.oscOwner(ofTarget: t, index: &index)
 		if n >= 0, let owner = WHOscOwner(rawValue: n) {
 			let col = p == .val || p == .global ? WHParamProperty.amp : p
@@ -159,7 +183,7 @@ enum ControlCatalog {
 				for c in p.items {
 					for col in (c.columns.isEmpty ? [WHParamProperty.val] : c.columns) {
 						let t = c.target(col).target
-						seen[t, default: 0] += col == .val || t >= WHMappingInfo.oscTargetFirst ? 1 : 0
+						seen[t, default: 0] += 1
 					}
 				}
 			}
@@ -172,7 +196,7 @@ enum ControlCatalog {
 
 	/// the column's name, as the panels' headers: "Value", "Waveform", "Amplitude"
 	static func columnName(_ col: WHParamProperty) -> String {
-		WHControls.paramPropertyName(col.rawValue)
+		col == .oscOn ? "Oscillator On" : WHControls.paramPropertyName(col.rawValue)
 	}
 
 	/// a mapping's target and property as one line: "Speed", "Speed · Amplitude", "Line Width Global"

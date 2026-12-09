@@ -62,12 +62,14 @@ public:
 		double	fAmp;
 		double	fFreq;
 		double	fPW;
+		bool	bOff = false;	// switched off (see m_abParamOscOff); not part of IsDefault
 		bool	IsDefault() const { return !iWave && !fAmp && !fFreq && fPW == 0.5; }
 	};
 	enum {	// which control an extra oscillator belongs to
 		OSC_Master,	// index: master property
 		OSC_Global,	// index: parameter (a global parameter's)
 		OSC_Hue,	// index: 0
+		OSC_Param,	// index: parameter; its own oscillator (only IsOscOff, SetOscOff)
 	};
 	OSC_ROW		m_aMasterOsc[MASTER_COUNT];
 	OSC_ROW		m_aGlobalOsc[PARAM_COUNT];	// by parameter; only the global parameters' are used
@@ -79,6 +81,20 @@ public:
 	double	GetOscProp(int nOwner, int iIndex, int iProp) const;
 	void	SetOscProp(int nOwner, int iIndex, int iProp, double fVal);
 	static bool	IsValidOsc(int nOwner, int iIndex);
+	// Mac addition (the user's request, 2026-12-08): an oscillator switched
+	// off by the click on its row's wave: it keeps running, so switching it
+	// on resumes in step, but moves nothing; its settings are kept. A
+	// parameter's in m_abParamOscOff, the others' in OSC_ROW::bOff. Saved
+	// as one "OscOff" line naming them by their MIDI targets' tags
+	// (RingGrowth, SpeedOsc, HueOsc, LineWidthGlobalOsc), only when one is
+	// off: Windows Whorld skips the line, and drops it if it saves the patch.
+	bool		m_abParamOscOff[PARAM_COUNT] = {};
+	static bool	IsValidOscOff(int nOwner, int iIndex);
+	bool	IsOscOff(int nOwner, int iIndex) const;
+	void	SetOscOff(int nOwner, int iIndex, bool bOff);
+	static std::string	OscOffTag(int nOwner, int iIndex);
+	static bool	FindOscOffTag(const std::string& sTag, int& nOwner, int& iIndex);
+	static const char* const kOscOffTag;	// "OscOff"
 
 // Attributes
 	void	SetDefaults();

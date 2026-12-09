@@ -512,3 +512,34 @@ TEST(ExtraOscillatorsAreWrittenOnlyWhenSet) {
 	CHECK_EQ(q.GetParamRow(Patch::PARAM_RingGrowth).fVal, 2.0);
 	CHECK(q.m_aGlobalOsc[Patch::PARAM_RingGrowth].IsDefault());
 }
+
+// Mac addition (2026-12-08): oscillators switched off are saved as one
+// OscOff line, only when one is off; the rest of the file is unchanged
+TEST(OscillatorsOffAreWrittenOnlyWhenOff) {
+	Patch	p;
+	p.SetDefaults();
+	std::string	plain = WriteToString(p);
+	p.SetOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor, true);
+	p.SetOscOff(Patch::OSC_Master, Patch::MASTER_Speed, true);
+	p.SetOscOff(Patch::OSC_Hue, 0, true);
+	p.SetOscOff(Patch::OSC_Global, Patch::PARAM_LineWidth, true);
+	p.SetOscOff(Patch::OSC_Global, Patch::PARAM_RingGrowth, true);	// not a global: ignored
+	std::string	text = WriteToString(p);
+	CHECK(text.find("OscOff\tStarFactor\tSpeedOsc\tHueOsc\tLineWidthGlobalOsc\r\n") != std::string::npos);
+	CHECK_EQ(text.substr(0, plain.size()), plain);	// the line is added at the end
+	Patch	q;
+	CHECK(ReadFromString(q, text));
+	CHECK(q.IsOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor));
+	CHECK(!q.IsOscOff(Patch::OSC_Param, Patch::PARAM_RingGrowth));
+	CHECK(q.IsOscOff(Patch::OSC_Master, Patch::MASTER_Speed));
+	CHECK(q.IsOscOff(Patch::OSC_Hue, 0));
+	CHECK(q.IsOscOff(Patch::OSC_Global, Patch::PARAM_LineWidth));
+	CHECK(q.m_aMasterOsc[Patch::MASTER_Speed].IsDefault());	// off isn't a setting of its own
+	CHECK_EQ(WriteToString(q), text);	// stable
+	CHECK(ReadFromString(q, plain));	// none off without the line
+	CHECK(!q.IsOscOff(Patch::OSC_Master, Patch::MASTER_Speed));
+	CHECK(!q.IsOscOff(Patch::OSC_Param, Patch::PARAM_StarFactor));
+	// unknown tags are skipped
+	CHECK(ReadFromString(q, "WHORLD4\nOscOff\tNoSuchOsc\tZoomOsc\n"));
+	CHECK(q.IsOscOff(Patch::OSC_Master, Patch::MASTER_Zoom));
+}

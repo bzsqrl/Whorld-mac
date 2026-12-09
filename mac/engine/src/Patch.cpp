@@ -90,6 +90,7 @@ void Patch::SetDefaults()
 	std::fill(std::begin(m_aMasterOsc), std::end(m_aMasterOsc), m_oscDefault);	// Mac addition
 	std::fill(std::begin(m_aGlobalOsc), std::end(m_aGlobalOsc), m_oscDefault);
 	m_oscHue = m_oscDefault;
+	std::fill(std::begin(m_abParamOscOff), std::end(m_abParamOscOff), false);
 }
 
 // Mac addition: oscillators for the master properties, globals and Hue
@@ -103,6 +104,53 @@ bool Patch::IsValidOsc(int nOwner, int iIndex)
 	case OSC_Hue: return iIndex == 0;
 	default: return false;
 	}
+}
+
+bool Patch::IsValidOscOff(int nOwner, int iIndex)
+{
+	return nOwner == OSC_Param ? IsValidParamIdx(iIndex) : IsValidOsc(nOwner, iIndex);
+}
+
+bool Patch::IsOscOff(int nOwner, int iIndex) const
+{
+	if (!IsValidOscOff(nOwner, iIndex))
+		return false;
+	return nOwner == OSC_Param ? m_abParamOscOff[iIndex] : GetOscRow(nOwner, iIndex).bOff;
+}
+
+void Patch::SetOscOff(int nOwner, int iIndex, bool bOff)
+{
+	if (!IsValidOscOff(nOwner, iIndex))
+		return;
+	if (nOwner == OSC_Param)
+		m_abParamOscOff[iIndex] = bOff;
+	else
+		GetOscRow(nOwner, iIndex).bOff = bOff;
+}
+
+// as Mapping's targets (MappingBase::GetTargetTag): "RingGrowth" for a
+// parameter's own, "SpeedOsc", "HueOsc", "LineWidthGlobalOsc"
+std::string Patch::OscOffTag(int nOwner, int iIndex)
+{
+	switch (nOwner) {
+	case OSC_Param: return GetParamInfo(iIndex).pszTag;
+	case OSC_Master: return std::string(GetMasterInfo(iIndex).pszTag) + "Osc";
+	case OSC_Global: return std::string(GetParamInfo(iIndex).pszTag) + "GlobalOsc";
+	default: return "HueOsc";
+	}
+}
+
+bool Patch::FindOscOffTag(const std::string& sTag, int& nOwner, int& iIndex)
+{
+	for (int i = 0; i < PARAM_COUNT; i++) {
+		if (sTag == OscOffTag(OSC_Param, i)) { nOwner = OSC_Param; iIndex = i; return true; }
+		if (MapParamToGlobal(i) >= 0 && sTag == OscOffTag(OSC_Global, i)) { nOwner = OSC_Global; iIndex = i; return true; }
+	}
+	for (int i = 0; i < MASTER_COUNT; i++) {
+		if (sTag == OscOffTag(OSC_Master, i)) { nOwner = OSC_Master; iIndex = i; return true; }
+	}
+	if (sTag == OscOffTag(OSC_Hue, 0)) { nOwner = OSC_Hue; iIndex = 0; return true; }
+	return false;
 }
 
 Patch::OSC_ROW& Patch::GetOscRow(int nOwner, int iIndex)
@@ -191,6 +239,7 @@ void Patch::MergeGeometry(const Patch& src)
 		double	fGlobal = row.fGlobal;	// globals belong to the performance (V1 kept them in the playlist)
 		row = from;
 		row.fGlobal = fGlobal;
+		m_abParamOscOff[iParam] = src.m_abParamOscOff[iParam];	// Mac: with its oscillator
 	}
 }
 
@@ -278,6 +327,7 @@ std::string Patch::MainToString(int iProp, const VARIANT_PROP& prop)
 }
 
 const char* const Patch::kAuthorTag = "Author";
+const char* const Patch::kOscOffTag = "OscOff";
 
 // An author as one line: tabs and line breaks become spaces, runs of spaces
 // one, and the ends are trimmed.
@@ -324,6 +374,16 @@ bool Patch::ParseLine(std::string sLine)
 			reinterpret_cast<uint8_t *>(&m_main) + info.nOffset);
 		if (iMain == MAIN_Hue)	// Mac addition: its oscillator
 			ScanOsc(sArg.c_str(), 1, m_oscHue);
+		return true;
+	}
+	if (sName == kOscOffTag) {	// Mac addition: the oscillators switched off, by tag
+		std::istringstream	in(sArg);
+		std::string	sTag;
+		int	nOwner, iIndex;
+		while (in >> sTag) {
+			if (FindOscOffTag(sTag, nOwner, iIndex))
+				SetOscOff(nOwner, iIndex, true);
+		}
 		return true;
 	}
 	if (sName == kAuthorTag) {	// Mac addition: the rest of the line, trimmed
@@ -401,6 +461,19 @@ bool Patch::Write(std::ostream& out) const
 	// patch without one is byte for byte the Windows format. Windows Whorld
 	// skips the line (CPatch::ParseLine: unknown tag), and drops it if it
 	// saves the patch again.
+	// OscOff, a Mac addition like Author: written only when an oscillator
+	// is off, in the file's order (parameters, masters, Hue, globals)
+	std::string	sOff;
+	for (int i = 0; i < PARAM_COUNT; i++)
+		if (m_abParamOscOff[i]) sOff += '\t' + OscOffTag(OSC_Param, i);
+	for (int i = 0; i < MASTER_COUNT; i++)
+		if (m_aMasterOsc[i].bOff) sOff += '\t' + OscOffTag(OSC_Master, i);
+	if (m_oscHue.bOff)
+		sOff += '\t' + OscOffTag(OSC_Hue, 0);
+	for (int i = 0; i < PARAM_COUNT; i++)
+		if (MapParamToGlobal(i) >= 0 && m_aGlobalOsc[i].bOff) sOff += '\t' + OscOffTag(OSC_Global, i);
+	if (!sOff.empty())
+		out << kOscOffTag << sOff << kNewline;
 	std::string	sAuthor = AuthorForFile(m_sAuthor);
 	if (!sAuthor.empty())
 		out << kAuthorTag << '\t' << sAuthor << kNewline;

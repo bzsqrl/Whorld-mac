@@ -650,7 +650,7 @@ void WhorldEngine::TimerHook()
 	const PARAM_ROW&	rowRG = m_aParam.row[RG];
 	m_aOsc[RG].SetClock(afPrevClock[RG] + 1);
 	m_aOscOut[RG] = m_aOsc[RG].GetVal();	// Mac: kept for the panels
-	double	fGrowth = rowRG.fVal + m_aOscOut[RG] * (rowRG.fAmp + m_aAmpMod[RG]);	// Mac: Amp modulated
+	double	fGrowth = rowRG.fVal + m_aOscOut[RG] * (rowRG.fAmp + m_aAmpMod[RG]) * ParamOscGain(RG);	// Mac: Amp modulated; off
 	if (m_aParamMod[RG])	// Mac: modulated
 		fGrowth += m_aParamMod[RG];
 	m_fNewGrowth = fGrowth * fSpeed;
@@ -662,7 +662,7 @@ void WhorldEngine::TimerHook()
 			const PARAM_ROW&	prev = m_aPrevParam.row[iParam];
 			const PARAM_ROW&	cur = m_aParam.row[iParam];
 			m_aOsc[iParam].SetClock(afPrevClock[iParam] + fFracTick);
-			double	fAmp = prev.fAmp + (cur.fAmp - prev.fAmp) * fFracTick + m_aAmpMod[iParam];	// Mac: + modulation
+			double	fAmp = (prev.fAmp + (cur.fAmp - prev.fAmp) * fFracTick + m_aAmpMod[iParam]) * ParamOscGain(iParam);	// Mac: + modulation; off
 			m_params.a[iParam] = prev.fVal + (cur.fVal - prev.fVal) * fFracTick
 				+ m_aOsc[iParam].GetVal() * fAmp;
 			if (m_aParamMod[iParam])	// Mac: modulated
@@ -684,7 +684,7 @@ void WhorldEngine::TimerHook()
 		if (cur.fFreq != m_aPrevParam.row[iParam].fFreq && !m_abOscLocked[iParam])	// Mac: unless locked
 			m_aOsc[iParam].SetFreq(cur.fFreq);
 		m_aOscOut[iParam] = m_aOsc[iParam].GetVal();	// Mac: kept for the panels
-		m_params.a[iParam] = cur.fVal + m_aOscOut[iParam] * (cur.fAmp + m_aAmpMod[iParam]);	// Mac: Amp modulated
+		m_params.a[iParam] = cur.fVal + m_aOscOut[iParam] * (cur.fAmp + m_aAmpMod[iParam]) * ParamOscGain(iParam);	// Mac: Amp modulated; off
 		if (m_aParamMod[iParam])	// Mac: modulated
 			m_params.a[iParam] += m_aParamMod[iParam];
 	}
@@ -1657,7 +1657,7 @@ double WhorldEngine::GetExtraOscOutput(int nOwner, int iIndex) const
 
 double WhorldEngine::GetExtraOscAmp(int nOwner, int iIndex) const
 {
-	if (!IsValidOsc(nOwner, iIndex))
+	if (!IsValidOsc(nOwner, iIndex) || GetOscRow(nOwner, iIndex).bOff)	// off: it moves nothing (it still runs)
 		return 0;
 	return GetOscRow(nOwner, iIndex).fAmp + m_aXOscAmpMod[MappingBase::FindOscTarget(nOwner, iIndex) - MappingBase::TARGET_OSC_FIRST];
 }
@@ -1996,6 +1996,13 @@ void WhorldEngine::OnRenderCommand(const RenderCmd& cmd)
 			int	nOwner, iIndex, iProp;
 			MidiManager::OscCmdUnpack(cmd.m_nParam, nOwner, iIndex, iProp);
 			OnSetOscProp(nOwner, iIndex, iProp, cmd.m_prop.dblVal);
+		}
+		break;
+	case RC_SET_OSC_OFF:	// Mac addition: an oscillator off or on (MIDI, OSC)
+		{
+			int	nOwner, iIndex, iProp;
+			MidiManager::OscCmdUnpack(cmd.m_nParam, nOwner, iIndex, iProp);
+			OnSetOscOff(nOwner, iIndex, cmd.m_prop.dblVal != 0);
 		}
 		break;
 	case RC_SET_SNAPSHOT_SIZE:

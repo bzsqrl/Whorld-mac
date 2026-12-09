@@ -53,6 +53,9 @@ void Apply(Patch& doc, const MidiManager::Post& post)
 	case Post::MASTER_PROP_CHANGE:
 		doc.SetMasterProp(post.iProp, post.fVal);
 		break;
+	case Post::OSC_SWITCH:
+		doc.SetOscOff(post.iVal, post.iParam, post.fVal != 0);
+		break;
 	case Post::MAIN_PROP_CHANGE:
 		{
 			WhorldBase::VARIANT_PROP	v;
@@ -320,3 +323,37 @@ TEST(SwitchesActionsPauseAndPatch) {
 }
 
 int main() { return RunAllTests(); }
+
+// Mac addition (2026-12-08): an oscillator's on/off: /w/p/sf/on,
+// /w/m/sp/on, /w/hue/on, /w/p/lw/gon; 1 on, 0 off, no argument the other way
+TEST(OscillatorSwitchAddressesActAndComeBack) {
+	RecordingSink	sink;
+	MidiManager	midi(sink);
+	Patch	doc;
+	doc.SetDefaults();
+	int	n = 0;
+	for (const auto& a : OscRemote::Inputs()) {
+		if (!MB::IsOscSwitchTarget(a.iTarget))
+			continue;
+		n++;
+		for (int on = 0; on <= 1; on++) {
+			sink.Clear();
+			auto	req = OscRemote::Handle(Msg(a.path, {OscArg::Int(on)}), midi);
+			CHECK(req.type == OscRemote::Request::DISPATCHED);
+			CHECK(sink.cmds.size() == 1 && sink.cmds[0].m_nCmd == uint32_t(WhorldBase::RC_SET_OSC_OFF));
+			for (const auto& post : sink.posts)
+				Apply(doc, post);
+			OscArg	out;
+			CHECK(OscRemote::StateValue(doc, a.iTarget, a.iProp, out));
+			CHECK_EQ(out.Number(), double(on));
+		}
+		auto	req = OscRemote::Handle(Msg(a.path, {}), midi);	// no argument: the app flips it
+		CHECK(req.type == OscRemote::Request::TOGGLE);
+	}
+	CHECK_EQ(n, int(MB::SWITCH_TARGETS));
+	int	iProp;
+	CHECK_EQ(OscRemote::Find("/w/p/sf/on", iProp), int(MB::TARGET_StarFactorOscOn));
+	CHECK_EQ(OscRemote::Find("/w/m/sp/on", iProp), int(MB::TARGET_SpeedOscOn));
+	CHECK_EQ(OscRemote::Find("/w/hue/on", iProp), int(MB::TARGET_HueOscOn));
+	CHECK_EQ(OscRemote::Find("/w/p/lw/gon", iProp), int(MB::TARGET_LineWidthGlobalOscOn));
+}

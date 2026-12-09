@@ -148,7 +148,11 @@ public:
 	void	OnSetOscProp(int nOwner, int iIndex, int iProp, double fVal);
 	double	GetExtraOscOutput(int nOwner, int iIndex) const;
 	double	GetExtraOscFreq(int nOwner, int iIndex) const;
-	double	GetExtraOscAmp(int nOwner, int iIndex) const;	// the patch's amplitude plus modulation's
+	double	GetExtraOscAmp(int nOwner, int iIndex) const;	// the patch's amplitude plus modulation's (0 while off)
+	// Mac addition: an oscillator switched off (Patch::IsOscOff): it keeps
+	// running, its output unused; nOwner OSC_Param for a parameter's own
+	void	OnSetOscOff(int nOwner, int iIndex, bool bOff) { SetOscOff(nOwner, iIndex, bOff); }
+	bool	GetOscOff(int nOwner, int iIndex) const { return IsOscOff(nOwner, iIndex); }
 	// Mac addition: lines are never drawn thinner than 1 pixel (the user's
 	// request, 2026-11-24); off draws them as Windows does, for the tests
 	// that compare with its images
@@ -288,6 +292,7 @@ protected:
 	double	m_aParamMod[PARAM_COUNT];	// Val offsets, in value units (clamped)
 	double	m_aGlobalMod[PARAM_COUNT];	// Global offsets, in value units (clamped)
 	double	m_aAmpMod[PARAM_COUNT];		// Amplitude offsets, in value units (not clamped: amplitude has no range)
+	double	ParamOscGain(int iParam) const { return m_abParamOscOff[iParam] ? 0 : 1; }	// Mac: 0 while switched off
 	Oscillator	m_aMasterOscGen[MASTER_COUNT];	// Mac addition: the extra oscillators (OnSetOscProp)
 	Oscillator	m_aGlobalOscGen[PARAM_COUNT];	// by parameter, as Patch::m_aGlobalOsc
 	Oscillator	m_hueOscGen;

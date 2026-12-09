@@ -1113,6 +1113,7 @@ final class ModMarkers {
 	/// the value this frame: Val + modulation + output x Amplitude, as the
 	/// engine draws it; none for a fast oscillator
 	private func oscillator(_ i: Int, _ state: WHModState, _ e: WHEngine) -> (band: ClosedRange<Double>, marker: Double?)? {
+		guard !e.oscOff(.param, index: i) else { return nil }	// switched off (OscSwitch)
 		let amp = e.paramValue(i, property: .amp) + state.ampOffsets[i].doubleValue
 		guard amp != 0, state.oscFreqs[i].doubleValue != 0 else { return nil }	// moving, as OscillatorMark's wave
 		let center = e.paramValue(i, property: .val) + state.paramOffsets[i].doubleValue
@@ -1850,21 +1851,69 @@ enum WaveGlyph {
 /// Image it stayed blank for a patch opened at launch (its tip was there;
 /// found 2026-11-22).
 struct OscillatorMark: View {
-	@EnvironmentObject private var model: AppModel
 	let iParam: Int
 
 	var body: some View {
-		let _ = model.changes.params[iParam].n
+		OscSwitch(owner: .param, index: iParam, panel: OscSwitch.parameters)
+	}
+}
+
+/// The wave at a row's end (OscillatorMark, ExtraOscMark): shown while the
+/// oscillator's settings move it (Amplitude and Frequency not 0), in the
+/// teal of its band; a click switches the oscillator off (greyed: it keeps
+/// running, moving nothing, its settings kept) and on again (the user's
+/// request, 2026-12-08). Saved with the patch, with Undo. Right-click: the
+/// panel's oscillators all off or all on.
+struct OscSwitch: View {
+	@EnvironmentObject private var model: AppModel
+	let owner: WHOscOwner
+	let index: Int
+	let panel: () -> [(owner: WHOscOwner, index: Int)]
+
+	static func parameters() -> [(owner: WHOscOwner, index: Int)] {
+		WHControls.paramDisplayOrder.filter { $0 < WHMappingInfo.paramTargetCount }.map { (WHOscOwner.param, $0) }
+	}
+	static func master() -> [(owner: WHOscOwner, index: Int)] {
+		(0..<WHControls.masterCount).map { (WHOscOwner.master, $0) } + [(WHOscOwner.hue, 0)]
+	}
+	static func globals() -> [(owner: WHOscOwner, index: Int)] {
+		(0..<WHControls.globalCount).map { (WHOscOwner.global, WHControls.param(forGlobal: $0)) }
+	}
+
+	var body: some View {
+		let _ = owner == .param || owner == .global ? model.changes.params[index].n
+			: owner == .master ? model.changes.master[index].n : model.changes.main.n
 		let e = model.engine
-		let amp = e.paramValue(iParam, property: .amp), freq = e.paramValue(iParam, property: .freq)
 		ZStack {
-			if amp != 0 && freq != 0 {
-				let wave = WHControls.waveformName(Int(e.paramValue(iParam, property: .wave)))
-				// the selected wave's shape (the user's request, 2026-11-23)
-				Text(Image(nsImage: WaveGlyph.image(Int(e.paramValue(iParam, property: .wave)))))
-					.foregroundStyle(Color(nsColor: KeySlider.Slider.oscillatorColor))	// teal, as the band and its knob (the design audit, 2026-11-24)
-					.hoverTip("Its oscillator moves it: \(wave), amplitude \(paramText(amp, WHControls.paramControl(iParam, column: 1))), frequency \(paramText(freq, WHControls.paramControl(iParam, column: 2))). Widen the panel to see the oscillator columns.")
-					.accessibilityLabel("Oscillator on")
+			if model.oscHasSwing(owner, index) {
+				let off = e.oscOff(owner, index: index)
+				let wave = Int(model.oscSetting(owner, index, .wave))
+				let amp = model.oscSetting(owner, index, .amp), freq = model.oscSetting(owner, index, .freq)
+				let ampText = owner == .param ? paramText(amp, WHControls.paramControl(index, column: 1)) : paramText(amp, oscControl(owner, index, .amp))
+				let freqText = owner == .param ? paramText(freq, WHControls.paramControl(index, column: 2)) : paramText(freq, oscControl(owner, index, .freq))
+				let settings = "\(WHControls.waveformName(wave)), amplitude \(ampText), frequency \(freqText)"
+				Button {
+					model.setOscOff(owner, index, !off)
+				} label: {
+					// drawn as text: as an Image it stayed blank for a patch
+					// opened at launch (found 2026-11-22)
+					Text(Image(nsImage: WaveGlyph.image(wave)))
+						.foregroundStyle(off ? Color.secondary : Color(nsColor: KeySlider.Slider.oscillatorColor))	// off: grey, as the dimmed Pulse Width
+						.frame(width: ParamColumn.mark)
+						.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.hoverTip(off
+					? "Its oscillator is off: \(settings), kept. Click to switch it on."
+					: "Its oscillator moves it: \(settings). Click to switch it off (its settings are kept). Widen the panel to see the oscillator columns.")
+				.accessibilityLabel(off ? "Oscillator off" : "Oscillator on")
+				.accessibilityHint("Switches the oscillator " + (off ? "on" : "off"))
+				.contextMenu {
+					Button("Switch All Oscillators Off") { model.setOscsOff(panel(), true) }
+					Button("Switch All Oscillators On") { model.setOscsOff(panel(), false) }
+				}
+				// MIDI Learn mode: a click maps its on/off (a switch target)
+				.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.oscSwitchTarget(owner, index: index)))
 			}
 		}
 		.frame(width: ParamColumn.mark)
@@ -1991,24 +2040,11 @@ struct OscColumns: View {
 /// An extra oscillator's mark at its row's end, as OscillatorMark: its
 /// wave's shape while it moves (Amplitude and Frequency not 0)
 struct ExtraOscMark: View {
-	@EnvironmentObject private var model: AppModel
 	let owner: WHOscOwner
 	let index: Int
 
 	var body: some View {
-		let _ = owner == .master ? model.changes.master[index].n : owner == .global ? model.changes.params[index].n : model.changes.main.n
-		let e = model.engine
-		let amp = e.oscValue(owner, index: index, property: .amp), freq = e.oscValue(owner, index: index, property: .freq)
-		let wave = Int(e.oscValue(owner, index: index, property: .wave))
-		ZStack {
-			if amp != 0 && freq != 0 {
-				Text(Image(nsImage: WaveGlyph.image(wave)))
-					.foregroundStyle(Color(nsColor: KeySlider.Slider.oscillatorColor))
-					.hoverTip("Its oscillator moves it: \(WHControls.waveformName(wave)), amplitude \(paramText(amp, oscControl(owner, index, .amp))), frequency \(paramText(freq, oscControl(owner, index, .freq))). Widen the panel to see the oscillator columns.")
-					.accessibilityLabel("Oscillator on")
-			}
-		}
-		.frame(width: ParamColumn.mark)
+		OscSwitch(owner: owner, index: index, panel: owner == .global ? OscSwitch.globals : OscSwitch.master)
 	}
 }
 

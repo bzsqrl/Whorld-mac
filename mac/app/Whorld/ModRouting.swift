@@ -135,7 +135,7 @@ struct ModRowSetting: Codable, Identifiable, Equatable {
 		}
 		let i = WHMappingInfo.target(forTag: target)
 		if isOscillator {	// a parameter's, or a Master control's, Hue's or a global's (2026-12-08)
-			return i >= 0 && (i < WHControls.paramCount || i >= WHMappingInfo.oscTargetFirst) && isBeatBased
+			return i >= 0 && (i < WHControls.paramCount || ControlCatalog.oscOwner(of: i) != nil) && isBeatBased
 		}
 		return i >= 0 && WHModRow.isModulatableTarget(i, prop: prop)
 	}

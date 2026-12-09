@@ -132,7 +132,7 @@ TEST(RenderCommands) {
 	CHECK_EQ(int(WhorldBase::RC_SET_PARAM_Val), 2);
 	CHECK_EQ(int(WhorldBase::RC_SET_PARAM_LAST), int(WhorldBase::RC_SET_PARAM_Global));
 	CHECK_EQ(int(WhorldBase::RC_SET_MASTER), 8);
-	CHECK_EQ(int(WhorldBase::RENDER_COMMANDS), 37);	// 35 on Windows, plus the Mac's ROTATE_HUE and SET_OSC
+	CHECK_EQ(int(WhorldBase::RENDER_COMMANDS), 38);	// 35 on Windows, plus the Mac's ROTATE_HUE, SET_OSC and SET_OSC_OFF
 	CHECK_EQ(std::string(WhorldBase::GetRenderCmdName(WhorldBase::RC_ROTATE_HUE)), std::string("ROTATE_HUE"));
 	CHECK_EQ(std::string(WhorldBase::GetRenderCmdName(WhorldBase::RC_SET_OSC)), std::string("SET_OSC"));
 	CHECK_EQ(std::string(WhorldBase::GetRenderCmdName(0)), std::string("RESIZE"));

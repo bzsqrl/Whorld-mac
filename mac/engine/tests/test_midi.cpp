@@ -317,10 +317,12 @@ TEST(MappingDefaultsAndNames) {
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
 	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, and Record Movie;
-	// then the oscillators of the master properties, Hue and the globals
+	// then the oscillators of the master properties, Hue and the globals,
+	// then every oscillator's on/off (the parameters' too)
 	CHECK_EQ(int(MB::MISC_TARGETS), 56);
 	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 56
-		+ WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
+		+ WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT
+		+ WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_RecordMovie), std::string("Record Movie"));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_RecordMovie), int(MB::TT_BOOL));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_RecordMovie));
@@ -751,8 +753,8 @@ TEST(OscillatorTargets) {
 	// Mac addition (2026-12-08): one per master property, Hue and global,
 	// after every other target, each with Wave, Amp, Freq and PW
 	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_RecordMovie) + 1);
-	CHECK_EQ(MB::TARGETS - MB::TARGET_OSC_FIRST, WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
-	for (int t = MB::TARGET_OSC_FIRST; t < MB::TARGETS; t++) {
+	CHECK_EQ(int(MB::OSC_TARGETS), WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
+	for (int t = MB::TARGET_OSC_FIRST; t < MB::TARGET_SWITCH_FIRST; t++) {
 		CHECK(MB::IsMacOnlyTarget(t));
 		CHECK(MB::TargetHasProperty(t));
 		CHECK_EQ(MB::GetTargetType(t), int(MB::TT_RANGE));
@@ -868,3 +870,51 @@ TEST(ClearTargetTellsTheApp) {
 }
 
 int main() { return RunAllTests(); }
+
+// Mac addition (2026-12-08): every oscillator's on/off, a switch target each
+TEST(OscillatorSwitchTargets) {
+	CHECK_EQ(int(MB::SWITCH_TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
+	for (int t = MB::TARGET_SWITCH_FIRST; t < MB::TARGETS; t++) {
+		CHECK(MB::IsMacOnlyTarget(t));
+		CHECK(!MB::IsOscTarget(t));
+		CHECK(!MB::TargetHasProperty(t));
+		CHECK_EQ(MB::GetTargetType(t), int(MB::TT_BOOL));
+		CHECK_EQ(MB::FindTargetTag(MB::GetTargetTag(t)), t);
+		int	nOwner = -1, iIndex = -1;
+		CHECK(MB::GetOscSwitchTarget(t, nOwner, iIndex));
+		CHECK(Patch::IsValidOscOff(nOwner, iIndex));
+		CHECK_EQ(MB::FindOscSwitchTarget(nOwner, iIndex), t);
+	}
+	CHECK_EQ(std::string(MB::GetTargetTag(MB::TARGET_RingGrowthOscOn)), std::string("RingGrowthOscOn"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_StarFactorOscOn), std::string("Star Factor Osc On"));
+	CHECK_EQ(std::string(MB::GetTargetTag(MB::TARGET_SpeedOscOn)), std::string("SpeedOscOn"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_HueOscOn), std::string("Hue Osc On"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_LineWidthGlobalOscOn), std::string("Line Width Global Osc On"));
+	// a note: on while held (0 at its release, off); the render thread and the document both told
+	RecordingSink	sink;
+	MidiManager	mgr(sink);
+	MappingArray	maps;
+	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 60, MB::TARGET_StarFactorOscOn, 0));
+	mgr.m_midiMaps.SetArray(maps);
+	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 60, 0));	// released: off
+	CHECK_EQ(sink.cmds.size(), size_t(1));
+	CHECK_EQ(sink.cmds[0].m_nCmd, uint32_t(WhorldBase::RC_SET_OSC_OFF));
+	CHECK_EQ(sink.cmds[0].m_prop.dblVal, 1.0);
+	int	nOwner, iIndex, iProp;
+	MidiManager::OscCmdUnpack(sink.cmds[0].m_nParam, nOwner, iIndex, iProp);
+	CHECK_EQ(nOwner, int(Patch::OSC_Param));
+	CHECK_EQ(iIndex, int(WhorldBase::PARAM_StarFactor));
+	CHECK_EQ(sink.posts[0].type, MidiManager::Post::OSC_SWITCH);
+	CHECK_EQ(sink.posts[0].fVal, 1.0);
+	sink.Clear();
+	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 60, 100));	// pressed: on
+	CHECK_EQ(sink.cmds[0].m_prop.dblVal, 0.0);
+	// a Toggle mapping leaves the flip to the app, as other switches
+	maps[0].m_iToggle = 1;
+	mgr.m_midiMaps.SetArray(maps);
+	sink.Clear();
+	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 60, 100));
+	CHECK(sink.cmds.empty());
+	CHECK_EQ(sink.posts[0].type, MidiManager::Post::TOGGLE);
+	CHECK_EQ(sink.posts[0].iVal, int(MB::TARGET_StarFactorOscOn));
+}

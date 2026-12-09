@@ -161,7 +161,7 @@ struct Table {
 		// Mac addition (2026-12-08): the extra oscillators' columns, after
 		// their control's address: /w/m/sp/a (Speed's amplitude), /w/hue/f,
 		// and a global's with g: /w/p/lw/ga (Line Width's global's)
-		for (int iTarget = MappingBase::TARGET_OSC_FIRST; iTarget < MappingBase::TARGETS; iTarget++) {
+		for (int iTarget = MappingBase::TARGET_OSC_FIRST; iTarget < MappingBase::TARGET_SWITCH_FIRST; iTarget++) {
 			int	nOwner, iIndex;
 			MappingBase::GetOscTarget(iTarget, nOwner, iIndex);
 			std::string	base = nOwner == Patch::OSC_Master ? Path(std::string("m/") + kMasterCode[iIndex]) + "/"
@@ -172,6 +172,18 @@ struct Table {
 				inputs.push_back({path, iTarget, iProp});
 				byPath[path] = {iTarget, iProp};
 			}
+		}
+		// and each oscillator's on/off, likewise: /w/p/sf/on (Star Factor's),
+		// /w/m/sp/on, /w/hue/on, /w/p/lw/gon (Line Width's global's)
+		for (int iTarget = MappingBase::TARGET_SWITCH_FIRST; iTarget < MappingBase::TARGETS; iTarget++) {
+			int	nOwner, iIndex;
+			MappingBase::GetOscSwitchTarget(iTarget, nOwner, iIndex);
+			std::string	path = nOwner == Patch::OSC_Param ? Path(std::string("p/") + kParamCode[iIndex]) + "/on"
+				: nOwner == Patch::OSC_Master ? Path(std::string("m/") + kMasterCode[iIndex]) + "/on"
+				: nOwner == Patch::OSC_Global ? Path(std::string("p/") + kParamCode[iIndex]) + "/gon"
+				: Path("hue/on");
+			inputs.push_back({path, iTarget, -1});
+			byPath[path] = {iTarget, -1};
 		}
 	}
 };
@@ -307,6 +319,10 @@ bool OscRemote::StateValue(const Patch& doc, int iTarget, int iProp, OscArg& arg
 		return false;
 	}
 	int	nOwner, iIndex;
+	if (MappingBase::GetOscSwitchTarget(iTarget, nOwner, iIndex)) {	// Mac addition: an oscillator's on/off, 1 on
+		arg = OscArg::Float(doc.IsOscOff(nOwner, iIndex) ? 0 : 1);
+		return true;
+	}
 	if (MappingBase::GetOscTarget(iTarget, nOwner, iIndex)) {	// Mac addition: the inverse of MidiManager::PushOscillator
 		if (!MappingBase::IsOscProperty(iProp))
 			return false;

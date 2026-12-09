@@ -532,6 +532,17 @@ final class AppModel: ObservableObject {
 			}
 			scheduleMidiRefresh()
 			showOsc(owner, index, prop)
+		case 16:	// an oscillator switched off or on (owner, index, off), from a mapping or OSC
+			guard let owner = WHOscOwner(rawValue: Int(value >> 16)) else { return }
+			let index = Int(value >> 8 & 0xff), off = value & 1 != 0
+			switch owner {
+			case .master: midiPending.master.insert(index)
+			case .global, .param: midiPending.params.insert(index)
+			default: midiPending.main = true
+			}
+			scheduleMidiRefresh()
+			let name = Self.oscName(owner, index)
+			StripFeed.shared.setReadout(name + " Osc  " + (off ? "off" : "on"), full: name + " oscillator  " + (off ? "off" : "on"))
 		default:	// 0: main properties or draw mode; 1: pause
 			midiPending.main = true
 			scheduleMidiRefresh()
@@ -974,6 +985,47 @@ final class AppModel: ObservableObject {
 		engine.setOscValue(value, owner: owner, index: index, property: prop)
 		oscChanged(owner, index)
 		showOsc(owner, index, prop)
+	}
+
+	// MARK: Oscillators on and off (the user's request, 2026-12-08)
+
+	/// an oscillator's settings: a parameter's own (`.param`), a master
+	/// property's, a global's or Hue's
+	func oscSetting(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty) -> Double {
+		owner == .param ? engine.paramValue(index, property: prop) : engine.oscValue(owner, index: index, property: prop)
+	}
+
+	/// its settings move it (Amplitude and Frequency not 0), on or off: its
+	/// row then shows the wave, which switches it
+	func oscHasSwing(_ owner: WHOscOwner, _ index: Int) -> Bool {
+		oscSetting(owner, index, .amp) != 0 && oscSetting(owner, index, .freq) != 0
+	}
+
+	/// "Star Factor", "Speed", "Line Width Global", "Hue"
+	static func oscName(_ owner: WHOscOwner, _ index: Int) -> String {
+		owner == .param ? WHControls.paramName(index) : oscOwnerName(owner, index)
+	}
+
+	/// Switches an oscillator off (it keeps running, moving nothing, its
+	/// settings kept) or on: an edit of the patch, saved with it, with Undo.
+	/// Several in one click (setOscsOff) are one Undo.
+	func setOscOff(_ owner: WHOscOwner, _ index: Int, _ off: Bool) {
+		guard engine.oscOff(owner, index: index) != off else { return }
+		let name = Self.oscName(owner, index)
+		recordUndo(key: "oscoff \(owner.rawValue) \(index)", title: name + (off ? " Oscillator Off" : " Oscillator On")) { [weak self] in
+			self?.setOscOff(owner, index, !off)
+		}
+		coalesceKey = nil	// each click its own step
+		engine.setOscOff(off, owner: owner, index: index)
+		if owner == .param { paramChanged(index) } else { oscChanged(owner, index) }
+		StripFeed.shared.setReadout(name + " Osc  " + (off ? "off" : "on"), full: name + " oscillator  " + (off ? "off" : "on"))
+	}
+
+	/// a panel's oscillators all off or on (those with a swing)
+	func setOscsOff(_ oscs: [(owner: WHOscOwner, index: Int)], _ off: Bool) {
+		for o in oscs where oscHasSwing(o.owner, o.index) {
+			setOscOff(o.owner, o.index, off)
+		}
 	}
 
 	/// the readout: an oscillator's column and its value
