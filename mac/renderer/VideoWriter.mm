@@ -29,6 +29,7 @@ struct VideoWriter::Impl {
 	CVPixelBufferPoolRef	hapPool = nullptr;	// HAP: the frames' pixel buffers (no adaptor)
 	CMVideoFormatDescriptionRef	hapFormat = nullptr;
 	HapEncoder::Format	hapCodec = HapEncoder::HAP;
+	bool	bStraightAlpha = false;	// ProRes 4444: frames made straight before encoding
 	HapEncoder	hap;
 	std::vector<uint8_t>	hapFrame;
 	NSURL	*url = nil;
@@ -147,6 +148,27 @@ struct VideoWriter::Impl {
 		return renderer.get();
 	}
 
+	// Premultiplied BGRA to straight, in place, rows on all cores (as
+	// HapEncoder does it)
+	void MakeAlphaStraight(CVPixelBufferRef buffer)
+	{
+		CVPixelBufferLockBaseAddress(buffer, 0);
+		uint8_t	*pBase = static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(buffer));
+		size_t	nStride = CVPixelBufferGetBytesPerRow(buffer);
+		int	nW = nWidth;
+		dispatch_apply(size_t(nHeight), DISPATCH_APPLY_AUTO, ^(size_t y) {
+			uint8_t	*p = pBase + y * nStride;
+			for (int x = 0; x < nW; x++, p += 4) {
+				int	a = p[3];
+				if (a < 255) {
+					for (int c = 0; c < 3; c++)
+						p[c] = a ? uint8_t(std::min(255, (p[c] * 255 + a / 2) / a)) : 0;
+				}
+			}
+		});
+		CVPixelBufferUnlockBaseAddress(buffer, 0);
+	}
+
 	static bool Fail(std::string* pError, NSString *msg)
 	{
 		if (pError)
@@ -210,6 +232,7 @@ bool VideoWriter::Open(const std::string& sPath, int nWidth, int nHeight, double
 	};
 	d.adaptor = nil;
 	d.ReleaseHap();
+	d.bStraightAlpha = codec == CODEC_PRORES_4444;
 	if (IsHap(codec)) {
 		// HAP frames are made here and passed through: the movie's track
 		// is described by its four-character code (Vidvox's HAP spec),
@@ -376,6 +399,15 @@ bool VideoWriter::EndFrame(std::string* pError)
 		d.PumpAudio();
 	}
 	CMTime	t = CMTimeMake(d.iFrame * d.nTicksPerFrame, d.nTimeScale);
+	// The frames are premultiplied (see Open). ProRes 4444 keeps alpha,
+	// and players take it as straight whatever the file says, so make it
+	// straight and say so; else anything see-through comes out too dark
+	// where it's layered (HAP's encoder makes alpha straight itself)
+	if (d.bStraightAlpha) {
+		d.MakeAlphaStraight(d.pixelBuffer);
+		CVBufferSetAttachment(d.pixelBuffer, kCVImageBufferAlphaChannelModeKey,
+			kCVImageBufferAlphaChannelMode_StraightAlpha, kCVAttachmentMode_ShouldPropagate);
+	}
 	BOOL	bOk = d.writer.status == AVAssetWriterStatusWriting
 		&& (d.adaptor ? [d.adaptor appendPixelBuffer:d.pixelBuffer withPresentationTime:t] : d.AppendHap(d.pixelBuffer, t));
 	CVPixelBufferRelease(d.pixelBuffer);

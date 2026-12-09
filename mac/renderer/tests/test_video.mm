@@ -207,6 +207,40 @@ TEST(ProRes4444ExportCoreGraphics) {	// where Metal isn't used
 	ExportAndCheck(VideoWriter::CODEC_PRORES_4444, 2, 1, false);
 }
 
+// ProRes 4444 keeps alpha straight, and says so: half-transparent white
+// comes back white at half alpha, with each renderer
+TEST(ProRes4444AlphaIsStraight) {
+	for (bool bMetal : {false, true}) {
+		fs::path	out = fs::temp_directory_path() / "whorld_test_alpha.mov";
+		VideoWriter	w;
+		std::string	err;
+		CHECK(w.Open(out.string(), 64, 48, 30, VideoWriter::CODEC_PRORES_4444, &err, 0, bMetal));
+		for (int i = 0; i < 2; i++) {
+			IRenderer	*r = w.BeginFrame();
+			CHECK(r != nullptr);
+			if (!r)
+				break;
+			r->Clear(ColorF{1, 1, 1, 0.5f});
+			CHECK(w.EndFrame(&err));
+		}
+		CHECK(w.Close(&err));
+		AVURLAsset	*asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(out.c_str())] options:nil];
+		AVAssetTrack	*track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+		CMFormatDescriptionRef	fd = track ? (__bridge CMFormatDescriptionRef)track.formatDescriptions.firstObject : nullptr;
+		CFTypeRef	mode = fd ? CMFormatDescriptionGetExtension(fd, kCMFormatDescriptionExtension_AlphaChannelMode) : nullptr;
+		CHECK(mode && CFEqual(mode, kCMFormatDescriptionAlphaChannelMode_StraightAlpha));
+		VideoInfo	info;
+		CHECK(ReadVideo(out, 1, info));
+		if (info.frame.aPixel.size() >= 4) {
+			const uint8_t	*p = &info.frame.aPixel[(size_t(24) * info.frame.nWidth + 32) * 4];
+			std::printf("  %s: %d %d %d alpha %d\n", bMetal ? "Metal" : "Core Graphics", p[0], p[1], p[2], p[3]);
+			CHECK(p[0] >= 250 && p[1] >= 250 && p[2] >= 250);
+			CHECK(std::abs(int(p[3]) - 128) <= 2);
+		}
+		fs::remove(out);
+	}
+}
+
 TEST(HevcExport) {
 	if (!fs::exists(SampleMovie()))
 		return;

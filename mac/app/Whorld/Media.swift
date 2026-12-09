@@ -1323,7 +1323,7 @@ struct AudioVideoExportView: View {
 				Text("Hap Q (better for fine lines)").tag(6)
 				Text("Hap R (best; newer players only)").tag(7)
 			}
-			.hoverTip("Hap is for VJ software (Resolume, VDMX, TouchDesigner, Millumin and others), which decodes it on the graphics card. Files are large, and QuickTime Player can't show them. Hap Alpha and Hap R keep transparency, where a patch's Bk Alpha or Alpha is below 1.")
+			.hoverTip("Hap is for VJ software (Resolume, VDMX, TouchDesigner, Millumin and others), which decodes it on the graphics card. Files are large, and QuickTime Player can't show them. ProRes 4444, Hap Alpha and Hap R keep transparency, where a patch's Bk Alpha or Alpha is below 1.")
 			Toggle("The whole file", isOn: $options.wholeFile)
 			if !options.wholeFile {
 				HStack {
@@ -1601,7 +1601,7 @@ struct MovieExportRows: View {
 					Text("Hap Q (better for fine lines)").tag(6)
 					Text("Hap R (best; newer players only)").tag(7)
 				}
-				.hoverTip("Hap is for VJ software (Resolume, VDMX, TouchDesigner, Millumin and others), which decodes it on the graphics card. Files are large, and QuickTime Player can't show them. Hap Alpha and Hap R keep transparency, where a patch's Bk Alpha or Alpha is below 1.")
+				.hoverTip("Hap is for VJ software (Resolume, VDMX, TouchDesigner, Millumin and others), which decodes it on the graphics card. Files are large, and QuickTime Player can't show them. ProRes 4444, Hap Alpha and Hap R keep transparency, where a patch's Bk Alpha or Alpha is below 1.")
 			}
 			if options.showsCodec {	// a video (Phase 10.4): its frame rate and sound
 				Picker("Frame rate", selection: Binding(get: { options.effectiveRate }, set: { options.outRate = $0 })) {
