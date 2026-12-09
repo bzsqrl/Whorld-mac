@@ -657,8 +657,8 @@ typedef struct {
 // deltas follow the fingers (natural scrolling)
 @property (nonatomic, copy, nullable) void (^wheelHandler)(double notches, BOOL shift, BOOL momentum, BOOL inverted, BOOL trackpad);	// trackpad: a two-finger swipe (10 points a notch), not a mouse wheel
 // The left mouse button went down (YES) or up (NO) over the view; the
-// cursor position has already been reported. With a handler, the first
-// click on the view's window counts too.
+// cursor position has already been reported. With a handler and
+// fullScreenOutput, the first click on the view's window counts too.
 @property (nonatomic, copy, nullable) void (^mouseButtonHandler)(BOOL down);
 // A secondary click (right click, or a two-finger tap or click on a
 // trackpad) over the view: return YES if handled, NO to pass it on

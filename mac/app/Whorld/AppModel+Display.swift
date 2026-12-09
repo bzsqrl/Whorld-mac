@@ -181,8 +181,8 @@ extension AppModel {
 	}
 
 
-	/// A double-click on the swipe pad (the detached output's place): the
-	/// output docks again. Its first click pressed the origin to the pointer;
+	/// A double-click on the swipe pad (the detached output's place) or the
+	/// windowed picture: the output docks or detaches. Its first click pressed the origin to the pointer;
 	/// that's undone, so docking doesn't move the picture.
 	func outputDoubleClick() {
 		if let p = lastPress, ProcessInfo.processInfo.systemUptime - p.time < NSEvent.doubleClickInterval + 0.2 {
@@ -194,9 +194,9 @@ extension AppModel {
 		toggleDetach()
 	}
 
-	/// The mouse button went down or up on the full-screen picture. While it's
-	/// down, the origin follows the mouse (the engine's Origin Drag, damped as
-	/// usual); when it's released, Origin Motion is Park, so the origin
+	/// The mouse button went down or up on the picture (full screen, in the
+	/// window, detached) or the swipe pad. While it's down, the origin
+	/// follows the mouse (the engine's Origin Drag, damped as usual); when it's released, Origin Motion is Park, so the origin
 	/// settles where the mouse was let go. One undo puts back the origin and
 	/// motion from before the press. If Origin Drag was already chosen, the
 	/// origin follows the mouse anyway, and a press changes nothing.

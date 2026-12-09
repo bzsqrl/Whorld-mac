@@ -97,7 +97,8 @@ struct SwipePad: NSViewRepresentable {
 final class SwipePadView: NSView {
 	private var tracking: NSTrackingArea?
 
-	override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+	// no first click: a click into the inactive window only brings it
+	// forward, as on the windowed picture (the user's request, 2026-12-09)
 
 	override func updateTrackingAreas() {
 		super.updateTrackingAreas()
@@ -1252,8 +1253,15 @@ struct RenderView: NSViewRepresentable {
 		view.secondaryClickHandler = {	// a two-finger tap with a key held: that control's default
 			MainActor.assumeIsolated { AppModel.shared.resetHeldKeyControl() }
 		}
-		view.doubleClickHandler = {	// docks or detaches the output (the user's request, 2026-11-20)
-			MainActor.assumeIsolated { AppModel.shared.toggleDetach() }
+		// as in full screen, the origin follows the mouse while the button is
+		// held (the user's request, 2026-12-09); a click into an inactive
+		// window only brings it forward (WHRenderView acceptsFirstMouse)
+		view.mouseButtonHandler = { down in
+			MainActor.assumeIsolated { AppModel.shared.outputMouse(down: down) }	// in order: no Task
+		}
+		view.doubleClickHandler = {	// docks or detaches the output (the user's request, 2026-11-20); the
+			// double-click's first press moved the origin: outputDoubleClick puts it back
+			MainActor.assumeIsolated { AppModel.shared.outputDoubleClick() }
 		}
 		view.engine = engine
 		view.renderScale = renderScale

@@ -3910,7 +3910,10 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 }
 - (void)mouseDragged:(NSEvent *)event { [self reportMouse:event]; }
 
-- (BOOL)acceptsFirstMouse:(NSEvent *)event { return _mouseButtonHandler != nil; }
+// Only the full-screen picture takes the first click (the panels are in
+// use on another display); in a window, the first click only brings the
+// window forward (the user's request, 2026-12-09)
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return _mouseButtonHandler != nil && _fullScreenOutput; }
 
 - (void)mouseDown:(NSEvent *)event
 {
