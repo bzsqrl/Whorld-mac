@@ -19,13 +19,13 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit e8d85e7). CI
+- **Branch `main`, clean and pushed** (last code commit c5ddb3d). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
-  c35ff0e, fa848e3 and 182fc50, so everything up to the Geometry mode
-  settings has been through it. e8d85e7's run (Reset to 1.1) was queued
-  when this was written. Runs whose macOS job
+  c35ff0e, fa848e3, 182fc50, e8d85e7 and 6fb9647, so everything up to
+  Reset to 1.1 has been through it. c5ddb3d's run (ProRes 4444 alpha) was
+  in progress when this was written. Runs whose macOS job
   GitHub couldn't place ("not acquired by Runner", capacity: 71b90ef,
   7830b00, 9f45fee, dabe85d, 2516505's app job) show as failed without a
   test failing. Look
@@ -67,7 +67,9 @@ checked). Update the "Where things stand" section when you stop again.
   the panels' order, and Key Map keys for those oscillators (ce6b70f);
   trackpad swipes on sliders and number boxes half as far (c9c0731);
   oscillators switched off and on from the wave at a row's end (c35ff0e,
-  a patch format addition).
+  a patch format addition); Geometry mode's items chosen in Settings
+  (182fc50); Reset to 1.1 on the next beat (e8d85e7); ProRes 4444 with
+  straight alpha (c5ddb3d).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -218,6 +220,23 @@ checked). Update the "Where things stand" section when you stop again.
   (within 0.01 beat 20 s on). Not tried with live music, nor the Link
   rule or the turn-on option. Video export's `--downbeat` keeps the
   nearest beat (a typed time, exact).
+- **ProRes 4444 alpha, straight** (c5ddb3d, the user's choice after
+  looking into it): Whorld's frames are premultiplied BGRA; they went to
+  the ProRes 4444 encoder as they were, and AVFoundation labeled the file
+  straight alpha, so see-through parts were too dark wherever the video
+  was layered (half as bright at Alpha 0.5, dark fringes on ring edges
+  over a clear background). Telling the encoder the frames are
+  premultiplied (`kCVImageBufferAlphaChannelModeKey`) was tried first: it
+  only changes the label (an Apple-only `almo` box that ffmpeg and many
+  apps ignore), not the colors. So `VideoWriter` now makes ProRes 4444
+  frames straight before encoding (`MakeAlphaStraight`, rows on all
+  cores, as `HapEncoder` does) and labels them straight. Opaque frames and
+  the other formats are unchanged. Checked: on a patch with Bk Alpha 0 and
+  Alpha 0.5, ffmpeg's colors match Hap Alpha's (ratio 1.008, was 0.506);
+  no measurable cost at 4K. Test `ProRes4444AlphaIsStraight` (Metal and
+  Core Graphics; label and colors; fails without the fix). Help and the
+  Format tooltip say ProRes 4444 keeps transparency. Not checked: Final
+  Cut, Premiere, Resolume (none installed).
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
@@ -307,11 +326,8 @@ What was learned, so it isn't measured again:
 - **HAP playback in VJ software** (Resolume, VDMX, TouchDesigner…) hasn't
   been checked; none is installed on the development Mac. ffmpeg decodes Hap,
   Hap Alpha and Hap Q correctly; it has no Hap R decoder.
-- **ProRes 4444 alpha:** possibly premultiplied where players expect straight
-  alpha; mentioned to the user, not investigated.
 - **Not done, offered as later work in `PORT_PLAN.md`:** a crossfade inside
-  Whorld's own movie playback (10.6); ProRes 4444 with a transparent
-  background (10.4).
+  Whorld's own movie playback (10.6).
 - **Flaky test, seen twice on Linux CI** (2026-11-22, 2026-11-24, not since):
   `test_modulation` `ZeroModulationIsBitIdentical` (24 vs 25). Not
   reproduced; look at it if it comes back.
