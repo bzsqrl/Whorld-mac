@@ -19,7 +19,7 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit 00bf695). CI
+- **Branch `main`, clean and pushed** (last code commit 811fd16). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
@@ -29,9 +29,9 @@ checked). Update the "Where things stand" section when you stop again.
   engine-macos jobs were cancelled for capacity) and 157330e (which
   carries 5ffb2d0, whose own app job was cancelled), b36708d, 1d36b2e and
   d0dadda (which carries 6284285 and 8a35022, whose app jobs were
-  cancelled), so everything up to the keys over the picture has been
-  through it. 00bf695's run (Space and Pause) was in progress when this
-  was written.
+  cancelled) and 811fd16 (which carries 00bf695, c3a705a and 8b33b01,
+  whose engine-macos jobs were cancelled for capacity), so everything up
+  to the faster span building has been through it.
   Runs whose macOS job GitHub couldn't place ("not acquired by Runner",
   capacity: 71b90ef, 7830b00, 9f45fee, dabe85d, 2516505's app job,
   c5ddb3d's app job, 35f303e, 0ba4620) show as failed without a test
@@ -89,7 +89,8 @@ checked). Update the "Where things stand" section when you stop again.
   (7acd585); action keys (5ffb2d0, a Key Map format addition); the Info
   Overlay on ? (b36708d); Delete, the arrows and Tab over the picture,
   more Key Map actions, no snapshot keys (6284285); Pause on Shift-Space
-  and Space over the picture, Step on Option-Space (00bf695).
+  and Space over the picture, Step on Option-Space (00bf695); aliased
+  fills in one draw (8b33b01); faster span building (811fd16).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -446,6 +447,52 @@ What was learned, so it isn't measured again:
   `MetalRenderer`, compiling its shaders again (94 and 77 ms stalls at 75%
   and 50% under load). `MetalRenderer::Resize` now remakes only the
   size's textures; a test checks it draws what a new renderer does.
+- **Second round (2026-12-10), all pixel-identical** (113 test, sample
+  and stress patches, full screen, aliased and antialiased: 226 frames
+  compared each time):
+  - **Aliased fills in one draw** (8b33b01): an aliased or XOR fill's
+    spans are exact and apart, so `fsSpanBlend` blends them directly
+    (the cover's own arithmetic, reading the clear mask and flipping it)
+    instead of flipping them into the mask and covering. Overlapped
+    frame time (below): boomer 5.3 to 3.7 ms, rockCandy 3.1 to 2.7, the
+    1000-ring filled stress patch 48 to 36.5. `WHORLD_MTL_ABLATE` bit
+    262144 draws them the old way.
+  - **Faster span building** (811fd16): `SpanContoursT` keeps each active
+    edge with its crossing, drops ended edges while working out the next
+    row, orders edges by first row with a counting sort; ops reuse the
+    last frame's geometry storage by index (`m_aPool*`); the upload is
+    parallel when large; `StrokeContours` keeps its scratch per thread.
+    Tessellation 24.8 to 18.0 ms on the stress patch, 75 to 55 on a
+    2000-ring one. A structure-of-arrays sweep was slower (reverted).
+  - **Tried and dropped** (don't repeat without a new idea):
+    - Antialiased thin strokes (vortex, cutouts, neural leaves, about 9 to
+      10 ms GPU at 120 Hz full screen): the cost isn't the coverage math
+      (off: -0.9 ms) or the edge growth (-1.6 ms), it's each ring being
+      its own draws across many tiles (all rings in one draw, wrong
+      colors: -3 ms). Batching rings exactly failed three ways: a
+      ring-annulus or per-sector disjointness test finds almost nothing
+      (pinwheel and star rings interleave); one mask attachment per ring
+      in the batch (2 to 7 slots) costs about 3 ms by itself, even unused
+      (tile memory); quads and joins in one draw (2 draws a ring, not 4)
+      is slightly slower. For aliased frames a mask bit per ring would
+      allow 64 rings a batch at no memory cost (not tried; 20 of the 25
+      samples are antialiased).
+    - Span runs for fills (rows of a fill's spans as one rectangle each,
+      each row's span looked up per fragment): GPU 43 to 31.5 ms on the
+      stress patch, but building them cost CPU (18 to 24 ms) and overlapped
+      frame times came out even or worse (s1 36.8 to 38.1, boomer 3.8 to
+      4.5, the 2000-ring patch 93 to 107). Reverted. A per-fragment lookup
+      in uniform runs cost about 2 ms on rockCandy: keep plain spans
+      lookup-free if this comes back.
+  - **Measure throughput overlapped:** `spike_metal --overlap --surface`
+    (three frames in flight into IOSurfaces, as the app) prints the wall
+    clock per frame. Serial timings (the default) overstate the GPU,
+    which slows its clock waiting between frames: boomer read 5.9 ms GPU
+    serially but ran at 3.7 ms a frame overlapped. In the app, the stats
+    line's "draw" includes waiting for a free buffer (`fWaitMs`), so it
+    isn't CPU time alone. `spike_metal` takes patch paths as well as
+    names (an absolute path replaces the testdata folder). Beware zsh
+    in sweep loops: `set -- $var` doesn't split words.
 - **Ideas not yet done:** remembering the level each patch settled at, to
   start there; heaviness marks in the patch lists; lower resolutions or a
   third of the frame rate only if the user finds them acceptable.
