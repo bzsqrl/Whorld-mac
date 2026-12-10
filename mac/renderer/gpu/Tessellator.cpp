@@ -334,9 +334,10 @@ void StrokeContours(const Contour* pContour, size_t nContours, float fWidth, flo
 		return std::max(a.x, b.x) >= pClip->left - r && std::min(a.x, b.x) <= pClip->right + r
 			&& std::max(a.y, b.y) >= pClip->top - r && std::min(a.y, b.y) <= pClip->bottom + r;
 	};
-	std::vector<Vec2>	dir;
-	std::vector<float>	len, shift;	// strips: segment lengths, inner shift at each point
-	std::vector<Vec2>	ofs;	// strips: offset from point i to its shared edge's + end (0: no strip)
+	// scratch, kept by each thread from call to call (2026-12-10)
+	thread_local std::vector<Vec2>	dir;
+	thread_local std::vector<float>	len, shift;	// strips: segment lengths, inner shift at each point
+	thread_local std::vector<Vec2>	ofs;	// strips: offset from point i to its shared edge's + end (0: no strip)
 	// a strip point's miter reaches hw / cos(theta / 2) instead of hw
 	const float	fMinCosHalf = 1 / (1 + fTolerance / hw);
 	for (size_t c = 0; c < nContours; c++) {
@@ -498,10 +499,15 @@ void SpanContoursT(const Contour* pContour, size_t nContours, int nWidth, int nH
 	// The other edges are swept down the rows (2026-12-08): the edges a row
 	// crosses, kept in the order of their crossings on the row above, are
 	// nearly in order on this one, so an insertion sort costs little.
+	// (2026-12-10: each active edge kept with its crossing, the ones that
+	// have ended dropped as the next row's crossings are worked out, and
+	// the edges put in order of their first rows by counting: the same
+	// spans, in less time.)
 	thread_local std::vector<uint8_t>	aLeft;	// differences, then each row's parity left of the target
 	aLeft.assign(size_t(nRows) + 1, 0);
 	struct Edge { int ra, rb; float ax, ay, k; };
-	thread_local std::vector<Edge>	aEdge;
+	thread_local std::vector<Edge>	aEdge, aByRow;
+	thread_local std::vector<uint32_t>	aRowStart;	// counting sort: each row's first edge in aByRow
 	aEdge.clear();
 	const float	fRight = float(nWidth) + 1;
 	for (size_t c = 0; c < nContours; c++) {
@@ -531,55 +537,66 @@ void SpanContoursT(const Contour* pContour, size_t nContours, int nWidth, int nH
 	}
 	for (int r = 1; r < nRows; r++)
 		aLeft[size_t(r)] ^= aLeft[size_t(r) - 1];
-	std::sort(aEdge.begin(), aEdge.end(), [](const Edge& a, const Edge& b) { return a.ra < b.ra; });
-	thread_local std::vector<uint32_t>	aActive;	// edges crossing the row, in order of the last row's crossings
-	thread_local std::vector<int32_t>	aK;	// their crossings on this row
-	aActive.clear();
-	size_t	iNext = 0;
+	aRowStart.assign(size_t(nRows) + 1, 0);
+	for (const Edge& e : aEdge)
+		aRowStart[size_t(e.ra - r0) + 1]++;
+	for (int r = 0; r < nRows; r++)
+		aRowStart[size_t(r) + 1] += aRowStart[size_t(r)];
+	aByRow.resize(aEdge.size());
+	{
+		thread_local std::vector<uint32_t>	aFill;
+		aFill.assign(aRowStart.begin(), aRowStart.end() - 1);
+		for (const Edge& e : aEdge)
+			aByRow[aFill[size_t(e.ra - r0)]++] = e;
+	}
+	// the edges crossing the row, in order of the last row's crossings,
+	// each with its crossing on this row (its first pixel past it)
+	struct Active { float ax, ay, k; int rb; int32_t x; };
+	thread_local std::vector<Active>	aAct;
+	aAct.clear();
 	for (int row = r0; row < r1; row++) {
-		while (iNext < aEdge.size() && aEdge[iNext].ra == row)	// edges starting here
-			aActive.push_back(uint32_t(iNext++));
-		size_t	nActive = aActive.size();
-		aK.resize(nActive);
-		for (size_t i = 0; i < nActive; i++) {
-			const Edge&	e = aEdge[aActive[i]];
-			float	x = e.ax + (row + 0.5f - e.ay) * e.k;	// as before: the crossing's x
-			float	c = std::ceil(x - 0.5f);	// clamped before converting (far off: no overflow)
-			aK[i] = c <= 0 ? 0 : c >= float(nWidth) ? nWidth : int(c);
+		for (uint32_t j = aRowStart[size_t(row - r0)], jEnd = aRowStart[size_t(row - r0) + 1]; j < jEnd; j++) {
+			const Edge&	e = aByRow[j];	// edges starting here
+			aAct.push_back(Active{e.ax, e.ay, e.k, e.rb, 0});
 		}
-		for (size_t i = 1; i < nActive; i++) {	// insertion sort, the edges with their crossings
-			int32_t	v = aK[i];
-			uint32_t	ev = aActive[i];
+		const float	fy = row + 0.5f;
+		size_t	nActive = 0;
+		for (size_t i = 0, n = aAct.size(); i < n; i++) {	// ended edges leave, the rest keep their order
+			Active	a = aAct[i];
+			if (a.rb <= row)
+				continue;
+			float	x = a.ax + (fy - a.ay) * a.k;	// as before: the crossing's x
+			float	c = std::ceil(x - 0.5f);	// clamped before converting (far off: no overflow)
+			a.x = c <= 0 ? 0 : c >= float(nWidth) ? nWidth : int(c);
+			aAct[nActive++] = a;
+		}
+		aAct.resize(nActive);
+		Active	*pAct = aAct.data();
+		for (size_t i = 1; i < nActive; i++) {	// insertion sort, by crossing
+			if (pAct[i - 1].x <= pAct[i].x)
+				continue;
+			Active	v = pAct[i];
 			size_t	t = i;
-			for (; t > 0 && aK[t - 1] > v; t--) {
-				aK[t] = aK[t - 1];
-				aActive[t] = aActive[t - 1];
-			}
-			aK[t] = v;
-			aActive[t] = ev;
+			for (; t > 0 && pAct[t - 1].x > v.x; t--)
+				pAct[t] = pAct[t - 1];
+			pAct[t] = v;
 		}
 		bool	bInside = aLeft[size_t(row - r0)] != 0;	// even-odd: inside after an odd count
 		int		xa = 0;
 		size_t	i = 0;
-		for (; i < nActive && aK[i] <= 0; i++)	// left of the target
+		for (; i < nActive && pAct[i].x <= 0; i++)	// left of the target
 			bInside = !bInside;
-		for (; i < nActive && aK[i] < nWidth; i++) {
+		for (; i < nActive && pAct[i].x < nWidth; i++) {
 			if (bInside) {
-				if (aK[i] > xa)
-					emit(xa, aK[i], row);
+				if (pAct[i].x > xa)
+					emit(xa, pAct[i].x, row);
 			} else {
-				xa = aK[i];
+				xa = pAct[i].x;
 			}
 			bInside = !bInside;
 		}
 		if (bInside && nWidth > xa)	// closed by a crossing past the right edge
 			emit(xa, nWidth, row);
-		size_t	nKeep = 0;	// edges ending here leave, the rest keep their order
-		for (size_t t = 0; t < nActive; t++) {
-			if (aEdge[aActive[t]].rb > row + 1)
-				aActive[nKeep++] = aActive[t];
-		}
-		aActive.resize(nKeep);
 	}
 }
 

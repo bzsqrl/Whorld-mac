@@ -966,6 +966,20 @@ void MetalRenderer::BeginFrame()
 {
 	m_aPt.clear();
 	m_aFig.clear();
+	if (m_aPoolTris.size() < m_aOp.size()) {
+		m_aPoolTris.resize(m_aOp.size());
+		m_aPoolQuads.resize(m_aOp.size());
+		m_aPoolSpans.resize(m_aOp.size());
+	}
+	for (size_t i = 0; i < m_aOp.size(); i++) {
+		Op&	op = m_aOp[i];
+		if (op.tris.capacity() > m_aPoolTris[i].capacity())
+			m_aPoolTris[i] = std::move(op.tris);
+		if (op.quads.capacity() > m_aPoolQuads[i].capacity())
+			m_aPoolQuads[i] = std::move(op.quads);
+		if (op.spans.capacity() > m_aPoolSpans[i].capacity())
+			m_aPoolSpans[i] = std::move(op.spans);
+	}
 	m_aOp.clear();
 	m_iPathFig = 0;
 	m_bAntialiasSet = false;
@@ -1148,8 +1162,17 @@ void MetalRenderer::Tessellate()
 	// (the fan's pivot is inside it): the fan's triangles are neither built
 	// nor uploaded (2026-12-08). Antialiased fills draw bands along the fan.
 	const bool	bFrameAliased = !m_bAntialias;
+	const bool	bOldAliased = (m_nAblate & 262144) != 0;
+	const size_t	nPool = m_aPoolTris.size();
+	std::vector<gpu::Vec2>	*pPoolTris = m_aPoolTris.data(), *pPoolQuads = m_aPoolQuads.data();
+	std::vector<gpu::Span>	*pPoolSpans = m_aPoolSpans.data();
 	dispatch_apply(m_aOp.size(), DISPATCH_APPLY_AUTO, ^(size_t i) {
 		Op&	op = pOps[i];
+		if (i < nPool) {	// the storage op i had before
+			op.tris.swap(pPoolTris[i]);
+			op.quads.swap(pPoolQuads[i]);
+			op.spans.swap(pPoolSpans[i]);
+		}
 		op.tris.clear();
 		op.quads.clear();
 		op.spans.clear();
@@ -1177,10 +1200,13 @@ void MetalRenderer::Tessellate()
 				gpu::SpanContours(pFill, nFill, nWidth, nHeight, op.spans);
 				// covering the spans: the GPU shades 2 x 2 pixel blocks, so a
 				// span h rows high costs about its width times h + 1, plus a
-				// fixed cost each; the box costs its area (EncodeCoverage)
+				// fixed cost each; the box costs its area (EncodeCoverage).
+				// Only aliased fills drawn the old way choose (bit 262144).
 				double	fCost = 0;
-				for (const gpu::Span& sp : op.spans)
-					fCost += double(sp.x1 - sp.x0) * (sp.h + 1) + kSpanFixedCost;
+				if (bOldAliased && (bFrameAliased || op.bXor)) {
+					for (const gpu::Span& sp : op.spans)
+						fCost += double(sp.x1 - sp.x0) * (sp.h + 1) + kSpanFixedCost;
+				}
 				op.fSpanCost = fCost;
 			}
 			float	x0 = HUGE_VALF, y0 = HUGE_VALF, x1 = -HUGE_VALF, y1 = -HUGE_VALF;
@@ -1257,14 +1283,21 @@ void MetalRenderer::Encode()
 			im.target = im.ownTarget;
 		}
 		auto	*pDst = static_cast<gpu::Vec2 *>(im.vertices.contents);
-		for (const Op& op : m_aOp) {
+		const Op	*pOps = m_aOp.data();
+		auto	Copy = ^(size_t i) {
+			const Op&	op = pOps[i];
 			if (!op.tris.empty())
 				std::memcpy(&pDst[op.iVert], op.tris.data(), op.tris.size() * sizeof(gpu::Vec2));
 			if (!op.quads.empty())
 				std::memcpy(&pDst[op.iQuad], op.quads.data(), op.quads.size() * sizeof(gpu::Vec2));
 			if (!op.spans.empty())
 				std::memcpy(&pDst[op.iSpan], op.spans.data(), op.spans.size() * sizeof(gpu::Span));
-		}
+		};
+		if (nVert > 65536)	// megabytes: in parallel (2026-12-10)
+			dispatch_apply(m_aOp.size(), DISPATCH_APPLY_AUTO, Copy);
+		else
+			for (size_t i = 0; i < m_aOp.size(); i++)
+				Copy(i);
 
 		if (!m_nSamples) {	// coverage mode: 64 samples, or the pixel center when aliased
 			EncodeCoverage();

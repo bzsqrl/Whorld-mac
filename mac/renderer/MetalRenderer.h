@@ -171,6 +171,11 @@ private:
 	std::vector<gpu::Contour>	m_aContour;	// one per figure, built at EndFrame
 	std::vector<float>	m_aFigReach;	// per figure: how far its drawing reaches past it, in pixels (clipping)
 	std::vector<Op>	m_aOp;
+	// the last frames' geometry storage, by op index, for this frame's ops
+	// to reuse (2026-12-10): a big fill's spans are megabytes, and growing
+	// them afresh each frame cost time and fresh memory from the system
+	std::vector<std::vector<gpu::Vec2>>	m_aPoolTris, m_aPoolQuads;
+	std::vector<std::vector<gpu::Span>>	m_aPoolSpans;
 	size_t	m_iPathFig = 0;	// first figure of the current path
 	bool	m_bInFrame = false;
 	bool	m_bAntialias = true;
