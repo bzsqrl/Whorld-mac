@@ -729,7 +729,7 @@ struct PreferencesView: View {
 					InfoLabel("Wheel sensitivity", info: "How far each click of a mouse wheel moves a value: over the picture (zoom, or a held key's control), on a slider, and in a number box. The modifiers (Modifier steps) scale it further on sliders, number boxes and a held key's control. Trackpad swipes have their own setting above.")
 				}
 				Toggle(isOn: $actionKeys) {
-					InfoLabel("Action keys", info: "With the pointer over the picture, a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Drag (⇧ Random), as with ⌘ in the Image menu. Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
+					InfoLabel("Action keys", info: "With the pointer over the picture, a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Drag (⇧ Random), as with ⌘ in the Image menu. Delete clears, ↓ and ↑ play the next and previous patch, Tab a random one, and → and ← move the cue (⇧ ten). Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
 				}
 				Toggle(isOn: $functionKeys) {
 					InfoLabel("Function keys", info: "Windows Whorld's keys, each a single press: F2 Loop Hue, F3 Rotate Hue, F4 Invert Color, F5 Mirror, F6 Fill, F7 Outline, F8 XRay, F9 Random Phase, F11 full screen. Off, they do nothing in Whorld (the menus' ⌘ keys still work). On a Mac laptop, hold fn with them.")
@@ -737,7 +737,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Trackpad, mouse and keys")
 			} footer: {
-				Text("Swiping over the picture, the swipe pad, sliders and number boxes; the Key Map's action keys; and Windows Whorld's function keys.").font(.caption).foregroundStyle(.secondary)
+				Text("Swiping over the picture, the swipe pad, sliders and number boxes; the Key Map's action keys, and Delete, the arrows and Tab over the picture; and Windows Whorld's function keys.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			modifierSteps

@@ -489,6 +489,13 @@ enum KeyAction: String, CaseIterable {
 	case fill, outline, xray, mirror, convex, reverse, invertColor, rotateHue, loopHue, randomPhase
 	case originCenter, originDrag, originPark, originRandom
 	case clear, pause, zoomCenter, antialiasing, audioModulation, snapshotPrevious, snapshotNext
+	// the playlist and the show (the user's choice, 2026-12-10): none in
+	// the standard map, for the user to place (Blackout on one key is
+	// easily pressed by accident in front of an audience)
+	case go, nextPatch, previousPatch, randomPatch, autoAdvance, geometryOnly, blackout, step
+	// the cue (← → over the picture, Shift ten) and the beat (Image >
+	// Audio's Beat Back and Forward, Shift a bar)
+	case cueNext, cuePrevious, cueNextTen, cuePreviousTen, beatForward, beatBack, barForward, barBack
 
 	/// the Properties chip it's the same as
 	private var item: PropItem? {
@@ -521,6 +528,22 @@ enum KeyAction: String, CaseIterable {
 		case .audioModulation: "Audio Modulation"
 		case .snapshotPrevious: "Previous Snapshot"
 		case .snapshotNext: "Next Snapshot"
+		case .go: "Go (the Cue)"
+		case .nextPatch: "Next Patch"
+		case .previousPatch: "Previous Patch"
+		case .randomPatch: "Random Patch"
+		case .autoAdvance: "Auto Advance"
+		case .geometryOnly: "Geometry Only"
+		case .blackout: "Blackout"
+		case .step: "Step"
+		case .cueNext: "Cue Next (⇧ Ten)"
+		case .cuePrevious: "Cue Previous (⇧ Ten)"
+		case .cueNextTen: "Cue Ten On"
+		case .cuePreviousTen: "Cue Ten Back"
+		case .beatForward: "Beat Forward (⇧ Bar)"
+		case .beatBack: "Beat Back (⇧ Bar)"
+		case .barForward: "Bar Forward"
+		case .barBack: "Bar Back"
 		default: item?.name ?? rawValue
 		}
 	}
@@ -535,6 +558,20 @@ enum KeyAction: String, CaseIterable {
 		case .audioModulation: "Audio Mod"
 		case .snapshotPrevious: "Prev Snap"
 		case .snapshotNext: "Next Snap"
+		case .go: "Go"
+		case .nextPatch: "Next Patch"
+		case .previousPatch: "Prev Patch"
+		case .randomPatch: "Random Patch"
+		case .autoAdvance: "Auto Adv"
+		case .geometryOnly: "Geometry"
+		case .cueNext: "Cue Next ⇧10"
+		case .cuePrevious: "Cue Prev ⇧10"
+		case .cueNextTen: "Cue +10"
+		case .cuePreviousTen: "Cue −10"
+		case .beatForward: "Beat → ⇧Bar"
+		case .beatBack: "Beat ← ⇧Bar"
+		case .barForward: "Bar →"
+		case .barBack: "Bar ←"
 		default: item?.shortName ?? title
 		}
 	}
@@ -545,6 +582,10 @@ enum KeyAction: String, CaseIterable {
 		switch self {
 		case .originCenter: .originPark
 		case .originDrag: .originRandom
+		case .cueNext: .cueNextTen
+		case .cuePrevious: .cuePreviousTen
+		case .beatForward: .barForward
+		case .beatBack: .barBack
 		default: nil
 		}
 	}
@@ -568,6 +609,30 @@ enum KeyAction: String, CaseIterable {
 		case .pause:
 			m.togglePause()
 			StripFeed.shared.setReadout("Pause  " + (m.engine.paused ? "On" : "Off"))
+		case .go: m.go()
+		case .nextPatch: m.stepPatch(1)
+		case .previousPatch: m.stepPatch(-1)
+		case .randomPatch: m.playRandomPatch()
+		case .autoAdvance:
+			m.setAutoAdvance(!m.engine.autoAdvancing)
+			StripFeed.shared.setReadout("Auto Advance  " + (m.engine.autoAdvancing ? "On" : "Off"))
+		case .geometryOnly:
+			m.setGeometryMode(!m.engine.geometryMode)
+			StripFeed.shared.setReadout("Geometry Only  " + (m.engine.geometryMode ? "On" : "Off"))
+		case .blackout:
+			m.setBlackout(!m.engine.blackout)
+			StripFeed.shared.setReadout("Blackout  " + (m.engine.blackout ? "On" : "Off"))
+		case .step:
+			m.engine.singleStep()
+			StripFeed.shared.setReadout("Step")
+		case .cueNext: m.cueStep(1)
+		case .cuePrevious: m.cueStep(-1)
+		case .cueNextTen: m.cueStep(10)
+		case .cuePreviousTen: m.cueStep(-10)
+		case .beatForward, .beatBack, .barForward, .barBack:
+			let beats = self == .beatForward ? 1 : self == .beatBack ? -1 : self == .barForward ? 4 : -4
+			ModMap.nudge(beats: beats)
+			StripFeed.shared.setReadout(title.replacingOccurrences(of: " (⇧ Bar)", with: ""))
 		default: item?.perform(m)
 		}
 	}

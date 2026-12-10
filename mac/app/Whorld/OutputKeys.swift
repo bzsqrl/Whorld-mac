@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture and its action keys, Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys (and Delete, the arrows, Tab), Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -180,6 +180,20 @@ final class OutputKeys {
 			if !isRepeat { AppModel.shared.deleteMappings() }
 			return true
 		}
+		// keys of their own over the picture (the user's choices,
+		// 2026-12-10), with the action keys' conditions and switch: Delete
+		// (or Forward Delete) clears, as Shift-Delete does anywhere; Down and
+		// Up are Next and Previous Patch (Command-Down, -Up), unless a Key
+		// Map key is held (its control's steps, below); Tab is Random Patch
+		// (Command-/); Right and Left move the cue (Option-Down, -Up), with
+		// Shift ten. Once a press. Before the lists' Delete: a list keeps
+		// focus while the pointer goes to the picture, and the pointer wins.
+		if !up, let a = Self.pictureKeys[code], !(held != nil && (code == 125 || code == 126)),
+			let fire = modifiers == 0 ? a : modifiers == NSEvent.ModifierFlags.shift.rawValue ? a.shifted : nil,
+			Self.takesActionKeys() {
+			if !isRepeat { fire.perform(AppModel.shared) }
+			return true
+		}
 		// Delete in the Patches or Playlist list: removes the selected patches
 		// from it (NoTypeSelect's onDelete; the user's request, 2026-11-25)
 		if !up, code == 51 || code == 117, modifiers == 0, NSApp.modalWindow == nil,
@@ -217,14 +231,10 @@ final class OutputKeys {
 			return true
 		}
 		if let taken = cueKeys(key: key, code: code, up: up, modifiers: modifiers) { return taken }
-		// Command-Left and Command-Right: the previous and next snapshot
-		// (File > Snapshots > Previous and Next, without keys of their own), in full
-		// screen or with the pointer over the picture
-		if !up, code == 123 || code == 124, modifiers == NSEvent.ModifierFlags.command.rawValue,
-			AppModel.shared.hasSnapshots, AppModel.shared.isFullScreen || Self.pointerOverOutput() {
-			if code == 124 { AppModel.shared.snapshotNext() } else { AppModel.shared.snapshotPrev() }
-			return true
-		}
+		// (Command-Left and Command-Right stepped the snapshots over the
+		// picture until 2026-12-10: removed at the user's request, for
+		// Left and Right's cue; File > Snapshots and the Key Map's actions
+		// still have them)
 		// the Key Map cheat sheet (KeyCheatSheet; the user's requests,
 		// 2026-11-22): the key left of 1, over the picture, shows it; pressed
 		// again (anywhere), or Esc, hides it
@@ -318,6 +328,11 @@ final class OutputKeys {
 			return true
 		}
 	}
+
+	/// the keys that act over the picture whatever the Key Map says:
+	/// Delete, Forward Delete, Down, Up, Tab, Right, Left
+	private static let pictureKeys: [CGKeyCode: KeyAction] = [51: .clear, 117: .clear, 125: .nextPatch,
+		126: .previousPatch, 48: .randomPatch, 124: .cueNext, 123: .cuePrevious]
 
 	/// the numeric keypad's digits and point (never action keys)
 	private static let keypadCodes: Set<CGKeyCode> = [65, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]

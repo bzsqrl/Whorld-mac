@@ -83,8 +83,8 @@ struct OutputView: View {
 /// the workspace stays, blank, and takes what the picture takes, so the
 /// pointer needn't cross to the other display: scrolling zooms (Damping
 /// with Shift), or moves a held key's control (the Key Map); a two-finger
-/// tap with the key held puts it back; Command-Left and Right step the
-/// snapshots; and while the button is down the origin follows the pointer,
+/// tap with the key held puts it back; the keys over the picture work
+/// over it too (OutputKeys); and while the button is down the origin follows the pointer,
 /// the pad standing for the whole picture (WHRenderView's handlers).
 struct SwipePad: NSViewRepresentable {
 	func makeNSView(context: Context) -> SwipePadView { SwipePadView() }
