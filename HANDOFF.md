@@ -19,6 +19,18 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-10)
 
+- **Paused here (2026-12-10).** The user stepped away to another project;
+  nothing is in progress and both repositories are clean and pushed.
+  rc.2 is out and the website's tour matches it. Next, when the user
+  returns: their feedback from using rc.2, then 1.0.0 (same steps as
+  rc.2: version, build number, DMG, tag, notes for the user to approve,
+  then the tour rebuilt from the new tag). Snapshots keep no default
+  keys (the user's decision, 2026-12-10); don't reopen it unless asked.
+  CI on f87355b..f069806 showed red for runner capacity only (macOS
+  jobs "not acquired by Runner"); the only code after the last green
+  run (811fd16) is the version bump in 4c2f7af. A rerun of f069806's
+  cancelled jobs was started on 2026-12-10: check
+  `gh run list -R bzsqrl/Whorld-mac -L 3` when back.
 - **Branch `main`, clean and pushed** (last code commit 4c2f7af, the rc.2 version). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
