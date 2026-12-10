@@ -17,9 +17,9 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-09)
+## Where things stand (2026-12-10)
 
-- **Branch `main`, clean and pushed** (last code commit 811fd16). CI
+- **Branch `main`, clean and pushed** (last code commit 4c2f7af, the rc.2 version). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
@@ -45,52 +45,39 @@ checked). Update the "Where things stand" section when you stop again.
   the full-rate frame (checked: steady 60 fps, rings arriving as fast as
   at full rate). Removed at the user's request; that's the way to do it if
   it ever comes back.
-- **Released:** `v1.0.0-rc.1` (2026-11-28, GitHub pre-release, signed and
-  notarized DMG). The plan is 1.0.0 once the RC has had some use.
+- **Released:** `v1.0.0-rc.2` (2026-12-10, build 12, tag on 4c2f7af,
+  GitHub pre-release, signed, notarized and stapled DMG with its SHA-256;
+  notes approved by the user), after `v1.0.0-rc.1` (2026-11-28). The plan
+  is 1.0.0 once the RC has had some use. rc.2's notes dropped rc.1's
+  "boomer_cvx runs below 60 fps" (not measured since the speedups) and
+  added "HAP checked with ffmpeg, not in VJ software".
 - **The website moved out (2026-12-07).** whorld.sqrl.biz is kept in its own
   repository; this one holds no website code (see "Website" in
   `CLAUDE.md`). The site's tour page is built there from
   `mac/app/Help/tour.html`.
-  **Held until the next release (the user's choice, 2026-12-10):** the
-  site's Download gives 1.0.0-rc.1, and the tour on `main` now mentions
-  keys rc.1 doesn't have (the number keys alone over the picture, ↓ and ↑
-  alone), so the site's tour isn't rebuilt from `main`. When the next
-  release is tagged, rebuild it there from the tag (`python3
-  scripts/build_tour.py --ref v<version>` on a `claude/...` branch) and
-  push to its `main`, which deploys, only when the user says so.
-- **On `main` but not yet released** (since `v1.0.0-rc.1`): Help's "A First
-  Tour of Whorld"; Phase 10, the whole recording and video-export work: export
-  without playing (10.1), the Record dialog (10.2), recorded sound and real
-  time (10.3), in/out points, frame stepping, music, remote Record (10.4),
-  the Movies panel and movie sound (10.5), seamless loops (10.6), HAP export
-  (10.7); bar.beat in the Perform Bar (click: Reset to 1.1); CI fixes. The
-  next release needs the steps in `CLAUDE.md` ("Making a release"): the
-  version in `Info.plist`, `CFBundleVersion`, `CURRENT_PROJECT_VERSION` in the
-  Xcode project and `mac/app/generate_project.py`; test; DMG; tag; GitHub
-  release with the DMG and its SHA-256; then the website's tour from the
-  new tag (see "The website moved out" above).
-  Since then, also unreleased: Automatic Quality on at first launch
-  (f0b85bd); rings clipped to the screen before the Metal renderer builds
-  them (6cb95c9); Automatic Quality's CPU time without waits for the GPU
-  (812b08f); faster ring building in the Metal renderer, every step
-  pixel-identical (71b90ef, be07b50, c23dc07, 7830b00; see "Frame rate
-  work"); ring trimming and a minimum frame rate in Automatic Quality
-  (d6335c9); no hitch when Automatic Quality changes resolution (9f45fee);
-  oscillators on the Master controls, Hue and the Globals (9345632, see
-  below), with MIDI and OSC targets (dd3f86d), beat-locking (e535bfd) and
-  audio modulation of their Amplitude (d024165); the menus of controls in
-  the panels' order, and Key Map keys for those oscillators (ce6b70f);
-  trackpad swipes on sliders and number boxes half as far (c9c0731);
-  oscillators switched off and on from the wave at a row's end (c35ff0e,
-  a patch format addition); Geometry mode's items chosen in Settings
-  (182fc50); Reset to 1.1 on the next beat (e8d85e7); ProRes 4444 with
-  straight alpha (c5ddb3d); controls that do nothing now dimmed
-  (35f303e); press and drag on the windowed picture moves the origin
-  (7acd585); action keys (5ffb2d0, a Key Map format addition); the Info
-  Overlay on ? (b36708d); Delete, the arrows and Tab over the picture,
-  more Key Map actions, no snapshot keys (6284285); Pause on Shift-Space
-  and Space over the picture, Step on Option-Space (00bf695); aliased
-  fills in one draw (8b33b01); faster span building (811fd16).
+  The tour is rebuilt from a release tag, not `main`, so it never claims
+  keys the downloadable app lacks (`python3 scripts/build_tour.py --ref
+  v<version>` on a `claude/...` branch there; its `main` deploys, pushed
+  only when the user says so). **Rebuilt from `v1.0.0-rc.2`** on branch
+  `claude/tour-rc2` (585e20a, local, not pushed, 2026-12-10): waiting for
+  the user's go-ahead to deploy.
+- **On `main` but not yet released** (since `v1.0.0-rc.2`): nothing yet.
+  The next release needs the steps in `CLAUDE.md` ("Making a release"):
+  `WhorldReleaseVersion` and `CFBundleVersion` in `Info.plist` (edit the
+  text: PlistBuddy rewrites the whole file's indentation),
+  `CURRENT_PROJECT_VERSION` in the Xcode project and
+  `mac/app/generate_project.py`; test; DMG; tag; GitHub release with the
+  DMG and its SHA-256 (draft the notes for the user's approval first);
+  then the website's tour from the new tag.
+  rc.2 brought (since rc.1): Help's "A First Tour of Whorld"; Phase 10,
+  recording and video export (10.1 to 10.7, HAP included); bar.beat in the
+  Perform Bar; Automatic Quality on at first launch, with ring trimming,
+  a minimum frame rate and no hitch on a resolution step; the Metal
+  renderer's faster ring building (clipping, spans, aliased fills in one
+  draw, faster span building); oscillators on Master, Hue and the
+  Globals; dimmed controls; press and drag on the windowed picture; the
+  action keys and the keys over the picture; the shortcut changes (Pause
+  ⇧Space, Step ⌥Space, Info Overlay ?, no snapshot keys).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
