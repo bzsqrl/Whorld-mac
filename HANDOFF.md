@@ -328,8 +328,10 @@ checked). Update the "Where things stand" section when you stop again.
   rebuilding). Checked in a test copy: 4, Shift-=, - over the picture; 4
   over the panels (nothing); typing 5 in a number box over the picture
   (went to the box); keypad 5 (nothing); ; held with a swipe; the setting
-  off; the cheat sheet and Key Map rows. Not checked: choosing an action
-  from the Control menu by click; importing an old map file. Watch out
+  off; the cheat sheet and Key Map rows. The user checked (2026-12-10):
+  Restore Defaults, choosing actions from the Control menu, and importing
+  an rc.1-format map (rc.1's starting map, no action field, one speed
+  changed: all 36 rows kept). Watch out
   when testing: the cmdkey helper can leave ⌘⌥ stuck in the HID state
   (flags 0x180000), which makes plain keys look like they don't fire;
   post key-ups for codes 55, 58, 56 and 59 first.
@@ -365,8 +367,9 @@ checked). Update the "Where things stand" section when you stop again.
   Delete over the picture (and nothing over the panels), Delete with a
   playlist row just clicked (cleared, no patch removed), Right, Shift-
   Right, Left and Return (Cued 3, 13, 12, then played), Blackout from a
-  map with it on L (test map only). Not checked: Down/Up with a key held;
-  choosing the new actions from the Control menu by click.
+  map with it on L (test map only). The user checked (2026-12-10): the
+  keys over the picture live, Down/Up stepping a held key's control, the
+  new actions from the Control menu.
 - **Shift anywhere, plain over the picture** (the user's pattern, settled
   2026-12-10): Clear is Shift-Delete anywhere and plain Delete over the
   picture (6284285); Pause the same with Space (00bf695): Shift-Space is
@@ -380,8 +383,9 @@ checked). Update the "Where things stand" section when you stop again.
   shows ⇧Space. Checked in a test copy: Space over the picture and over
   the panels, Shift-Space twice over the panels (the Pause chip each
   time), and three Option-Spaces while paused (frames identical before,
-  changed after). Not checked: Shift- and Option-Space typed in a text
-  field.
+  changed after). The user checked (2026-12-10): Shift-Space in a number
+  box, Option-Space typed into the Movies panel's Search field (a
+  no-break space, no step).
 - **Phases:** 0 to 10 are done (see the checkboxes in `PORT_PLAN.md`).
 
 ## Frame rate work (2026-12-08), from the user's own testing
@@ -525,8 +529,9 @@ What was learned, so it isn't measured again:
 - **On hold, the user's call:** the Modulation key, and Ring Sides from 2
   (tried and reverted: the user prefers Windows' 1-sided line from a
   negative Global).
-- **Tested by the user, not by hand in the harness:** clicks in the Movies
-  panel, hearing movie sound, recording sound from a real input.
+- **Tested by the user (2026-12-10), not by hand in the harness:** clicks
+  in the Movies panel, hearing movie sound, recording sound from a real
+  input: all work.
 - **The user's own stress patch:** they were asked for it (or its
   settings) to measure the exact case.
 
