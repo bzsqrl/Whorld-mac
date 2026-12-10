@@ -547,13 +547,11 @@ fragment FBOut fsMaskOrQuad(TOut in [[stage_in]], uint2 m [[color(1)]],
 // GDI's R2_XORPEN): the pixel's color XORed with the path's, 8 bits a
 // channel (the target is BGRA8Unorm), mixed in by alpha times coverage, so
 // at full alpha and coverage the same path twice gives the pixel back.
-fragment FBOut fsCover(TOut in [[stage_in]], float4 dst [[color(0)]], uint2 m [[color(1)]],
-	constant float4 *p [[buffer(0)]])
+inline FBOut CoverOut(float4 dst, uint2 m, float4 clr, float xr)
 {
 	float cov = float(popcount(m.x) + popcount(m.y)) / 64;
-	float4 clr = p[0];
 	FBOut o;
-	if (p[1].x != 0) {
+	if (xr != 0) {
 		float k = clr.a * cov;
 		float3 s = clr.a > 0 ? clr.rgb / clr.a : float3(0);
 		float3 d = dst.a > 0 ? dst.rgb / dst.a : float3(0);
@@ -565,6 +563,23 @@ fragment FBOut fsCover(TOut in [[stage_in]], float4 dst [[color(0)]], uint2 m [[
 	}
 	o.mask = uint2(0);
 	return o;
+}
+
+fragment FBOut fsCover(TOut in [[stage_in]], float4 dst [[color(0)]], uint2 m [[color(1)]],
+	constant float4 *p [[buffer(0)]])
+{
+	return CoverOut(dst, m, p[0], p[1].x);
+}
+
+// An aliased fill drawn by its spans alone (2026-12-10), in place of the
+// spans' flip and then the cover: the spans are exact and apart, so each
+// pixel they hold is blended once, fully covered, as the cover did after
+// the flip. The mask, clear between paths, is read and flipped so that the
+// arithmetic is the cover's own.
+fragment FBOut fsSpanBlend(TOut in [[stage_in]], float4 dst [[color(0)]], uint2 m [[color(1)]],
+	constant float4 *p [[buffer(0)]])
+{
+	return CoverOut(dst, ~m, p[0], p[1].x);
 }
 
 fragment FBOut fsClearCov(constant float4 &clr [[buffer(0)]])
@@ -656,6 +671,7 @@ struct MetalRenderer::Impl {
 	struct CovPipelines {
 		id<MTLRenderPipelineState>	maskOr, maskXor, cover, clear;
 		id<MTLRenderPipelineState>	fanFlip, spanFlip, band, coverRect, coverSpan;	// hybrid fills
+		id<MTLRenderPipelineState>	spanBlend;	// aliased fills in one draw
 		id<MTLRenderPipelineState>	maskOrQuad, coverQuad;	// stroke strips
 	} cov, covAliased;	// covAliased: the shaders built with CENTER_ONLY, for aliased frames
 	id<MTLLibrary>	libraryAliased;
@@ -799,7 +815,8 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 	// 2048 fills as grown fan triangles instead of hybrid, 4096 hybrid fills
 	// without edge bands, 8192 strokes as triangles instead of strips, 16384
 	// hybrid fills flip with the fan instead of spans, 32768 no clipping to
-	// the target, 65536 aliased fills cover their box instead of their spans);
+	// the target, 65536 aliased fills cover their box instead of their spans,
+	// 262144 aliased fills flipped and covered instead of blended by spans);
 	// WHORLD_MTL_PROFILE counts pixels and fragments (and slows the GPU)
 	m_nAblate = getenv("WHORLD_MTL_ABLATE") ? atoi(getenv("WHORLD_MTL_ABLATE")) : 0;
 	m_bProfile = getenv("WHORLD_MTL_PROFILE") != nullptr;
@@ -854,6 +871,7 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 		im.cov.band = im.MakeCovPipe(@"vsBand", @"fsBand", false);
 		im.cov.coverRect = im.MakeCovPipe(@"vsRect", @"fsCover", true);
 		im.cov.coverSpan = im.MakeCovPipe(@"vsSpanCover", @"fsCover", true);
+		im.cov.spanBlend = im.MakeCovPipe(@"vsSpanCover", @"fsSpanBlend", true);
 		im.cov.maskOrQuad = im.MakeCovPipe(@"vsQuad", @"fsMaskOrQuad", false);
 		im.cov.coverQuad = im.MakeCovPipe(@"vsQuad", @"fsCover", true);
 		// Aliased frames use the same machinery with one sample, the pixel
@@ -882,6 +900,7 @@ MetalRenderer::MetalRenderer(int nWidth, int nHeight, double fScale, int nSample
 			a.band = nil;	// not needed
 			a.coverRect = im.MakeCovPipe(@"vsRect", @"fsCover", true, la);
 			a.coverSpan = im.MakeCovPipe(@"vsSpanCover", @"fsCover", true, la);
+			a.spanBlend = im.MakeCovPipe(@"vsSpanCover", @"fsSpanBlend", true, la);
 			a.maskOrQuad = im.MakeCovPipe(@"vsQuad", @"fsMaskOrQuad", false, la);
 			a.coverQuad = im.MakeCovPipe(@"vsQuad", @"fsCover", true, la);
 		}
@@ -1554,6 +1573,19 @@ void MetalRenderer::EncodeCoverage()
 				NSUInteger	nTri = op.tris.size() / 3;
 				if (m_bProfile)
 					ProfileOp(op);
+				if (op.type == Op::FILL && bAliased && !(m_nAblate & (2048 | 16384 | 262144))) {
+					// aliased: its spans, blended (fsSpanBlend; WHORLD_MTL_ABLATE bit
+					// 262144: flipped and covered as before)
+					if (!op.spans.empty()) {
+						[enc setVertexBufferOffset:op.iSpan * sizeof(gpu::Vec2) atIndex:0];
+						[enc setRenderPipelineState:cv.spanBlend];
+						[enc setFragmentBytes:clr length:sizeof(clr) atIndex:0];
+						[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6
+							instanceCount:op.spans.size()];
+						nDraws++;
+					}
+					break;
+				}
 				if (op.type == Op::FILL && !(m_nAblate & 2048)) {	// hybrid fill
 					[enc setVertexBufferOffset:op.iVert * sizeof(gpu::Vec2) atIndex:0];
 					[enc setFragmentBufferOffset:op.iVert * sizeof(gpu::Vec2) atIndex:1];
