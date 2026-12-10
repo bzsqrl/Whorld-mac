@@ -58,9 +58,9 @@ checked). Update the "Where things stand" section when you stop again.
   The tour is rebuilt from a release tag, not `main`, so it never claims
   keys the downloadable app lacks (`python3 scripts/build_tour.py --ref
   v<version>` on a `claude/...` branch there; its `main` deploys, pushed
-  only when the user says so). **Rebuilt from `v1.0.0-rc.2`** on branch
-  `claude/tour-rc2` (585e20a, local, not pushed, 2026-12-10): waiting for
-  the user's go-ahead to deploy.
+  only when the user says so). **Live from `v1.0.0-rc.2`** (website
+  585e20a, deployed 2026-12-10 at the user's go-ahead; checked on
+  https://whorld.sqrl.biz/tour).
 - **On `main` but not yet released** (since `v1.0.0-rc.2`): nothing yet.
   The next release needs the steps in `CLAUDE.md` ("Making a release"):
   `WhorldReleaseVersion` and `CFBundleVersion` in `Info.plist` (edit the
