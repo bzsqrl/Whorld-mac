@@ -19,7 +19,7 @@ checked). Update the "Where things stand" section when you stop again.
 
 ## Where things stand (2026-12-09)
 
-- **Branch `main`, clean and pushed** (last code commit b36708d). CI
+- **Branch `main`, clean and pushed** (last code commit 6284285). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
@@ -27,9 +27,9 @@ checked). Update the "Where things stand" section when you stop again.
   carries c5ddb3d's code: c5ddb3d's own app job wasn't placed, its engine
   jobs passed) and a3d8ad2 (which carries 35f303e and 7acd585, whose own
   engine-macos jobs were cancelled for capacity) and 157330e (which
-  carries 5ffb2d0, whose own app job was cancelled), so everything up to
-  the action keys has been through it. b36708d's run (the ? key) was in
-  progress when this was written.
+  carries 5ffb2d0, whose own app job was cancelled), b36708d and 1d36b2e,
+  so everything up to the ? key has been through it. 6284285's run (keys
+  over the picture) was queued when this was written.
   Runs whose macOS job GitHub couldn't place ("not acquired by Runner",
   capacity: 71b90ef, 7830b00, 9f45fee, dabe85d, 2516505's app job,
   c5ddb3d's app job, 35f303e, 0ba4620) show as failed without a test
@@ -77,7 +77,8 @@ checked). Update the "Where things stand" section when you stop again.
   straight alpha (c5ddb3d); controls that do nothing now dimmed
   (35f303e); press and drag on the windowed picture moves the origin
   (7acd585); action keys (5ffb2d0, a Key Map format addition); the Info
-  Overlay on ? (b36708d).
+  Overlay on ? (b36708d); Delete, the arrows and Tab over the picture,
+  more Key Map actions, no snapshot keys (6284285).
 - **Oscillators on Master, Hue and Globals** (9345632, the user's request
   and choices): every master property (Tempo, Rings, Copies included), Hue
   and every global has a parameter-style oscillator (`Patch::OSC_ROW`,
@@ -330,6 +331,30 @@ checked). Update the "Where things stand" section when you stop again.
   doesn't mention it. Checked in a test copy: over the picture (on), over
   the panels (off), with a number box being edited (no toggle), and the
   menu's label.
+- **Keys over the picture** (6284285, the user's choices, 2026-12-10):
+  `OutputKeys.pictureKeys`, with the action keys' conditions
+  (`takesActionKeys`) and Settings switch, once a press: Delete and
+  Forward Delete Clear; Down and Up Next and Previous Patch (not while a
+  Key Map key is held: its control's steps); Tab Random Patch; Right and
+  Left Cue Next and Previous, Shift ten (Return is Go). Taken before the
+  lists' Delete, so the pointer wins over a focused playlist. The
+  Perform Bar's playlist place keeps its own Left/Right (play) under the
+  pointer. Command-Left/Right no longer step the snapshots (the user's
+  request: not part of their live play; File > Snapshots keeps the
+  items, without keys, and the Key Map's actions have Previous and Next
+  Snapshot). New `KeyAction`s, none on a key by default: Go, Next,
+  Previous and Random Patch, Auto Advance, Geometry Only, Blackout,
+  Step, Cue Next/Previous (⇧ ten), Beat Forward/Back (⇧ a bar). The
+  user's principle for defaults (not enforced: users may put anything
+  anywhere): letters and the punctuation around them are swipe holds;
+  presses go on the number row, - and =, and keys that type no
+  character. Help, tips, the tour (website needs rebuilding), Settings
+  and the Key Map's ⓘ updated. Checked in a test copy: Down, Up, Tab,
+  Delete over the picture (and nothing over the panels), Delete with a
+  playlist row just clicked (cleared, no patch removed), Right, Shift-
+  Right, Left and Return (Cued 3, 13, 12, then played), Blackout from a
+  map with it on L (test map only). Not checked: Down/Up with a key held;
+  choosing the new actions from the Control menu by click.
 - **Clear's shortcut:** the user is considering plain Delete instead of
   Shift-Delete (asked, then cancelled to think about it, 2026-12-09).
   Plain Delete was Clear 2026-11-21 to 11-25, moved for being pressed by
