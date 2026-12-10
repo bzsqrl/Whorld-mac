@@ -49,6 +49,13 @@ checked). Update the "Where things stand" section when you stop again.
   repository; this one holds no website code (see "Website" in
   `CLAUDE.md`). The site's tour page is built there from
   `mac/app/Help/tour.html`.
+  **Held until the next release (the user's choice, 2026-12-10):** the
+  site's Download gives 1.0.0-rc.1, and the tour on `main` now mentions
+  keys rc.1 doesn't have (the number keys alone over the picture, ↓ and ↑
+  alone), so the site's tour isn't rebuilt from `main`. When the next
+  release is tagged, rebuild it there from the tag (`python3
+  scripts/build_tour.py --ref v<version>` on a `claude/...` branch) and
+  push to its `main`, which deploys, only when the user says so.
 - **On `main` but not yet released** (since `v1.0.0-rc.1`): Help's "A First
   Tour of Whorld"; Phase 10, the whole recording and video-export work: export
   without playing (10.1), the Record dialog (10.2), recorded sound and real
@@ -58,7 +65,8 @@ checked). Update the "Where things stand" section when you stop again.
   next release needs the steps in `CLAUDE.md` ("Making a release"): the
   version in `Info.plist`, `CFBundleVersion`, `CURRENT_PROJECT_VERSION` in the
   Xcode project and `mac/app/generate_project.py`; test; DMG; tag; GitHub
-  release with the DMG and its SHA-256.
+  release with the DMG and its SHA-256; then the website's tour from the
+  new tag (see "The website moved out" above).
   Since then, also unreleased: Automatic Quality on at first launch
   (f0b85bd); rings clipped to the screen before the Metal renderer builds
   them (6cb95c9); Automatic Quality's CPU time without waits for the GPU
