@@ -77,7 +77,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 		case .modulation:
 			"Audio modulation: what Whorld hears, and the rows that let the music and its beat move the picture."
 		case .keymap:
-			"Hold a key with the pointer over the picture and scroll (two fingers up or down, or the mouse wheel) to move its control; up increases. A key with an action (at first the number row, − and =) does it once when pressed over the picture; so do Delete (Clear), ↓ ↑ (next and previous patch), Tab (a random one) and → ← (the cue). Press ` (left of 1) over the picture to show them all on a keyboard, and again to hide it."
+			"Hold a key with the pointer over the picture and scroll (two fingers up or down, or the mouse wheel) to move its control; up increases. A key with an action (at first the number row, − and =) does it once when pressed over the picture; so do Space (Pause), Delete (Clear), ↓ ↑ (next and previous patch), Tab (a random one) and → ← (the cue). Press ` (left of 1) over the picture to show them all on a keyboard, and again to hide it."
 		case .patches:
 			"The patches in Documents › Whorld › Patches (or a folder you choose) and its subfolders. Click one to play it; the arrow keys play each in turn. Drag patches into the Playlist to add them."
 		case .movies:

@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture and its action keys (and Delete, the arrows, Tab), Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys (and Delete, Space, the arrows, Tab), Shift-Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -20,7 +20,7 @@ import SwiftUI
 /// detached or full screen), a trackpad swipe up or down, or the mouse
 /// wheel, moves that key's control instead of zooming. Plain keys only:
 /// with Shift, Command, Control or Option they're shortcuts (Shift-Space
-/// is Step, Command-S Save...), and with the pointer elsewhere they
+/// is Pause, Command-S Save...), and with the pointer elsewhere they
 /// type as usual.
 @MainActor
 final class OutputKeys {
@@ -149,21 +149,32 @@ final class OutputKeys {
 	/// true: the key event is this feature's (not passed on)
 	func takes(key: String?, code: CGKeyCode, up: Bool, modifiers: UInt, isRepeat: Bool = false) -> Bool {
 		guard let key else { return false }
-		// Space and Shift-Space: Pause and Step (Image menu), taken before
-		// the focused control, which could otherwise swallow them (a number
-		// box, focused when the window opens, or the playlist; the user's
-		// menu audit, 2026-11-18). Held, Space pauses once; Shift-Space
-		// keeps stepping.
-		if !up, code == 49, modifiers == 0 || modifiers == NSEvent.ModifierFlags.shift.rawValue, Self.takesSpace() {
-			let m = AppModel.shared
-			if modifiers == 0 {
-				if !isRepeat {
+		// Shift-Space: Pause, anywhere, and plain Space with the pointer over
+		// the picture (under the action keys' switch), as Shift-Delete and
+		// Delete clear (the user's choice, 2026-12-10; plain Space anywhere
+		// before); Option-Space: Step (Shift-Space before). Taken before the
+		// focused control, which could otherwise swallow them (a number box,
+		// focused when the window opens, or the playlist; the user's menu
+		// audit, 2026-11-18). Held, Pause toggles once; Step keeps stepping.
+		let shiftFlag = NSEvent.ModifierFlags.shift.rawValue, optFlag = NSEvent.ModifierFlags.option.rawValue
+		if !up, code == 49, modifiers == 0 || modifiers == shiftFlag || modifiers == optFlag {
+			if Self.takesSpace(), modifiers != 0 || (Preferences.actionKeys && Self.pointerOverOutput()) {
+				let m = AppModel.shared
+				if modifiers == optFlag {
+					m.engine.singleStep()
+				} else if !isRepeat {
 					m.togglePause()	// (the Properties' Pause chip redraws)
 				}
-			} else {
-				m.engine.singleStep()
+				return true
 			}
-			return true
+			// text being edited keeps its space (Option: the no-break
+			// space), which the menu's Shift-Space or Option-Space would
+			// otherwise take
+			if modifiers != 0, NSApp.modalWindow == nil, let text = NSApp.keyWindow?.firstResponder as? NSTextView,
+				text.isEditable {
+				text.insertText(modifiers == optFlag ? "\u{00A0}" : " ", replacementRange: text.selectedRange())
+				return true
+			}
 		}
 		// MIDI Learn mode: Esc ends it (not while text is edited or a key
 		// is captured, which keep their Esc)

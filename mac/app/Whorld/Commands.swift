@@ -238,10 +238,13 @@ struct WhorldCommands: Commands {
 		CommandMenu("Image") {
 			// the live controls first (the user's menu audit, 2026-11-18):
 			// Pause, Step and Clear were in the Window menu, as on Windows
+			// Shift-Space anywhere, plain Space over the picture (OutputKeys),
+			// as Clear's Shift-Delete and Delete; Step Option-Space (the
+			// user's choice, 2026-12-10; Space and Shift-Space before)
 			toggle("Pause", e.paused) { e.togglePause() }
-				.keyboardShortcut(.space, modifiers: [])
-			Button("Step") { e.singleStep() }
 				.keyboardShortcut(.space, modifiers: .shift)
+			Button("Step") { e.singleStep() }
+				.keyboardShortcut(.space, modifiers: .option)
 			// Shift-Delete (the user's choice, 2026-11-25; plain Delete
 			// from 11-21, Cmd-K before): OutputKeys takes it first, leaving
 			// it to text being edited. Cmd-Forward Delete (Windows'

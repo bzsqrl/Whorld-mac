@@ -77,7 +77,7 @@ enum PropItem: CaseIterable {
 		case .rotateHue: "⌘8"
 		case .loopHue: "⌘9"
 		case .randomPhase: "⌘0"
-		case .pause: "Space"
+		case .pause: "⇧Space"	// plain Space over the picture (the user's choice, 2026-12-10)
 		case .clear: "⇧⌫"	// Shift-Delete (the user's choice, 2026-11-25)
 		case .zoomCenter: "⇧⌘C"
 		case .antialiasing: "⇧⌘A"
@@ -113,7 +113,7 @@ enum PropItem: CaseIterable {
 		case .antialiasing: ControlTips.antialiasing
 		case .rotateHue: "Turns the colors of the rings showing by 90 degrees, and Hue with them."
 		case .randomPhase: "Puts every oscillator at a random point in its cycle."
-		case .pause: "Freezes the picture; Shift-Space steps it a frame at a time."
+		case .pause: "Freezes the picture; Option-Space steps it a frame at a time. Space alone pauses with the pointer over the picture."
 		case .clear: "Removes every ring; new ones keep coming."
 		}
 	}
