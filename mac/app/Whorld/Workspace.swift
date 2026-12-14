@@ -110,8 +110,8 @@ struct WorkspaceView: View {
 			GeometryReader { g in
 				let rowAxis = e.axis == .row
 				ZStack(alignment: e.alignment) {
-					Rectangle().fill(Color.accentColor.opacity(0.22))
-					Rectangle().fill(Color.accentColor)
+					Rectangle().fill(.tint.opacity(0.22))
+					Rectangle().fill(.tint)
 						.frame(width: rowAxis ? 4 : nil, height: rowAxis ? nil : 4)
 				}
 				.frame(width: rowAxis ? min(g.size.width / 3, 320) : g.size.width,
@@ -165,7 +165,7 @@ struct OutputArea: View {
 				.overlay {
 					if let target = target ?? hoverRegion {
 						let w = g.size.width / 4, h = g.size.height / 4
-						Rectangle().fill(Color.accentColor.opacity(0.35))
+						Rectangle().fill(.tint.opacity(0.35))
 							.frame(width: target == .bottom ? nil : w, height: target == .bottom ? h : nil)
 							.frame(maxWidth: .infinity, maxHeight: .infinity,
 								alignment: target == .left ? .leading : target == .right ? .trailing : .bottom)
@@ -259,7 +259,7 @@ final class OutputWindowController: NSObject, NSWindowDelegate {
 		w.title = "Whorld Output"
 		w.isReleasedWhenClosed = false
 		w.collectionBehavior.insert(.fullScreenNone)	// Whorld's own full screen
-		w.contentView = NSHostingView(rootView: OutputView().environmentObject(model))
+		w.contentView = NSHostingView(rootView: OutputView().environmentObject(model).themed())
 		w.delegate = self
 		if !w.setFrameUsingName("WhorldOutputWindow") {	// first time: 1024 x 768 over the workspace
 			if let frame {

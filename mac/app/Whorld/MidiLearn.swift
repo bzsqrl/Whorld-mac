@@ -233,21 +233,22 @@ private struct SlotOverlay: View {
 
 /// the tint and the inputs' box, a control's or a slot's
 private struct LearnTint: View {
+	@Environment(\.palette) private var palette
 	let picked: Bool
 	let maps: [WHMappingData]
 	var dimmed = false
 
 	var body: some View {
 		RoundedRectangle(cornerRadius: 4)
-			.fill(Color.accentColor.opacity(dimmed ? 0.04 : picked ? 0.35 : 0.12))
-			.overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(dimmed ? 0.15 : picked ? 1 : 0.5), lineWidth: picked ? 2 : 1))
+			.fill(.tint.opacity(dimmed ? 0.04 : picked ? 0.35 : 0.12))
+			.overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.tint.opacity(dimmed ? 0.15 : picked ? 1 : 0.5), lineWidth: picked ? 2 : 1))
 			.overlay(alignment: .topTrailing) {
 				if let first = maps.first {
 					Text(LearnMode.short(first) + (maps.count > 1 ? "+\(maps.count - 1)" : ""))
 						.font(.system(size: 9, weight: .semibold).monospacedDigit())
 						.padding(.horizontal, 3)
-						.background(Capsule().fill(Color.accentColor))
-						.foregroundStyle(.white)
+						.background(Capsule().fill(.tint))
+						.foregroundStyle(palette.color("on_accent"))
 						.offset(x: 2, y: -5)
 						.allowsHitTesting(false)
 				}

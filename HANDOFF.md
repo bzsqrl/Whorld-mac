@@ -17,8 +17,19 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-10)
+## Where things stand (2026-12-14)
 
+- **Shared themes with GLim (2026-12-14, not committed until the user has tried them).**
+  Settings > Appearance and `Theme.swift`: Whorld reads the sqrl theme
+  GLim chooses (`~/Library/Application Support/sqrl`), and changes at once
+  when either app changes it. The user's decisions: in 1.0 (so rc.3
+  before 1.0), GLim Night as the first theme for Whorld too, and
+  mode, accent and backgrounds followed (macOS's own controls keep
+  macOS's drawing). Checked: Swift and GLim's Python resolve 240
+  choices to identical colours; screenshots in GLim Night, GLim Day,
+  Graphite with a pink tint, a live change from a file written while
+  running, and the Settings tab; its buttons pressed through
+  accessibility; 120 fps, 0 missed while changing theme.
 - **Paused here (2026-12-10).** The user stepped away to another project;
   nothing is in progress and both repositories are clean and pushed.
   rc.2 is out and the website's tour matches it. Next, when the user
@@ -602,6 +613,9 @@ its settings (reading them is fine), never answer macOS permission prompts.
 - **Link tests:** build Ableton Link's LinkHut example from
   `mac/third_party/link` into a scratch folder and run it as the peer; its
   keys set the tempo (125 BPM was used for the loop checks).
+- **Themes:** the sqrl folder is shared by every copy of Whorld and GLim, so
+  a test copy must not use it: start the binary with `SQRL_DIR="$S/repro/sqrl"`
+  (Theme.swift reads it) to give it a scratch one.
 - **Video files:** `ffprobe`/`ffmpeg` (if installed) check what other players
   will see; `whorld-render --compare` compares images.
 

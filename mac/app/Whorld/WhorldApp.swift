@@ -1543,6 +1543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		StandardViewMenu.removeWhenAdded()
 		MainActor.assumeIsolated {
+			ThemeStore.shared.start()	// the sqrl theme: light or dark, window colours
 			WhorldFolders.makeOnce()
 			WhorldFolders.installSamples()
 		}
@@ -1640,6 +1641,7 @@ struct WhorldApp: App {
 		Window("Whorld", id: "main") {
 			ContentView()
 				.environmentObject(model)
+				.themed()	// the sqrl theme (Theme.swift)
 		}
 		.defaultSize(width: 1024, height: 768)
 		.commands {
@@ -1650,37 +1652,37 @@ struct WhorldApp: App {
 		// Floating panels (a docked panel's menu > Float in a Window). The
 		// View menu shows and hides panels, so these add no menu items.
 		Window("Parameters", id: "params") {
-			FloatingPanel(id: .params).environmentObject(model)
+			FloatingPanel(id: .params).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultPosition(.topTrailing)
 
 		Window("Master", id: "master") {
-			FloatingPanel(id: .master).environmentObject(model)
+			FloatingPanel(id: .master).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Globals", id: "globals") {
-			FloatingPanel(id: .globals).environmentObject(model)
+			FloatingPanel(id: .globals).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Properties", id: "properties") {
-			FloatingPanel(id: .properties).environmentObject(model)
+			FloatingPanel(id: .properties).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Playlist", id: "playlist") {
-			FloatingPanel(id: .playlist).environmentObject(model)
+			FloatingPanel(id: .playlist).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 520, height: 420)
 
 		Window("MIDI Mapping", id: "mapping") {
-			FloatingPanel(id: .mapping).environmentObject(model)
+			FloatingPanel(id: .mapping).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 760, height: 420)
@@ -1688,7 +1690,7 @@ struct WhorldApp: App {
 		// Modulation (audio modulation; Modulation.swift), floating: a panel
 		// since 2026-11-18, its window's id as before, so its place is kept
 		Window("Modulation", id: "modulation") {
-			FloatingPanel(id: .modulation).environmentObject(model)
+			FloatingPanel(id: .modulation).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 1280, height: 760)	// the two-column layout
@@ -1696,25 +1698,25 @@ struct WhorldApp: App {
 		// View > Key Map (keys held over the picture; KeyMap.swift): a panel
 		// since 2026-11-18, floating here (the window's id is its PanelID)
 		Window("Patches", id: PanelID.patches.rawValue) {
-			FloatingPanel(id: .patches).environmentObject(model)
+			FloatingPanel(id: .patches).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 320, height: 520)
 
 		Window("Movies", id: PanelID.movies.rawValue) {
-			FloatingPanel(id: .movies).environmentObject(model)
+			FloatingPanel(id: .movies).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 420, height: 520)
 
 		Window("Key Map", id: PanelID.keymap.rawValue) {
-			FloatingPanel(id: .keymap).environmentObject(model)
+			FloatingPanel(id: .keymap).environmentObject(model).themed()
 		}
 		.commandsRemoved()
 		.defaultSize(width: 560, height: 620)
 
 		Settings {
-			PreferencesView().environmentObject(model)
+			PreferencesView().environmentObject(model).themed()
 		}
 	}
 }

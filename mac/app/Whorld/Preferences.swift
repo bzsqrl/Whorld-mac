@@ -9,6 +9,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Options from OptionsDef.h, stored in UserDefaults under the Windows
 /// names (group_name). MIDI options arrive in Phase 5; the recent-files
@@ -437,22 +438,32 @@ struct PreferencesView: View {
 		TabView(selection: $tab) {
 			Form { generalTab }
 				.formStyle(.grouped)
+				.themedForm()
 				.tabItem { Label("General", systemImage: "gearshape") }
 				.tag(0)
+			Form { AppearanceSettings() }	// the sqrl theme, shared with GLim (Theme.swift)
+				.formStyle(.grouped)
+				.themedForm()
+				.tabItem { Label("Appearance", systemImage: "circle.lefthalf.filled") }
+				.tag(5)	// second, as GLim's; a new number, so the saved tab numbers keep their tabs
 			Form { pictureTab }
 				.formStyle(.grouped)
+				.themedForm()
 				.tabItem { Label("Picture", systemImage: "paintpalette") }
 				.tag(1)
 			Form { performanceTab }
 				.formStyle(.grouped)
+				.themedForm()
 				.tabItem { Label("Performance", systemImage: "gauge.medium") }
 				.tag(2)
 			Form { inputTab }
 				.formStyle(.grouped)
+				.themedForm()
 				.tabItem { Label("Input", systemImage: "hand.point.up.left") }
 				.tag(3)
 			Form { exportTab }
 				.formStyle(.grouped)
+				.themedForm()
 				.tabItem { Label("Export", systemImage: "square.and.arrow.up") }
 				.tag(4)
 		}
@@ -976,6 +987,157 @@ private struct GeometrySection: View {
 }
 
 /// A setting's title followed by an InfoButton with its explanation.
+// MARK: Appearance
+
+/// Settings > Appearance: the sqrl theme, shared with GLim (Theme.swift;
+/// GLim's SQRL_THEMES.md). The same names and order as GLim's tab. Whorld
+/// shows each change at once; GLim at its next launch.
+private struct AppearanceSettings: View {
+	@ObservedObject private var store = ThemeStore.shared
+	@State private var naming = false
+	@State private var newName = ""
+	@State private var note = ""
+
+	private var choice: SqrlTheme.Choice { store.choice }
+	private var isOwn: Bool { SqrlTheme.builtIn[choice.theme] == nil && choice.theme != SqrlTheme.system }
+
+	private func change(_ f: (inout SqrlTheme.Choice) -> Void) {
+		var c = store.choice
+		f(&c)
+		note = ""
+		store.set(c)
+	}
+
+	var body: some View {
+		Section {
+			Picker("Theme", selection: Binding(get: { choice.theme }, set: { n in change { $0.theme = n } })) {
+				ForEach(SqrlTheme.names(), id: \.self) { Text($0).tag($0) }
+			}
+			LabeledContent("") {
+				HStack {
+					Button("Save As…") { newName = ""; naming = true }
+					Button("Delete") {
+						if SqrlTheme.deleteTheme(choice.theme) { change { $0.theme = SqrlTheme.defaultName } }
+					}
+					.disabled(!isOwn)
+				}
+			}
+		} header: {
+			Text("Theme")
+		} footer: {
+			Text("GLim Night and GLim Day are GLim's look, dark and light; Graphite and Graphite Light are neutral greys and blue, as macOS. System follows your Mac's light or dark mode and its accent color.")
+				.font(.caption).foregroundStyle(.secondary)
+				.frame(maxWidth: .infinity, alignment: .leading)
+		}
+		Section {
+			LabeledContent {
+				HStack(spacing: 6) {
+					ForEach(SqrlTheme.accents, id: \.hex) { a in
+						let on = store.palette.colors["accent"]?.lowercased() == a.hex
+						Button { change { $0.accent = a.hex } } label: {
+							Circle().fill(ThemeStore.Palette.nsColor(a.hex).swiftUI)
+								.frame(width: 16, height: 16)
+								.padding(2)
+								.overlay(Circle().strokeBorder(on ? Color.primary : .clear, lineWidth: 2))
+						}
+						.buttonStyle(.plain)
+						.hoverTip(a.name)
+						.accessibilityLabel(a.name)
+					}
+					ColorPicker("", selection: Binding(
+						get: { store.palette.color("accent") },
+						set: { c in
+							guard let ns = NSColor(c).usingColorSpace(.sRGB) else { return }
+							change { $0.accent = SqrlTheme.hex((Double(ns.redComponent), Double(ns.greenComponent), Double(ns.blueComponent))) }
+						}), supportsOpacity: false)
+						.labelsHidden()
+						.hoverTip("Any color")
+				}
+			} label: {
+				InfoLabel("Accent", info: "The color of Whorld's highlights: the panels' headers and tabs, the sliders' tracks, the chips that are on, the beat lights, MIDI Learn.")
+			}
+			LabeledContent("") {
+				Button("Theme's") { change { $0.accent = nil } }.disabled(choice.accent == nil)
+			}
+			LabeledContent {
+				HStack {
+					Text("Neutral").font(.caption).foregroundStyle(.secondary)
+					Slider(value: Binding(get: { choice.tint ?? 0 }, set: { v in change { $0.tint = (v * 100).rounded() / 100 } }), in: 0...1)
+						.frame(width: 180)
+					Text("Tinted").font(.caption).foregroundStyle(.secondary)
+				}
+			} label: {
+				InfoLabel("Background", info: "How much of the accent's color the greys carry. Theme's keeps the theme's own greys.")
+			}
+			LabeledContent("") {
+				Button("Theme's") { change { $0.tint = nil } }.disabled(choice.tint == nil)
+			}
+		} header: {
+			Text("Colors")
+		}
+		Section {
+			LabeledContent("") {
+				HStack {
+					Button("Import…", action: importTheme)
+					Button("Export…", action: exportTheme)
+					Button("Show Themes Folder") {
+						try? FileManager.default.createDirectory(at: SqrlTheme.themesDir, withIntermediateDirectories: true)
+						NSWorkspace.shared.open(SqrlTheme.themesDir)
+					}
+				}
+			}
+			if !note.isEmpty {
+				Text(note).font(.caption).foregroundStyle(store.palette.color("error_text"))
+			}
+		} header: {
+			Text("Theme files")
+		} footer: {
+			Text("The theme is shared by the sqrl apps (Whorld, GLim): choosing one here chooses it there too. Whorld changes at once; GLim the next time it opens. Save As keeps what you see (the theme with your accent and background) as a theme of your own.")
+				.font(.caption).foregroundStyle(.secondary)
+				.frame(maxWidth: .infinity, alignment: .leading)
+		}
+		.alert("Save Theme", isPresented: $naming) {
+			TextField("Name", text: $newName)
+			Button("Save") { saveAs() }
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text("A name for the new theme.")
+		}
+	}
+
+	private func saveAs() {
+		var name = newName.trimmingCharacters(in: .whitespaces)
+		guard !name.isEmpty else { return }
+		if SqrlTheme.builtIn[name] != nil || name == SqrlTheme.system { name += " (mine)" }
+		let t = SqrlTheme.Theme(mode: store.palette.mode, colors: store.palette.colors)
+		do { try SqrlTheme.saveTheme(name, t) } catch { note = "Not saved: \(error.localizedDescription)"; return }
+		change { $0 = SqrlTheme.Choice(theme: name) }
+	}
+
+	private func importTheme() {
+		let p = NSOpenPanel()
+		p.allowedContentTypes = [.json]
+		p.message = "A sqrl theme (.json), as Export makes in Whorld or GLim"
+		guard p.runModal() == .OK, let url = p.url else { return }
+		let r = SqrlTheme.importTheme(url)
+		if let name = r.name { change { $0 = SqrlTheme.Choice(theme: name) } }
+		else { note = "Not imported: " + r.problems.prefix(3).joined(separator: "; ") + "." }
+	}
+
+	private func exportTheme() {
+		let p = NSSavePanel()
+		p.allowedContentTypes = [.json]
+		p.nameFieldStringValue = choice.theme + ".json"
+		guard p.runModal() == .OK, let url = p.url else { return }
+		let t = SqrlTheme.Theme(mode: store.palette.mode, colors: store.palette.colors)	// with the accent and background chosen
+		do { try SqrlTheme.writeTheme(url, name: choice.theme, t) } catch { note = "Not exported: \(error.localizedDescription)" }
+	}
+}
+
+private extension NSColor {
+	var swiftUI: Color { Color(nsColor: self) }
+}
+
 private struct InfoLabel: View {
 	let title: String
 	let info: String

@@ -163,7 +163,7 @@ final class OverlayView: NSView {
 		let texts = lines.enumerated().map { i, l in
 			NSAttributedString(string: l.text, attributes: [
 				.font: i == 0 ? big : font,
-				.foregroundColor: l.warn ? NSColor.systemOrange : (i == 0 ? NSColor.white : NSColor(white: 1, alpha: 0.82)),
+				.foregroundColor: l.warn ? Theme.warning : (i == 0 ? NSColor.white : NSColor(white: 1, alpha: 0.82)),
 			])
 		}
 		let pad = size * 0.7, gap = size * 0.25

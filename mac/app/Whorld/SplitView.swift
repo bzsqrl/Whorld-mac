@@ -131,8 +131,8 @@ struct SplitView: NSViewRepresentable {
 			v.removeFromSuperview()
 		}
 		for (i, id) in items.enumerated() {
-			let host = c.hosts[id] ?? NSHostingView(rootView: content(id))
-			host.rootView = content(id)
+			let host = c.hosts[id] ?? NSHostingView(rootView: AnyView(content(id).themed()))
+			host.rootView = AnyView(content(id).themed())	// the theme doesn't cross into a host
 			host.sizingOptions = []	// the split view sizes the pane, not its content
 			c.hosts[id] = host
 			s.addArrangedSubview(host)

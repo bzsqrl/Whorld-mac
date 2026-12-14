@@ -118,6 +118,7 @@ struct SpanHover: Equatable {
 /// a slim title bar (the tabs, when stacked) to drag it by, with its menu.
 /// The panel scrolls if its pane is smaller than it is.
 struct DockedPanel: View {
+	@Environment(\.palette) private var palette
 	let tabs: [PanelID]	// the panels in this pane; one unless stacked
 	let id: PanelID	// the one showing
 	let region: Region
@@ -266,12 +267,12 @@ struct DockedPanel: View {
 			// a tone of its own, so each panel reads as a block where panels
 			// meet, and a faint accent while the pointer is over the panel
 			// (the design audit, 2026-11-24)
-			.background(Color.accentColor.opacity(hovered ? 0.1 : 0))
+			.background(.tint.opacity(hovered ? 0.1 : 0))
 			.background(Color.primary.opacity(0.055))
-			.background(.bar)
+			.background(palette.color("panel"))	// the theme's (was .bar)
 			.background(ViewAnchor.Probe(anchor: headerAnchor))
 			.overlay {	// a flash: moved with the keys, or as far as it goes
-				Color.accentColor.opacity(layout.flashing == id ? 0.45 : 0)
+				Rectangle().fill(.tint.opacity(layout.flashing == id ? 0.45 : 0))
 					.allowsHitTesting(false)
 					.animation(.easeOut(duration: 0.25), value: layout.flashing == id)
 			}
@@ -280,7 +281,7 @@ struct DockedPanel: View {
 				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 				.id(id)	// a different tab is a different panel
 		}
-		.background(Color(nsColor: .windowBackgroundColor))	// opaque over the split view
+		.background(palette.color("window"))	// opaque over the split view (the theme's)
 		.overlay { dropHighlight }
 		.onHover { hovered = $0 }	// the header's faint tint
 	}
@@ -295,7 +296,7 @@ struct DockedPanel: View {
 					.lineLimit(1)
 					.padding(.horizontal, 7)
 					.frame(height: 19)
-					.background(t == id ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.06),
+					.background(t == id ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(Color.primary.opacity(0.06)),
 						in: RoundedRectangle(cornerRadius: 4))
 					.overlay(PanelDragSource(id: t, layout: layout, help: t == id ? "" : "Show \(t.title)",
 						onClick: { layout.select(t) }))
@@ -311,8 +312,8 @@ struct DockedPanel: View {
 			GeometryReader { g in
 				let rowAxis = e.axis == .row
 				ZStack(alignment: e.alignment) {
-					Rectangle().fill(Color.accentColor.opacity(0.18))
-					Rectangle().fill(Color.accentColor)
+					Rectangle().fill(.tint.opacity(0.18))
+					Rectangle().fill(.tint)
 						.frame(width: rowAxis ? 3 : nil, height: rowAxis ? nil : 3)
 				}
 				.frame(width: rowAxis ? g.size.width / 2 : g.size.width, height: rowAxis ? g.size.height : g.size.height / 2)
@@ -321,10 +322,10 @@ struct DockedPanel: View {
 			.allowsHitTesting(false)
 		case .tab?:
 			ZStack(alignment: .top) {
-				Rectangle().fill(Color.accentColor.opacity(0.12))
-				Rectangle().fill(Color.accentColor.opacity(0.35)).frame(height: Self.headerHeight)
+				Rectangle().fill(.tint.opacity(0.12))
+				Rectangle().fill(.tint.opacity(0.35)).frame(height: Self.headerHeight)
 			}
-			.overlay(Rectangle().stroke(Color.accentColor, lineWidth: 2))
+			.overlay(Rectangle().stroke(.tint, lineWidth: 2))
 			.allowsHitTesting(false)
 		case nil:
 			EmptyView()
@@ -534,7 +535,7 @@ struct PanelDragSource: NSViewRepresentable {
 			let text = NSAttributedString(string: title, attributes: attrs)
 			let size = NSSize(width: ceil(text.size().width) + 20, height: 22)
 			return NSImage(size: size, flipped: false) { r in
-				NSColor.controlAccentColor.withAlphaComponent(0.35).setFill()
+				Theme.accent.withAlphaComponent(0.35).setFill()
 				NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5).fill()
 				text.draw(at: NSPoint(x: 10, y: (r.height - text.size().height) / 2))
 				return true

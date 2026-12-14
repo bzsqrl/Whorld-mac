@@ -264,6 +264,7 @@ struct KeyWindowObserver: NSViewRepresentable {
 /// The MIDI input, chosen at the foot of the MIDI Mapping panel: the same
 /// setting as Settings' (Midi_sInputDevice)
 private struct MidiInputMenu: View {
+	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
 	@AppStorage("Midi_sInputDevice") private var midiInput = ""
 
@@ -282,7 +283,7 @@ private struct MidiInputMenu: View {
 		} label: {
 			Label(midiInput.isEmpty ? "No MIDI input" : midiInput, systemImage: "pianokeys")
 				.font(.caption)
-				.foregroundStyle(midiInput.isEmpty || !names.contains(midiInput) ? .orange : .secondary)
+				.foregroundStyle(midiInput.isEmpty || !names.contains(midiInput) ? palette.color("warning") : .secondary)
 		}
 		.menuStyle(.borderlessButton)
 		.fixedSize()

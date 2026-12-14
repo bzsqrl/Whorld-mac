@@ -253,6 +253,7 @@ final class KeyMap: ObservableObject {
 // MARK: The Key Map panel
 
 struct KeyMapView: View {
+	@Environment(\.palette) private var palette
 	@AppStorage(KeyBadge.defaultsKey) private var keyBadges = false
 	@ObservedObject private var map = KeyMap.shared
 	@State private var selection = Set<KeyBinding.ID>()
@@ -287,7 +288,7 @@ struct KeyMapView: View {
 			Divider()
 			VStack(alignment: .leading, spacing: 6) {
 				if let notice = map.notice {
-					Text(notice).font(.caption).foregroundStyle(.orange)
+					Text(notice).font(.caption).foregroundStyle(palette.color("warning"))
 				}
 				// how the keys work is behind the ⓘ by the panel's title (PanelID.summary),
 				// clicking a key the Key cell's; Restore Defaults, Import and

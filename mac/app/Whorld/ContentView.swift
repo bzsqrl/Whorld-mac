@@ -114,7 +114,7 @@ final class SwipePadView: NSView {
 	}
 
 	override func draw(_ dirtyRect: NSRect) {
-		NSColor.underPageBackgroundColor.setFill()
+		Theme.ns("window").setFill()
 		bounds.fill()
 		let style = NSMutableParagraphStyle()
 		style.alignment = .center
@@ -244,7 +244,7 @@ struct FirstClickHost: NSViewRepresentable {
 	}
 
 	func makeNSView(context: Context) -> Host {
-		let v = Host(rootView: content)
+		let v = Host(rootView: AnyView(content.themed()))	// the theme doesn't cross into a host
 		v.sizingOptions = []	// the bar's size is the frame's
 		return v
 	}
@@ -353,6 +353,7 @@ extension View {
 }
 
 private struct StatsStripContent: View {
+	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
 
 	var body: some View {
@@ -481,7 +482,7 @@ private struct StatsStripContent: View {
 		.frame(height: StatsStrip.height)
 		.frame(maxWidth: .infinity)
 		.clipped()	// hidden items sit out of sight (PriorityBar)
-		.background(Color(nsColor: .windowBackgroundColor))
+		.background(palette.color("window"))
 	}
 }
 
@@ -790,7 +791,7 @@ private struct DetachButton: View {
 		} label: {
 			Image(systemName: "macwindow.on.rectangle")
 				.imageScale(.small)
-				.foregroundStyle(on ? Color.accentColor : Color.primary)
+				.foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 				.padding(.horizontal, 3)
 		}
 		.buttonStyle(StripToggleStyle())
@@ -810,6 +811,7 @@ final class AutoTagFeed: ObservableObject {
 /// 2026-11-20; it was in one menu with Render quality): Auto, a click on or
 /// off, bright while on, and orange with a ↓ while it has lowered something
 private struct AutoQualityToggle: View {
+	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
 	@ObservedObject var feed: AutoTagFeed
 
@@ -818,7 +820,7 @@ private struct AutoQualityToggle: View {
 		let lowered = on && !feed.detail.isEmpty
 		Button { model.autoQuality.toggle() } label: {
 			Text(lowered ? "Auto ↓" : "Auto")
-				.foregroundStyle(lowered ? Color.orange : on ? Color.primary : Color.secondary)
+				.foregroundStyle(lowered ? palette.color("warning") : on ? Color.primary : Color.secondary)
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
@@ -831,6 +833,7 @@ private struct AutoQualityToggle: View {
 /// Render quality in the Perform Bar: Res and the resolution drawn, a menu
 /// of the settings; orange while Automatic quality draws it lower
 private struct ResolutionMenu: View {
+	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
 	@ObservedObject var feed: AutoTagFeed
 
@@ -845,7 +848,7 @@ private struct ResolutionMenu: View {
 			Text("Res \(lowered ? feed.percent : set)%")
 		}
 		.menuStyle(.borderlessButton)
-		.foregroundStyle(lowered ? Color.orange : Color.primary)
+		.foregroundStyle(lowered ? palette.color("warning") : Color.primary)
 		.fixedSize()
 		.hoverTip(lowered ? "Resolution: set to \(set)%, drawn at \(feed.percent)% by Automatic quality"
 			: "Resolution (Render quality): fewer pixels, scaled up, for heavy patches (Settings > Performance)")
@@ -1161,7 +1164,7 @@ struct StripText: NSViewRepresentable {
 					NSColor.labelColor.withAlphaComponent(pressed ? 0.18 : 0.09).setFill()
 					NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
 				}
-				let color: NSColor = part == .tempo ? .labelColor : feed.fpsWarn ? .systemOrange : .secondaryLabelColor
+				let color: NSColor = part == .tempo ? .labelColor : feed.fpsWarn ? Theme.warning : .secondaryLabelColor
 				text.append(NSAttributedString(string: s, attributes: attrs(color)))
 				let h = ceil(font.ascender - font.descender + font.leading)
 				text.draw(with: NSRect(x: 4, y: floor((bounds.height - h) / 2), width: bounds.width - 8, height: h),
@@ -1176,10 +1179,10 @@ struct StripText: NSViewRepresentable {
 				case 1:
 					let p = NSBezierPath(ovalIn: r.insetBy(dx: 0.5, dy: 0.5))
 					p.lineWidth = 1
-					NSColor.controlAccentColor.setStroke()
+					Theme.accent.setStroke()
 					p.stroke()
 				default:
-					(feed.beat.flash ? NSColor.systemOrange : NSColor.controlAccentColor).setFill()
+					(feed.beat.flash ? Theme.warning : Theme.accent).setFill()
 					NSBezierPath(ovalIn: r).fill()
 				}
 				return

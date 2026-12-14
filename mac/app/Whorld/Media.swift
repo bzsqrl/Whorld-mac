@@ -1982,7 +1982,7 @@ struct PlaylistPanel: View {
 								.opacity(row.id == model.playingPatch ? 1 : 0)
 							if row.id == model.cuedPatch && row.id != model.playingPatch {
 								Image(systemName: row.id == model.pendingLaunch ? "arrowtriangle.right.fill" : "arrowtriangle.right")
-									.foregroundStyle(Color.accentColor)
+									.foregroundStyle(.tint)
 									.hoverTip(row.id == model.pendingLaunch ? "Cued; plays on the beat" : "Cued: Return plays it")
 							}
 						}
@@ -1991,7 +1991,7 @@ struct PlaylistPanel: View {
 							.foregroundStyle(missing ? .secondary : .primary)
 							.hoverTip(missing ? "Can't be found: \(row.path). Right-click to locate it." : row.path)
 					}
-					.background(model.inBank(row.id) ? Color.accentColor.opacity(0.1) : Color.clear)	// the pads' bank
+					.background(.tint.opacity(model.inBank(row.id) ? 0.1 : 0))	// the pads' bank
 					.midiLearnSlot(row.id, learning: row.learning)	// MIDI Learn mode: the row's position
 				}
 				.width(min: 120, ideal: 180)
@@ -2430,9 +2430,9 @@ struct AutoAdvanceButton: NSViewRepresentable {
 			// Stop in the accent color in the Playlist panel too, as on the
 			// Perform Bar (the user's request, 2026-11-24): a bordered
 			// button ignores contentTintColor, so the symbol carries it
-			if running { image = image?.withSymbolConfiguration(.init(paletteColors: [.controlAccentColor])) }
+			if running { image = image?.withSymbolConfiguration(.init(paletteColors: [Theme.accent])) }
 			self.image = image
-			contentTintColor = running ? .controlAccentColor : strip && isEnabled ? .labelColor : nil
+			contentTintColor = running ? Theme.accent : strip && isEnabled ? .labelColor : nil
 			if running, timer == nil {
 				let t = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
 					MainActor.assumeIsolated { self?.poll() }
@@ -2483,7 +2483,7 @@ struct AutoAdvanceButton: NSViewRepresentable {
 			let track = NSRect(x: inner.minX, y: y, width: inner.width, height: 2)
 			NSColor.tertiaryLabelColor.setFill()
 			NSBezierPath(roundedRect: track, xRadius: 1, yRadius: 1).fill()
-			(following ? NSColor.controlAccentColor : NSColor.systemOrange).setFill()
+			(following ? Theme.accent : Theme.warning).setFill()
 			var fill = track
 			fill.size.width = track.width * min(max(progress, 0), 1)
 			NSBezierPath(roundedRect: fill, xRadius: 1, yRadius: 1).fill()

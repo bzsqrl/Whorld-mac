@@ -47,6 +47,7 @@ private final class ModLevels: ObservableObject {
 /// beat were a second table until 2026-11-17; they're rows now, on a
 /// parameter's Frequency target.)
 struct ModTablesSection: View {
+	@Environment(\.palette) private var palette
 	@Bindable private var map = ModMap.shared
 	private let levels = ModLevels.shared	// not observed here (see ModLevels)
 	@State private var selection = Set<ModRowSetting.ID>()
@@ -62,7 +63,7 @@ struct ModTablesSection: View {
 					.hoverTip("Remove the selected rows")
 					.disabled(selection.isEmpty)
 				if let notice = map.notice {
-					Text(notice).font(.caption).foregroundStyle(.orange)
+					Text(notice).font(.caption).foregroundStyle(palette.color("warning"))
 				}
 				Spacer()
 			}
@@ -580,6 +581,7 @@ private struct SourceMenu: View {
 /// A parameter's oscillator in the patch: what a lock keeps (the waveform
 /// and amplitude), and whether it moves at all.
 private struct PatchOscillator: View {
+	@Environment(\.palette) private var palette
 	let target: Int	// a parameter, or an extra oscillator's target
 
 	/// the extra oscillator a target is, if it's one
@@ -599,11 +601,11 @@ private struct PatchOscillator: View {
 				?? model.engine.paramValue(target, property: .wave)))
 			if model.engine.oscOff(x?.owner ?? .param, index: x?.index ?? target) {	// switched off on its panel (OscSwitch)
 				Text("\(wave), off")
-					.foregroundStyle(.orange)
+					.foregroundStyle(palette.color("warning"))
 					.hoverTip("This oscillator is switched off (the wave at its row's end on its panel), so it doesn't move, locked to the beat or not. Click the wave to switch it on.")
 			} else if amp == 0 {	// short, for the Amount column; the reason in the tip
 				Text("\(wave), amplitude 0")
-					.foregroundStyle(.orange)
+					.foregroundStyle(palette.color("warning"))
 					.hoverTip(x == nil ? "This parameter's amplitude is 0 in the patch, so its oscillator doesn't move, locked to the beat or not."
 						: "This oscillator's amplitude is 0 in the patch, so it doesn't move, locked to the beat or not.")
 			} else {
@@ -620,7 +622,7 @@ private struct LevelBar: View {
 	var body: some View {
 		ZStack(alignment: .leading) {
 			RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2))
-			RoundedRectangle(cornerRadius: 2).fill(Color.accentColor)
+			RoundedRectangle(cornerRadius: 2).fill(.tint)
 				.frame(width: CGFloat(min(max(value, 0), 1)) * 48)
 		}
 		.frame(width: 48, height: 8)

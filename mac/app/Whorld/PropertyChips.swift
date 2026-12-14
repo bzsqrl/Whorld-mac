@@ -371,10 +371,10 @@ private struct ChipStyle: ButtonStyle {
 			.background {
 				let shape = RoundedRectangle(cornerRadius: height / 2, style: .continuous)
 				if action {
-					shape.fill(pressed ? Color.accentColor.opacity(0.35) : Color.clear)
-					shape.strokeBorder(pressed ? Color.accentColor : Color.primary.opacity(0.28), lineWidth: 1)
+					shape.fill(.tint.opacity(pressed ? 0.35 : 0))
+					shape.strokeBorder(pressed ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.28)), lineWidth: 1)
 				} else {
-					shape.fill(on ? Color.accentColor.opacity(pressed ? 0.8 : 1) : Color.primary.opacity(pressed ? 0.2 : 0.09))
+					shape.fill(on ? AnyShapeStyle(.tint.opacity(pressed ? 0.8 : 1)) : AnyShapeStyle(Color.primary.opacity(pressed ? 0.2 : 0.09)))
 				}
 			}
 			.contentShape(Rectangle())
@@ -441,7 +441,7 @@ struct OriginSwitch: View {
 				.foregroundStyle(c == now ? Color.white : Color.primary)
 				.padding(.horizontal, labels ? 8 : 0)
 				.frame(width: labels ? nil : height + 2, height: height - 4)
-				.background(Capsule().fill(c == now ? Color.accentColor : Color.clear))
+				.background(Capsule().fill(.tint.opacity(c == now ? 1 : 0)))
 				.contentShape(Capsule())
 			}
 			.buttonStyle(.plain)

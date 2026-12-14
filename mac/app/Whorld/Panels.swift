@@ -790,7 +790,7 @@ struct KeySlider: NSViewRepresentable {
 		/// the oscillators' color: the band, its ticks and their marker (the
 		/// user's choice, 2026-11-24), apart from the accent color macOS
 		/// fills the track with
-		static let oscillatorColor = NSColor.systemTeal
+		static var oscillatorColor: NSColor { Theme.modulation }	// the theme's (was systemTeal)
 		/// draws the oscillator's band between the track and the knob
 		override class var cellClass: AnyClass? {
 			get { BandCell.self }
@@ -844,7 +844,7 @@ struct KeySlider: NSViewRepresentable {
 			guard b - a > 0.5 else { return }
 			let h = max(bar.height, 3)
 			let r = NSRect(x: a, y: bar.midY - h / 2, width: b - a, height: h)
-			NSColor.controlAccentColor.withAlphaComponent(0.65).setFill()
+			Theme.accent.withAlphaComponent(0.65).setFill()
 			NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2).fill()
 		}
 		/// An oscillator's swing, in slider units (may run past either end),
@@ -872,7 +872,7 @@ struct KeySlider: NSViewRepresentable {
 			let d = knob.width
 			let top = isFlipped ? knob.minY : knob.maxY - d
 			let r = NSRect(x: knob.minX + dx, y: top, width: d, height: d).insetBy(dx: 1, dy: 1)
-			let accent = markerIsOscillator ? Self.oscillatorColor : NSColor.controlAccentColor
+			let accent = markerIsOscillator ? Self.oscillatorColor : Theme.accent
 			accent.withAlphaComponent(0.25).setFill()
 			NSBezierPath(ovalIn: r).fill()
 			let ring = NSBezierPath(ovalIn: r)
@@ -1351,10 +1351,10 @@ struct KeyBadge: View {
 		} label: {
 			Text(capturing ? "·" : b?.keyLabel ?? "")
 				.font(.caption.monospaced().weight(.semibold))
-				.foregroundStyle(capturing ? Color.accentColor : Color.secondary)
+				.foregroundStyle(capturing ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
 				.frame(width: Self.width, height: 15)
 				.background(RoundedRectangle(cornerRadius: 3)
-					.strokeBorder(capturing ? Color.accentColor : Color.secondary.opacity(b == nil ? 0.3 : 0.6),
+					.strokeBorder(capturing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary.opacity(b == nil ? 0.3 : 0.6)),
 						lineWidth: capturing ? 1.5 : 1))
 				.contentShape(Rectangle())
 		}

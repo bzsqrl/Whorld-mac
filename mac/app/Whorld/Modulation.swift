@@ -789,13 +789,13 @@ private struct MeterLive: NSViewRepresentable {
 				NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2).fill()
 				let w = CGFloat(min(max(s.bars[i], 0), 1)) * bounds.width
 				if w > 0 {
-					NSColor.controlAccentColor.setFill()
+					Theme.accent.setFill()
 					NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: w, height: bounds.height), xRadius: 2, yRadius: 2).fill()
 				}
 			case .levelDb:
 				text(s.levelDb)
 			case .light(let i):
-				(s.lit[i] ? (i == 3 ? NSColor.systemOrange : NSColor.controlAccentColor) : secondary(0.25)).setFill()
+				(s.lit[i] ? (i == 3 ? Theme.warning : Theme.accent) : secondary(0.25)).setFill()
 				NSBezierPath(ovalIn: bounds).fill()
 			case .rate(let i):
 				text(s.rates[i])
@@ -803,7 +803,7 @@ private struct MeterLive: NSViewRepresentable {
 				text(s.beatText)
 			case .phrase:
 				for i in 0..<8 {
-					let color = i == s.phraseBox ? (s.phraseOne ? NSColor.systemOrange : NSColor.controlAccentColor)
+					let color = i == s.phraseBox ? (s.phraseOne ? Theme.warning : Theme.accent)
 						: secondary(i == 0 ? 0.45 : 0.2)	// its first bar a little brighter
 					color.setFill()
 					NSBezierPath(roundedRect: NSRect(x: CGFloat(i) * 17, y: 0, width: 14, height: bounds.height),
