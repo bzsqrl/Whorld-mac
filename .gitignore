@@ -10,3 +10,4 @@ __pycache__/
 
 # design-audit screenshots: personal folders and device names
 /screenshots/
+/dist/

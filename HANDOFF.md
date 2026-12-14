@@ -581,6 +581,10 @@ its settings (reading them is fine), never answer macOS permission prompts.
   ```
 
   Otherwise build into `build/diag` (Debug) or `build/diag-rel` (Release).
+- **The user's test copy has a short path:** `dist/Whorld.app` is a link
+  (`ln -sfn ../build/release/Build/Products/Release/Whorld.app dist/Whorld.app`,
+  `/dist/` ignored by git) to that Release build, as GLim's `dist/GLim.app`;
+  give the user that path. A rebuild shows there with no other step.
 - **An isolated test copy:** copy the built app into a scratch folder, give
   it its own bundle id and an ad hoc signature, and point it at a scratch
   Whorld folder, so it has its own settings and files:
