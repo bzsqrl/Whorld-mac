@@ -17,19 +17,46 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-14)
+## Where things stand (2026-12-15)
 
-- **Shared themes with GLim (2026-12-14, not committed until the user has tried them).**
-  Settings > Appearance and `Theme.swift`: Whorld reads the sqrl theme
-  GLim chooses (`~/Library/Application Support/sqrl`), and changes at once
-  when either app changes it. The user's decisions: in 1.0 (so rc.3
-  before 1.0), GLim Night as the first theme for Whorld too, and
-  mode, accent and backgrounds followed (macOS's own controls keep
-  macOS's drawing). Checked: Swift and GLim's Python resolve 240
-  choices to identical colours; screenshots in GLim Night, GLim Day,
-  Graphite with a pink tint, a live change from a file written while
-  running, and the Settings tab; its buttons pressed through
+- **Shared themes with GLim, committed and pushed** (7656db2, 14 December;
+  ccd000a and ae6fa8c, 15 December). Settings > Appearance and
+  `Theme.swift`: Whorld reads the sqrl theme GLim chooses
+  (`~/Library/Application Support/sqrl`), and changes at once when either
+  app changes it. The user's decisions: in 1.0 (so rc.3 before 1.0),
+  Night as the first theme, and mode, accent and backgrounds followed
+  (macOS's own controls keep macOS's drawing). Checked for 7656db2: Swift
+  and GLim's Python resolve 240 choices to identical colours; screenshots
+  in Night, Day, Graphite with a pink tint, a live change from a file
+  written while running, and the Settings tab; its buttons pressed through
   accessibility; 120 fps, 0 missed while changing theme.
+  - **ccd000a:** four more built-in themes, Midnight Blue, Ember, Neon and
+    High Contrast (all dark), and GLim Night / GLim Day renamed Night and
+    Day (`SqrlTheme.renamed`: a saved choice under an old name loads as the
+    new one; GLim does the same). `builtInNames` and the colours must stay
+    identical to GLim's `glim/themes.py` `BUILT_IN`, in the same order:
+    checked with a parity script, and every theme passes
+    `SQRL_THEMES.md`'s contrast rule (text on window, row, control and
+    border_strong at least 4.5; text_dim on panel at least 3.5).
+  - **ae6fa8c:** choosing another theme (or deleting the chosen one) resets
+    the accent and Background to the theme's own, as Import already did
+    and as GLim does; choosing the same theme changes nothing. From the
+    user's testing: a saved custom accent and full tint made the new
+    themes look alike.
+  - **Not tried in the running app** for ccd000a and ae6fa8c: the theme
+    file is shared with the user's own Whorld and GLim, so the Settings UI
+    can only be tried in a test copy with `SQRL_DIR` (see "Testing without
+    touching the user's own Whorld"). The Release build succeeded; GLim's
+    matching reset test passed 10 of 10.
+  - **CI:** the app job of d14312d and ae6fa8c was cancelled for runner
+    capacity (the engine jobs passed); a re-run of ae6fa8c's was started
+    on 2026-12-15: check `gh run list -R bzsqrl/Whorld-mac -L 3`.
+- **GLim 0.9.0 beta 6 is out (2026-12-15)**, a pre-release on
+  bzsqrl/GLim, so GLim users now have what it shares with Whorld: the
+  eight themes, Whorld's names, keys, menus and Perform Bar
+  (SQRL_NAMES.md), and OSC on 8010/8011, so it no longer clashes with
+  Whorld's 8000/8001. GLim's own app now changes theme at once too, so a
+  change in either app shows in both while both run.
 - **Paused here (2026-12-10).** The user stepped away to another project;
   nothing is in progress and both repositories are clean and pushed.
   rc.2 is out and the website's tour matches it. Next, when the user
@@ -84,8 +111,10 @@ checked). Update the "Where things stand" section when you stop again.
   only when the user says so). **Live from `v1.0.0-rc.2`** (website
   585e20a, deployed 2026-12-10 at the user's go-ahead; checked on
   https://whorld.sqrl.biz/tour).
-- **On `main` but not yet released** (since `v1.0.0-rc.2`): nothing yet.
-  The next release needs the steps in `CLAUDE.md` ("Making a release"):
+- **On `main` but not yet released** (since `v1.0.0-rc.2`): the shared
+  themes (Settings > Appearance: 7656db2, ccd000a, ae6fa8c), and docs
+  (the `dist/Whorld.app` link c3f6663, SQRL_NAMES.md d14312d). They go
+  in rc.3, before 1.0 (the user's choice). The next release needs the steps in `CLAUDE.md` ("Making a release"):
   `WhorldReleaseVersion` and `CFBundleVersion` in `Info.plist` (edit the
   text: PlistBuddy rewrites the whole file's indentation),
   `CURRENT_PROJECT_VERSION` in the Xcode project and
