@@ -1010,14 +1010,14 @@ private struct AppearanceSettings: View {
 
 	var body: some View {
 		Section {
-			Picker("Theme", selection: Binding(get: { choice.theme }, set: { n in change { $0.theme = n } })) {
+			Picker("Theme", selection: Binding(get: { choice.theme }, set: { n in if n != choice.theme { change { $0 = SqrlTheme.Choice(theme: n) } } })) {
 				ForEach(SqrlTheme.names(), id: \.self) { Text($0).tag($0) }
 			}
 			LabeledContent("") {
 				HStack {
 					Button("Save As…") { newName = ""; naming = true }
 					Button("Delete") {
-						if SqrlTheme.deleteTheme(choice.theme) { change { $0.theme = SqrlTheme.defaultName } }
+						if SqrlTheme.deleteTheme(choice.theme) { change { $0 = SqrlTheme.Choice(theme: SqrlTheme.defaultName) } }
 					}
 					.disabled(!isOwn)
 				}
