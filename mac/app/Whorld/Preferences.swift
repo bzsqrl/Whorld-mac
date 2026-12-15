@@ -1025,7 +1025,7 @@ private struct AppearanceSettings: View {
 		} header: {
 			Text("Theme")
 		} footer: {
-			Text("GLim Night and GLim Day are GLim's look, dark and light; Graphite and Graphite Light are neutral greys and blue, as macOS. System follows your Mac's light or dark mode and its accent color.")
+			Text("Night and Day are the sqrl look, navy greys and indigo, dark and light; Graphite and Graphite Light are neutral greys and blue, as macOS. Midnight Blue, Ember, Neon and High Contrast are dark: navy and cyan, charcoal and orange, violet and pink, and black with white text for dark rooms. System follows your Mac's light or dark mode and its accent color.")
 				.font(.caption).foregroundStyle(.secondary)
 				.frame(maxWidth: .infinity, alignment: .leading)
 		}

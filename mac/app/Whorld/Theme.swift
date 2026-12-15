@@ -30,7 +30,9 @@ enum SqrlTheme {
 	static let format = "sqrl-theme"
 	static let version = 1
 	static let system = "System"
-	static let defaultName = "GLim Night"
+	static let defaultName = "Night"
+	// Built-in themes' earlier names, as a choice saved before may still say
+	static let renamed = ["GLim Night": "Night", "GLim Day": "Day"]
 
 	static let roles = [
 		"window", "inset", "panel", "row", "control", "control_hover",
@@ -51,9 +53,9 @@ enum SqrlTheme {
 	struct Theme { var mode: String; var colors: Colors }
 
 	// The built-in themes, as SQRL_THEMES.md and GLim's BUILT_IN
-	static let builtInNames = ["GLim Night", "GLim Day", "Graphite", "Graphite Light"]
+	static let builtInNames = ["Night", "Day", "Graphite", "Graphite Light", "Midnight Blue", "Ember", "Neon", "High Contrast"]
 	static let builtIn: [String: Theme] = [
-		"GLim Night": Theme(mode: "dark", colors: [
+		"Night": Theme(mode: "dark", colors: [
 			"window": "#0f1217", "inset": "#12161c", "panel": "#171b22", "row": "#1c2129",
 			"control": "#262d38", "control_hover": "#313a47",
 			"line": "#232a35", "border": "#2c3440", "border_strong": "#3a4453",
@@ -64,7 +66,7 @@ enum SqrlTheme {
 			"good": "#22c55e", "warning": "#f59e0b", "error": "#ef4444", "error_hover": "#dc2626",
 			"good_text": "#34d399", "warning_text": "#fbbf24", "error_text": "#f87171",
 			"focus": "#f59e0b", "modulation": "#2dd4bf"]),
-		"GLim Day": Theme(mode: "light", colors: [
+		"Day": Theme(mode: "light", colors: [
 			"window": "#e4e7ee", "inset": "#f8f9fb", "panel": "#eef0f5", "row": "#ffffff",
 			"control": "#dde1e9", "control_hover": "#d0d5df",
 			"line": "#d3d8e1", "border": "#c3c9d4", "border_strong": "#aab2c0",
@@ -97,6 +99,50 @@ enum SqrlTheme {
 			"good": "#28a745", "warning": "#e68600", "error": "#ff3b30", "error_hover": "#d70015",
 			"good_text": "#248a3d", "warning_text": "#c93400", "error_text": "#d70015",
 			"focus": "#e68600", "modulation": "#30b0c7"]),
+		"Midnight Blue": Theme(mode: "dark", colors: [
+			"window": "#0a1020", "inset": "#0c1326", "panel": "#111a30", "row": "#16213a",
+			"control": "#1e2b48", "control_hover": "#283858",
+			"line": "#1a2540", "border": "#24324f", "border_strong": "#33446a",
+			"text": "#e4ecf8", "text_dim": "#8a9bb8", "text_muted": "#637490",
+			"text_tag": "#7686a3", "text_log": "#b3c2d9",
+			"accent": "#22b8e6", "accent_hover": "#1aa3cf", "accent_active": "#5ccdf0",
+			"on_accent": "#04121c", "selection": "#123352",
+			"good": "#2fd07a", "warning": "#f5b031", "error": "#f25c66", "error_hover": "#d9434e",
+			"good_text": "#5ee39a", "warning_text": "#fcc85a", "error_text": "#ff8a92",
+			"focus": "#f5b031", "modulation": "#8b7cf6"]),
+		"Ember": Theme(mode: "dark", colors: [
+			"window": "#141110", "inset": "#181413", "panel": "#1e1917", "row": "#251f1c",
+			"control": "#322a26", "control_hover": "#3d3430",
+			"line": "#2a2320", "border": "#382f2b", "border_strong": "#4a3f3a",
+			"text": "#f0e8e2", "text_dim": "#a8988e", "text_muted": "#7a6c63",
+			"text_tag": "#918177", "text_log": "#cbbdb3",
+			"accent": "#e35420", "accent_hover": "#c94517", "accent_active": "#f27a4a",
+			"on_accent": "#ffffff", "selection": "#3a2219",
+			"good": "#4cc46a", "warning": "#f5c542", "error": "#ef4a4a", "error_hover": "#d63636",
+			"good_text": "#6fd88a", "warning_text": "#f8d36e", "error_text": "#ff7a72",
+			"focus": "#f5c542", "modulation": "#3cc8b4"]),
+		"Neon": Theme(mode: "dark", colors: [
+			"window": "#0d0814", "inset": "#110a1a", "panel": "#160e22", "row": "#1d1430",
+			"control": "#291c42", "control_hover": "#352552",
+			"line": "#221833", "border": "#2f2147", "border_strong": "#44306a",
+			"text": "#f3eaff", "text_dim": "#a592c4", "text_muted": "#74639a",
+			"text_tag": "#8d7bb0", "text_log": "#cbbde6",
+			"accent": "#e81c8a", "accent_hover": "#c81676", "accent_active": "#ff4fae",
+			"on_accent": "#ffffff", "selection": "#3a1440",
+			"good": "#39f0a0", "warning": "#ffd23f", "error": "#ff4d6d", "error_hover": "#e03556",
+			"good_text": "#6ff7bd", "warning_text": "#ffe07a", "error_text": "#ff8099",
+			"focus": "#ffd23f", "modulation": "#22e5ff"]),
+		"High Contrast": Theme(mode: "dark", colors: [
+			"window": "#000000", "inset": "#000000", "panel": "#0a0a0a", "row": "#121212",
+			"control": "#1f1f1f", "control_hover": "#2e2e2e",
+			"line": "#5a5a5a", "border": "#8a8a8a", "border_strong": "#5e5e5e",
+			"text": "#ffffff", "text_dim": "#d6d6d6", "text_muted": "#a0a0a0",
+			"text_tag": "#c4c4c4", "text_log": "#ebebeb",
+			"accent": "#ffd60a", "accent_hover": "#e6c000", "accent_active": "#ffe55c",
+			"on_accent": "#000000", "selection": "#3d3300",
+			"good": "#3dff7a", "warning": "#ffa500", "error": "#ff4040", "error_hover": "#e62e2e",
+			"good_text": "#5cff8f", "warning_text": "#ffb733", "error_text": "#ff6b6b",
+			"focus": "#00e5ff", "modulation": "#b388ff"]),
 	]
 	static let systemBases = ["dark": "Graphite", "light": "Graphite Light"]
 
@@ -302,7 +348,7 @@ enum SqrlTheme {
 	static func loadChoice() -> Choice {
 		var c = Choice()
 		if let d = readJSON(appearanceURL) as? [String: Any] {
-			if let t = d["theme"] as? String { c.theme = t }
+			if let t = d["theme"] as? String { c.theme = renamed[t] ?? t }
 			if let a = d["accent"] as? String, validColour(a) { c.accent = a }
 			if let t = d["tint"] as? NSNumber, !(d["tint"] is Bool) { c.tint = min(max(t.doubleValue, 0), 1) }
 		}
