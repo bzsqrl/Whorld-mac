@@ -49,8 +49,9 @@ checked). Update the "Where things stand" section when you stop again.
     touching the user's own Whorld"). The Release build succeeded; GLim's
     matching reset test passed 10 of 10.
   - **CI:** the app job of d14312d and ae6fa8c was cancelled for runner
-    capacity (the engine jobs passed); a re-run of ae6fa8c's was started
-    on 2026-12-15: check `gh run list -R bzsqrl/Whorld-mac -L 3`.
+    capacity (the engine jobs passed); ae6fa8c's, re-run on 2026-12-15,
+    passed (app, engine-macos, engine-linux), so the themes code through
+    ae6fa8c has been through the full checks.
 - **GLim 0.9.0 beta 6 is out (2026-12-15)**, a pre-release on
   bzsqrl/GLim, so GLim users now have what it shares with Whorld: the
   eight themes, Whorld's names, keys, menus and Perform Bar
