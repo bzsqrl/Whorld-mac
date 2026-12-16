@@ -434,12 +434,21 @@ private struct StatsStripContent: View {
 			StripTempo(shown: StripFeed.shared.tempoShown)	// no room held while there's none
 				.barRank(4)
 			Spacer(minLength: 0).barFiller()
-			// "Syp" and the dot (the user's request, 2026-11-21), like Mod; at the
-			// right end with Detach and Full Screen, the picture's outputs
-			// together (the user's request, 2026-11-24)
+			// File > Movie > Record Movie (the user's request, 2026-12-15; a
+			// first one, 2026-11-22, gave way to ⌘R): with the picture's
+			// outputs, red while recording
+			RecordButton()
+				.barRank(6)
+			// Syphon's icon and the dot (the user's request, 2026-11-21), like Mod;
+			// at the right end with Detach and Full Screen, the picture's outputs
+			// together (the user's request, 2026-11-24). Syphon's logo, simplified,
+			// not "Syp", as GLim's (the user's request, 2026-12-15)
 			Button { model.setSyphonEnabled(!model.syphonEnabled) } label: {
 				HStack(spacing: 5) {
-					Text("Syp").foregroundStyle(model.syphonEnabled ? .primary : .secondary)
+					SyphonGlyph()
+						.frame(width: 12, height: 12)
+						.foregroundStyle(model.syphonEnabled ? .primary : .secondary)
+						.accessibilityLabel("Syphon")
 					StripText(part: .syphon)	// off, publishing, or an app receiving
 						.frame(width: 8, height: 8)
 				}
@@ -770,6 +779,36 @@ private struct BlackoutButton: View {
 		.hoverTip((on ? "Blackout: the picture is faded out. Click to fade it back (Image > Blackout, ⌘B)."
 			: "Blackout: fade the picture to black over a second (Image > Blackout, ⌘B).")
 			+ " Black on screen and in Syphon, not in exports; Whorld keeps running underneath, so the picture returns where it would have been.")
+	}
+}
+
+/// File > Movie > Record Movie in the Perform Bar: a record circle, red
+/// while recording and lit while a recording waits for its start (the
+/// countdown, the beat or bar); a click is the menu item: Record Movie…,
+/// Stop Recording or Cancel Recording. The movie bar over the picture shows
+/// the time.
+private struct RecordButton: View {
+	@EnvironmentObject private var model: AppModel
+
+	var body: some View {
+		let _ = model.changes.media.n	// movieStateChanged and the record commands call changed()
+		let ms = model.movieState
+		let recording = ms.io == .writing
+		let waiting = model.recordWait != nil
+		Button { model.toggleRecordMovie() } label: {
+			Image(systemName: recording ? "record.circle.fill" : "record.circle")
+				.imageScale(.small)
+				.foregroundStyle(recording ? AnyShapeStyle(Color.red) : waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+				.padding(.horizontal, 3)
+		}
+		.buttonStyle(StripToggleStyle())
+		.fixedSize()
+		.disabled(ms.io == .reading)	// a movie is playing
+		.accessibilityLabel(recording ? "Stop Recording" : waiting ? "Cancel Recording" : "Record Movie")
+		.hoverTip(recording ? "Recording a movie. Click to stop (File > Movie > Stop Recording, ⌘R)."
+			: waiting ? "A recording is waiting to start. Click to call it off (File > Movie > Cancel Recording, ⌘R)."
+			: "Record a movie: Whorld's own recording (.whm) of the picture, to play back or export as a video (File > Movie > Record Movie, ⌘R).")
+		.midiLearnable("RecordMovie")	// MIDI Learn mode
 	}
 }
 
@@ -1289,5 +1328,30 @@ struct RenderView: NSViewRepresentable {
 	/// The render view takes the size it's offered (no fitting-size measuring).
 	func sizeThatFits(_ proposal: ProposedViewSize, nsView: WHRenderView, context: Context) -> CGSize? {
 		proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 240))
+	}
+}
+
+
+/// Syphon's logo simplified for the Perform Bar (the user's request,
+/// 2026-12-15), in the foreground style: a rim, a ring broken into four arcs
+/// at the diagonals (gaps at the top, bottom and sides), and the lens. GLim's
+/// Perform Bar draws the same (editor_panel._send_image): keep the
+/// proportions the same in both apps.
+struct SyphonGlyph: View {
+	var body: some View {
+		Canvas { ctx, size in
+			let s = min(size.width, size.height)
+			let c = CGPoint(x: size.width / 2, y: size.height / 2)
+			var rim = Path()
+			rim.addArc(center: c, radius: s * 0.445, startAngle: .zero, endAngle: .degrees(360), clockwise: false)
+			ctx.stroke(rim, with: .foreground, lineWidth: s * 0.08)
+			for mid in [45.0, 135, 225, 315] {
+				var arc = Path()
+				arc.addArc(center: c, radius: s * 0.29, startAngle: .degrees(mid - 30), endAngle: .degrees(mid + 30), clockwise: false)
+				ctx.stroke(arc, with: .foreground, style: StrokeStyle(lineWidth: s * 0.12, lineCap: .butt))
+			}
+			let r = s * 0.13
+			ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .foreground)
+		}
 	}
 }
