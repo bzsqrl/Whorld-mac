@@ -122,6 +122,16 @@ checked). Update the "Where things stand" section when you stop again.
   `mac/app/generate_project.py`; test; DMG; tag; GitHub release with the
   DMG and its SHA-256 (draft the notes for the user's approval first);
   then the website's tour from the new tag.
+  **Website for rc.3:** whorld.sqrl.biz doesn't mention the themes yet,
+  on purpose (the user's choice, 2026-12-15): its Download gives rc.2,
+  which lacks them. With rc.3, add a Themes card to the features in the
+  website repository's `content/home.json` (Settings > Appearance: Night,
+  Day, Graphite, Graphite Light, Midnight Blue, Ember, Neon, High
+  Contrast, System; accent and background; shared with GLim, both
+  following a change at once; wording from Help), on a `claude/...`
+  branch, built and shown to the user; its `main` deploys, pushed only
+  when the user says so. The features have 8 cards, so a 9th changes the
+  grid: check the built page.
   rc.2 brought (since rc.1): Help's "A First Tour of Whorld"; Phase 10,
   recording and video export (10.1 to 10.7, HAP included); bar.beat in the
   Perform Bar; Automatic Quality on at first launch, with ring trimming,
