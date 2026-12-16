@@ -460,6 +460,24 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 }
 @end
 
+// Draws nothing: a recording's catch-up steps (see the render loop), the
+// engine's frames made and written without the cost of drawing them
+namespace {
+class WHNullRenderer : public whorld::IRenderer {
+public:
+	void	SetAntialiasing(bool) override {}
+	void	Clear(const whorld::ColorF&) override {}
+	void	BeginPath() override {}
+	void	AddFigure(const whorld::PointF*, int, bool, bool) override {}
+	void	EndPath() override {}
+	void	FillPath(const whorld::ColorF&) override {}
+	void	StrokePath(const whorld::ColorF&, float) override {}
+	void	FillRect(const whorld::RectF&, const whorld::ColorF&) override {}
+	bool	BeginQuadMirror() override { return false; }
+	bool	EndQuadMirror() override { return false; }
+};
+}
+
 @implementation WHEngine {
 	// shared between threads, guarded by _mutex
 	std::mutex	_mutex;
@@ -532,6 +550,8 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	std::atomic<int64_t>	_loopIn, _loopOut;	// Phase 10.4: the playing movie loops between them (_loopIn < 0: no loop)
 	uint64_t	_recordStartHost;	// render thread: when the recording's first frame was drawn (mach_absolute_time; 0: not recording)
 	float	_recordRate;	// its frame rate
+	int64_t	_recordCaughtUp;	// render thread: catch-up frames this recording (WHORLD_STATS)
+	int64_t	_recordRepeated;	// and frames repeated (a stall over a second)
 	int64_t	_recordFrames;	// its frames so far
 	// Seamless loops (2026-11-29): a recording waiting for its downbeat
 	// (render thread), and the exact sound of one timed in beats
@@ -2837,7 +2857,12 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 				continue;	// next frame switches
 			}
 		}
-		_engine->SetRingCap(_aqCapTarget, _aqCapRate);	// ring trimming (automatic quality)
+		// ring trimming (automatic quality), but none while recording: a
+		// movie keeps every ring the patch makes, as recording needn't keep
+		// up live (the user's call, 2026-12-15); the trimmed rings come back
+		// as the patch makes new ones
+		bool	bRecording = _engine->GetMovieState().nIOState == whorld::SnapMovie::IO_WRITE;
+		_engine->SetRingCap(bRecording ? HUGE_VAL : double(_aqCapTarget), _aqCapRate);
 		[self stepModulation];	// Mac addition: audio modulation, before drawing
 		[self stepAutoAdvance];	// Mac addition: the playlist's next patch, when it's time
 		[self stepBlackout];	// Mac addition: the Perform Bar's blackout
@@ -2850,6 +2875,31 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		uint64_t	nDrawHost = mach_absolute_time();	// Phase 10.3: a recording's frame times
 		if (_pendingRecord.bActive)
 			[self startPendingRecord:nDrawHost];
+		if (_recordStartHost && _recordRate > 0) {
+			// Recording, behind its clock (the live view missed refreshes):
+			// the frames due before this one are the engine's own steps,
+			// made and written without drawing, so each movie frame moves
+			// on from the last, as when nothing is missed (the user's
+			// request, 2026-12-15: frames were repeated, a stutter; a
+			// recording needn't keep up live). At most a second of them a
+			// frame; a longer stall is repeated below, keeping real time.
+			whorld::WhorldEngine::MovieState	ms = _engine->GetMovieState();
+			if (ms.nIOState == whorld::SnapMovie::IO_WRITE && !ms.bPaused) {
+				int64_t	nDue = int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
+				int64_t	nCatch = nDue - ms.iFrame - 1;	// this frame's Draw writes one more
+				if (_recordLimit > 0)
+					nCatch = std::min(nCatch, _recordLimit - ms.iFrame - 1);
+				nCatch = std::min<int64_t>(nCatch, std::llround(_recordRate));
+				static WHNullRenderer	null;
+				for (int64_t i = 0; i < nCatch; i++) {
+					int64_t	nBefore = _engine->GetMovieState().iFrame;
+					_engine->Draw(null);
+					if (_engine->GetMovieState().iFrame == nBefore)
+						break;	// paused, or the movie closed
+				}
+				_recordCaughtUp += std::max<int64_t>(nCatch, 0);
+			}
+		}
 		double	fGpuWaitMs = 0;	// Metal: waiting for a buffer the GPU still reads, not CPU work
 		IOSurfaceRef	image = pSurf->surface;
 		IOSurfaceIncrementUseCount(image);	// claimed until replaced on the layer
@@ -2944,6 +2994,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		if (movieState.nIOState == whorld::SnapMovie::IO_WRITE) {	// Phase 10.3: real time
 			if (!_recordStartHost) {	// its first frame, just written: the sound starts here
 				_recordStartHost = nDrawHost;
+				_recordCaughtUp = 0;
+				_recordRepeated = 0;
 				_recordRate = movieState.fFrameRate;
 				WHAudioInputMovieStarted(_recordSoundHost ? _recordSoundHost : nDrawHost);
 			} else if (_recordRate > 0) {
@@ -2954,6 +3006,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 				if (_recordLimit > 0)
 					nBehind = std::min(nBehind, _recordLimit - movieState.iFrame);
 				if (nBehind > 0 && nBehind < 1000000) {
+					_recordRepeated += nBehind;
 					_engine->RepeatMovieFrame(int(nBehind));
 					movieState = _engine->GetMovieState();
 				}
@@ -2970,6 +3023,9 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			}
 		}
 		if (movieState.nIOState != whorld::SnapMovie::IO_WRITE && _recordStartHost) {	// it stopped: the sound too, at its last frame's end
+			if (getenv("WHORLD_STATS"))
+				fprintf(stderr, "Whorld: recording stopped: %lld frames, %lld caught up, %lld repeated\n",
+					(long long)_recordFrames, (long long)_recordCaughtUp, (long long)_recordRepeated);
 			if (_recordSoundSeconds > 0 && _recordTotal > 0 && _recordFrames >= _recordTotal)	// all its bars: exactly
 				WHAudioInputMovieStopped(_recordSoundHost + SecondsToHost(_recordSoundSeconds));
 			else if (_recordRate > 0)
