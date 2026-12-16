@@ -480,7 +480,8 @@ struct PropertiesPanel: View {
 	@EnvironmentObject private var model: AppModel
 
 	private enum Group: CaseIterable {
-		case drawing, shape, color, once, origin, quality
+		// Actions last (the user's request, 2026-12-15)
+		case drawing, shape, color, origin, quality, once
 
 		var name: String {
 			switch self {
@@ -649,14 +650,15 @@ private struct PropertiesStripContent: View {
 			divider
 			ForEach([PropItem.invertColor, .rotateHue, .loopHue], id: \.self) { chip($0).barRank(4) }
 			divider
-			chip(.randomPhase)
-			chip(.pause)
-			chip(.clear)
-			divider
 			OriginSwitch(labels: false, height: 22).barRank(2)
 			divider
 			chip(.zoomCenter).barRank(1)	// the user's request, 2026-11-24
 			chip(.antialiasing).barRank(1)
+			divider.barRank(1)		// goes with Quality
+			// Actions last (the user's request, 2026-12-15)
+			chip(.randomPhase)
+			chip(.pause)
+			chip(.clear)
 			Spacer(minLength: 0).barFiller()
 		}
 		.padding(.horizontal, 8)

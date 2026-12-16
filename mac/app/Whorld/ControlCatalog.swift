@@ -158,9 +158,9 @@ enum ControlCatalog {
 				Part(title: "Drawing", items: others(["Fill", "Outline", "XRay"])),
 				Part(title: "Shape", items: others(["Mirror", "Convex", "Reverse"])),
 				Part(title: "Color", items: others(["InvertColor", "RotateHue", "LoopHue"])),
-				Part(title: "Actions", items: others(["RandomPhase", "Pause", "Clear"])),
 				Part(title: "Origin", items: others(["OriginX", "OriginY", "OriginDrag", "OriginRandom", "RandomOrigin"])),
 				Part(title: "Quality", items: others(["ZoomCenter", "Antialiasing"])),
+				Part(title: "Actions", items: others(["RandomPhase", "Pause", "Clear"])),	// last, as the panel (2026-12-15)
 			]),
 			Group(title: "Playlist", parts: [
 				Part(items: others(["Patch", "AutoAdvance", "GeometryMode"])),
