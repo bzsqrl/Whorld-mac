@@ -102,6 +102,8 @@ struct VideoExportOptions {
 	// its exact length (the loop's sound's), its sound that long too, from
 	// fAudioStart (or the range's start's time: a loop's sound starts at its
 	// downbeat).
+	// Its sound fades too (2026-12-16) when the file has the lead-in's
+	// sound: fAudioStart at least the lead-in's length.
 	int64_t	nCrossfade = 0;
 	double	fDuration = 0;
 	bool	bAudioPCM = false;	// uncompressed sound (no AAC padding)

@@ -11,13 +11,14 @@
 // to 48 kHz stereo float), a buffer at a time: the audio-reactive export
 // (9.9) and a movie's recorded sound (Phase 10.3). Objective-C++ only.
 // Moved here from AudioVideoExport.mm, unchanged but for the mono copy
-// being optional.
+// being optional, and a seamless loop's crossfade (2026-12-16).
 
 #pragma once
 
 #import <AVFoundation/AVFoundation.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,6 +78,36 @@ public:
 		return true;
 	}
 
+	// A seamless loop's sound (2026-12-16): the last fFade seconds of the
+	// fDuration opened fade (equal power) into the fFade seconds of the same
+	// file from fLeadStart, the sound just before the loop's start, so its
+	// end leads into its start. Call after Open; false if the lead can't
+	// be read (the sound is then left as it is).
+	bool SetCrossfade(NSURL *url, double fLeadStart, double fFade, double fDuration)
+	{
+		AudioSource	lead(false);
+		if (fFade <= 0 || fLeadStart < 0 || !lead.Open(url, fLeadStart, fFade, nullptr))
+			return false;
+		std::vector<float>	a;
+		while (CMSampleBufferRef buf = lead.Next()) {
+			AudioBufferList	abl = {};
+			CMBlockBufferRef	block = nullptr;
+			if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(buf, nullptr, &abl, sizeof(abl), nullptr, nullptr,
+				kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, &block) == noErr && abl.mNumberBuffers == 1) {
+				const float	*p = static_cast<const float *>(abl.mBuffers[0].mData);
+				a.insert(a.end(), p, p + abl.mBuffers[0].mDataByteSize / sizeof(float));
+			}
+			if (block)
+				CFRelease(block);
+			CFRelease(buf);
+		}
+		int64_t	nFade = std::llround(fFade * kAudioSourceRate);
+		a.resize(size_t(2 * nFade), 0.0f);	// silence past the file's end
+		m_aLead = std::move(a);
+		m_nFadeFrom = std::llround(fDuration * kAudioSourceRate) - nFade;
+		return nFade > 0;
+	}
+
 	// Decodes the next buffer: its mono samples are added to the pending
 	// ones, and the buffer, retimed from 0, is returned for the sound track
 	// (the caller releases it). Null at the end.
@@ -90,6 +121,8 @@ public:
 			return nullptr;
 		}
 		CMItemCount	nFrames = CMSampleBufferGetNumSamples(buf);
+		if (!m_aLead.empty() && m_nDecoded + nFrames > m_nFadeFrom)
+			buf = Faded(buf, nFrames);	// a loop's end
 		AudioBufferList	abl = {};
 		CMBlockBufferRef	block = nullptr;
 		if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(buf, nullptr, &abl, sizeof(abl), nullptr, nullptr,
@@ -125,6 +158,54 @@ private:
 	bool	m_bMono;
 	int64_t	m_nDecoded = 0;
 	bool	m_bEnd = false;
+	std::vector<float>	m_aLead;	// a loop's lead-in sound, stereo, its fade's length
+	int64_t	m_nFadeFrom = 0;	// the sample its fade starts on
+
+	// a copy of the buffer (released) with its samples in the fade mixed
+	// with the lead-in's; the buffer itself if it can't be copied
+	CMSampleBufferRef Faded(CMSampleBufferRef buf, CMItemCount nFrames)
+	{
+		AudioBufferList	abl = {};
+		CMBlockBufferRef	block = nullptr;
+		if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(buf, nullptr, &abl, sizeof(abl), nullptr, nullptr,
+			kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, &block) != noErr || abl.mNumberBuffers != 1) {
+			if (block)
+				CFRelease(block);
+			return buf;
+		}
+		size_t	n = std::min<size_t>(nFrames, abl.mBuffers[0].mDataByteSize / (2 * sizeof(float)));
+		std::vector<float>	mix(static_cast<const float *>(abl.mBuffers[0].mData), static_cast<const float *>(abl.mBuffers[0].mData) + 2 * n);
+		CFRelease(block);
+		int64_t	nFade = int64_t(m_aLead.size() / 2);
+		for (size_t i = 0; i < n; i++) {
+			int64_t	j = m_nDecoded + int64_t(i) - m_nFadeFrom;	// into the fade
+			if (j < 0)
+				continue;
+			float	fOut = 0, fIn = 1;
+			const float	*pLead = &m_aLead[2 * size_t(std::min(j, nFade - 1))];
+			if (j < nFade) {
+				double	w = (double(j) + 0.5) / double(nFade) * M_PI / 2;
+				fOut = float(std::cos(w));
+				fIn = float(std::sin(w));
+			}
+			mix[2 * i] = mix[2 * i] * fOut + pLead[0] * fIn;
+			mix[2 * i + 1] = mix[2 * i + 1] * fOut + pLead[1] * fIn;
+		}
+		CMBlockBufferRef	out = nullptr;
+		size_t	nBytes = mix.size() * sizeof(float);
+		CMSampleBufferRef	copy = nullptr;
+		if (CMBlockBufferCreateWithMemoryBlock(nullptr, nullptr, nBytes, nullptr, nullptr, 0, nBytes, kCMBlockBufferAssureMemoryNowFlag, &out) == noErr
+			&& CMBlockBufferReplaceDataBytes(mix.data(), out, 0, nBytes) == noErr
+			&& CMAudioSampleBufferCreateReadyWithPacketDescriptions(nullptr, out, CMSampleBufferGetFormatDescription(buf),
+				CMItemCount(n), CMSampleBufferGetPresentationTimeStamp(buf), nullptr, &copy) == noErr) {
+			CFRelease(out);
+			CFRelease(buf);
+			return copy;
+		}
+		if (out)
+			CFRelease(out);
+		return buf;
+	}
 
 	static bool Fail(std::string* pError, const char* psz)
 	{

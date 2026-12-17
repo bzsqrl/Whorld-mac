@@ -558,8 +558,12 @@ bool ExportMovieVideo(WhorldEngine& eng, const std::string& sPath, const VideoEx
 		// the movie's own sound starts at its first frame, a loop's at its
 		// downbeat, after the lead-in: either way, the range's start
 		double	fAudioStart = opts.fAudioStart >= 0 ? opts.fAudioStart : double(nStart) / ms.fFrameRate;
-		if (!pAudio->Open(url, fAudioStart, fDuration > 0 ? fDuration : double(nTotal) / fRate, pError))
+		double	fLength = fDuration > 0 ? fDuration : double(nTotal) / fRate;
+		if (!pAudio->Open(url, fAudioStart, fLength, pError))
 			return false;
+		double	fFade = double(nFade) / ms.fFrameRate;	// a loop's end into the sound before its start (2026-12-16)
+		if (nFade > 0 && fAudioStart >= fFade - 1e-6)
+			pAudio->SetCrossfade(url, std::max(fAudioStart - fFade, 0.0), fFade, fLength);
 	}
 	VideoWriter	writer;
 	if (!writer.Open(sPath, sz.cx, sz.cy, fRate, opts.codec, pError, pAudio ? kAudioSourceRate : 0, opts.bMetal, opts.bAudioPCM))
