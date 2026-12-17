@@ -17,7 +17,72 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-15)
+## Where things stand (2026-12-17)
+
+- **One Tempo, committed and pushed** (f36f28b engine, cc101d6 app,
+  17 December; CI passed on cc101d6). The user's design: the patch's
+  Tempo and the beat's tempo became one Tempo, a beat always running
+  (`WHBeatClock`, new), which Tempo Modulation, Origin Random, Auto
+  Advance in beats, recordings in bars and Go on the beat follow.
+  - **Sources:** Ableton Link when it drives the beat; else the heard
+    beat while **Follow the Music** is on (the default); else the clock
+    itself, **Manual**, at a tapped or typed tempo (kept in
+    `Beat_fTapTempo`). Tapping or typing makes it Manual. When following
+    ends, the clock carries on in step at the last tempo.
+  - **Two kinds of modulation**, each with its switch and depth: Audio
+    (Sound and Hits) and Tempo (Beat, the bars, the Beat LFO, Beats, and
+    oscillators locked to the beat). `Modulator::KindOf`,
+    `SetKindOn`/`SetKindDepth`; `ModMap.audioOn`/`tempoOn` (the
+    Modulation_v1 file, version 2; version 1's one switch and depth go to
+    both). Menu: one Audio menu (the user's choice).
+  - **Origin Rate** (Master, in the patch's Tempo's place): Origin Random's
+    jumps in beats, on the Tempo's beat. A new `.whp` line, `OriginBeats`,
+    written only when set (the user approved the format change; Windows
+    Whorld skips it, and the patch's own Tempo line stays as it was). A
+    patch without it takes the nearest power of two of 120 / its Tempo.
+  - **MIDI, OSC, keys:** new targets Tempo Modulation, Tempo Depth, Tap
+    Tempo, Follow the Music (appended; mappings are saved by tag).
+    `/w/tempo/modon|depth|tap|follow|bpm`; the Master Tempo target, `/w/m/tp`
+    (0..1 across 20..300 BPM) and the B key set the app's Tempo.
+  - **The audio-reactive export** starts as the Tempo is live: Manual
+    ticks "Set the tempo" at the Tempo; Follow finds the beat in the file.
+  - Checked in isolated copies (migration of old settings, OSC, taps,
+    the right-click menu, the export dialog) and by engine tests. Not
+    watched on screen: Origin Random jumping on the beat in the app.
+- **Perform Bar rearranged (cc101d6).** Bottom row: Q, fps, Record,
+  Play, the info area (readout), the playlist place, Geometry (an outlined
+  icosahedron, `IcosahedronIcon`, the user's third choice after a triangle
+  and a dome), the note (Audio Modulation), the metronome (Tempo
+  Modulation, with the beat's dot), the count, the Tempo, Layouts, the
+  outputs. Blackout is a chip on the Properties row after Clear, and on
+  the bar's left end only while that row is hidden.
+  - **The bar's text items now show tips** (`StripTips`): AppKit tooltips
+    on views inside the bar never showed; SwiftUI's `.help` does, but
+    keeps its first text, so the item is made again (`.id`) when its tip
+    changes. The readout's tip leaves out the value so it doesn't change
+    at every step of a swipe.
+  - **A click on the info area** shows what it names (`ControlReveal`):
+    the control's panel comes forward or opens, scrolls to its row and
+    lights it; idle, the playing patch is selected in the Playlist, only
+    when the open patch is the playlist's (`playingFromPlaylist`: File >
+    Open leaves the playlist's place where it was). Not checked: the
+    Playlist scrolling back to the patch after scrolling away (the test
+    tool couldn't scroll that list).
+- **Also committed in cc101d6 (16-17 December):** the layouts menu in the
+  bar and the layout's name in the title; panels docked the window's
+  whole height at its left or right edge; double-click Amplitude for a
+  middle value; the info overlay greying a control that does nothing; the
+  Modulation table's scrolling and fold; seamless loop recordings keeping
+  their lead-in sound, and the loop's sound crossfading (67056ec).
+- **GLim's `SQRL_NAMES.md`** has the new names (cc42b68 on bzsqrl/GLim, CI
+  passed).
+- **The website needs updating** (not done; its own repository): the
+  Tempo, the two modulation switches, Origin Rate, the Perform Bar's new
+  order and icons, full-height docking, loop behaviour, the Record button,
+  and the Themes card at rc.3. The tour is built from a release tag, so it
+  follows with rc.3.
+- **Next:** the user's testing of the one Tempo; then rc.3 (release notes
+  drafted for the user's approval first).
 
 - **Shared themes with GLim, committed and pushed** (7656db2, 14 December;
   ccd000a and ae6fa8c, 15 December). Settings > Appearance and
@@ -58,8 +123,7 @@ checked). Update the "Where things stand" section when you stop again.
   (SQRL_NAMES.md), and OSC on 8010/8011, so it no longer clashes with
   Whorld's 8000/8001. GLim's own app now changes theme at once too, so a
   change in either app shows in both while both run.
-- **Paused here (2026-12-10).** The user stepped away to another project;
-  nothing is in progress and both repositories are clean and pushed.
+- **Paused (2026-12-10), resumed 2026-12-14.** The user had stepped away;
   rc.2 is out and the website's tour matches it. Next, when the user
   returns: their feedback from using rc.2, then 1.0.0 (same steps as
   rc.2: version, build number, DMG, tag, notes for the user to approve,
@@ -70,7 +134,8 @@ checked). Update the "Where things stand" section when you stop again.
   run (811fd16) is the version bump in 4c2f7af. A rerun of f069806's
   cancelled jobs was started on 2026-12-10: check
   `gh run list -R bzsqrl/Whorld-mac -L 3` when back.
-- **Branch `main`, clean and pushed** (last code commit 4c2f7af, the rc.2 version). CI
+- **Branch `main`, clean and pushed** (last code commit cc101d6, 2026-12-17;
+  the rc.2 version was 4c2f7af). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
   ce6b70f (with d024165, pushed together), 851712d, c9c0731, 18b69a9,
@@ -672,7 +737,17 @@ its settings (reading them is fine), never answer macOS permission prompts.
   `mac/renderer/HapEncoder.{h,cpp}` and `hap/HapLibraries.cpp` (HAP), tests in
   `mac/renderer/tests/test_video.mm`, command line in
   `mac/tools/whorld-render.mm`.
-- Perform Bar: `ContentView.swift` (`StripFeed`, the bar's items and tips).
+- Perform Bar: `ContentView.swift` (`StripFeed`, the bar's items;
+  `StripTips`, its text items' tips; `IcosahedronIcon`); the info area's
+  click: `ControlReveal` and `revealRow` in `Panels.swift`, the scroll in
+  `FormScroller` (`DockedPanels.swift`), `revealPlayingPatch` in
+  `AppModel+Playlist.swift`.
+- The one Tempo: `WHBeatClock.{h,mm}` (the clock, taps, `WHBeatClockRead`
+  after each `WHLinkRead` in `WHEngine.mm`); `TapTempoFeed` and
+  `TapTempoButton` in `ContentView.swift`; the Tempo row in
+  `Modulation.swift`; the two kinds in `ModRouting.swift` (`ModMap`) and
+  the engine's `Modulation.{h,cpp}`; Origin Rate in `Patch.{h,cpp}`,
+  `WhorldEngine.cpp` (`UpdateOrigin`) and `OriginRateRow` (`Panels.swift`).
 - Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
   `WHEngine.mm` (the steps, the half-second windows, the step-up
   prediction, ring trimming's place and the minimum frame rate; the cap
