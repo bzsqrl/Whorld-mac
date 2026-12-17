@@ -49,6 +49,10 @@ struct ModSources {
 
 	static bool			IsValid(int iSource) { return iSource >= 0 && iSource < SOURCES; }
 	static bool			IsTrigger(int iSource);
+	// Tempo sources (Beat, Bar ... 32-Bar, the Beat LFO, Beats), which
+	// follow the beat; the rest (Sound, Hits) are audio sources (the
+	// user's request, 2026-12-17: Audio and Tempo Modulation)
+	static bool			IsTempoSource(int iSource) { return iSource >= SRC_Beat && iSource < SOURCES; }
 	static const char*	GetTag(int iSource);	// stable name, for settings files
 	static const char*	GetName(int iSource);	// shown in the UI
 	static int			FindTag(const std::string& sTag);	// -1 if unknown
@@ -150,7 +154,12 @@ struct ModOutput {
 	double	fHue = 0;		// of the hue wheel
 	double	fOriginX = 0;	// of the view
 	double	fOriginY = 0;
-	double	fTempo = 0;		// BPM: the Tempo master property follows this (render-only); 0: the patch's
+	// the beat this frame (Mac, 2026-12-17: Origin Random jumps on it,
+	// every Patch::GetOriginBeats beats); bBeat false: none (the patch's
+	// Tempo times Origin Random)
+	bool	bBeat = false;
+	double	fBeatPos = 0;	// beats since the one
+	double	fTempo = 0;		// BPM, while bBeat
 	uint32_t	nActions = 0;	// bit (1 << ModActions::ACT_*) per action fired
 	// Oscillators locked to the beat: a frequency (Hz) above 0 means the
 	// parameter's oscillator runs at it and is at aOscCycle (cycles, 1 to 2,
@@ -171,13 +180,21 @@ class Modulator {
 public:
 	void	SetRows(const std::vector<ModRow>& aRow);	// resets each row's state
 	const std::vector<ModRow>&	GetRows() const { return m_aRow; }
-	void	SetDepth(double fDepth) { m_fDepth = fDepth; }	// scales every offset; 0 to 1
-	double	GetDepth() const { return m_fDepth; }
-	void	SetBypass(bool bBypass) { m_bBypass = bBypass; }	// no offsets, no actions
-	bool	GetBypass() const { return m_bBypass; }
-	// Tempo follows the beat (the beat tracker's or Ableton Link's): ModOutput::fTempo
-	void	SetFollowTempo(bool bFollow) { m_bFollowTempo = bFollow; }
-	bool	GetFollowTempo() const { return m_bFollowTempo; }
+	// Two kinds, each with its switch and depth (the user's request,
+	// 2026-12-17): Audio Modulation, the rows on audio sources (Sound,
+	// Hits), and Tempo Modulation, the rows on tempo sources
+	// (ModSources::IsTempoSource) and the oscillators locked to the beat.
+	// A kind off moves nothing and fires nothing; the beat still reaches
+	// ModOutput (bBeat, fBeatPos, fTempo).
+	enum { KIND_Audio, KIND_Tempo, KINDS };
+	static int	KindOf(const ModRow& row) { return ModSources::IsTempoSource(row.iSource) ? KIND_Tempo : KIND_Audio; }
+	void	SetKindOn(int nKind, bool bOn) { m_abOn[nKind] = bOn; }
+	bool	GetKindOn(int nKind) const { return m_abOn[nKind]; }
+	void	SetKindDepth(int nKind, double fDepth) { m_afDepth[nKind] = fDepth; }	// scales the kind's offsets; 0 to 1
+	double	GetKindDepth(int nKind) const { return m_afDepth[nKind]; }
+	// both kinds at once
+	void	SetDepth(double fDepth) { m_afDepth[KIND_Audio] = m_afDepth[KIND_Tempo] = fDepth; }
+	void	SetBypass(bool bBypass) { m_abOn[KIND_Audio] = m_abOn[KIND_Tempo] = !bBypass; }	// no offsets, no actions
 	// Oscillators locked to the beat; resets their state
 	void	SetSyncs(const std::vector<ModSync>& aSync);
 	const std::vector<ModSync>&	GetSyncs() const { return m_aSync; }
@@ -227,9 +244,8 @@ private:
 	std::vector<SyncState>	m_aSyncState;
 	std::vector<ModRow>	m_aRow;
 	std::vector<State>	m_aState;
-	double	m_fDepth = 1;
-	bool	m_bBypass = false;
-	bool	m_bFollowTempo = false;
+	double	m_afDepth[KINDS] = {1, 1};
+	bool	m_abOn[KINDS] = {true, true};
 
 	void	StepSyncs(const ModSources& src, double dt, ModOutput& out);
 	static double	Smooth(double fEnv, double fTarget, double dt, double fTime);

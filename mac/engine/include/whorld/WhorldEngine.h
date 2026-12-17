@@ -82,6 +82,7 @@ public:
 	// (1, 1) bottom right; values outside are clamped by the engine.
 	void	SetCursorPosition(DPoint ptNormalized);
 	void	SetSnapshotLetterbox(bool bEnable) { m_bSnapshotLetterbox = bEnable; }
+	bool	GetSnapshotLetterbox() const { return m_bSnapshotLetterbox; }	// Mac addition
 	// Ring fade (new in the Mac port, not in Windows Whorld): when the Rings
 	// limit is about to remove a ring, it fades out over its last rings
 	// (the Fade master property, 0 = off), from its own alpha to zero,
@@ -194,6 +195,10 @@ public:
 	// real time when the app misses frames. Nothing unless recording;
 	// false, reported as a recording error, if a write fails.
 	bool	RepeatMovieFrame(int nTimes);
+	// Mac addition (seamless loops, 2026-12-16): writes a frame kept from
+	// before the recording started (GetSnapshot), as its next frame.
+	// Nothing unless recording; false, reported as above, if it fails.
+	bool	WriteMovieSnapshot(const Snapshot& snapshot);
 	void	OnMoviePlay(const std::string* psPath, bool bPaused);	// null stops playback
 	void	OnMoviePause(bool bEnable);
 	void	OnMovieSeek(int64_t iFrame);
@@ -288,6 +293,10 @@ protected:
 	// effective master equals m_master and the offsets are zero, and the
 	// ported code runs exactly as before.
 	ModOutput	m_mod;			// offsets for the coming frames
+	// Origin Random on the app's Tempo (2026-12-17): the span of
+	// m_fOriginBeats beats the beat was in last frame
+	int64_t	m_iOriginSpan = 0;
+	bool	m_bOriginSpanKnown = false;
 	MASTER_PROPS	m_masterEff;	// m_master plus offsets; drawing reads this
 	double	m_aParamMod[PARAM_COUNT];	// Val offsets, in value units (clamped)
 	double	m_aGlobalMod[PARAM_COUNT];	// Global offsets, in value units (clamped)

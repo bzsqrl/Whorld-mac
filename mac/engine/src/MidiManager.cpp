@@ -235,11 +235,27 @@ void MidiManager::PushMiscTarget(int iMiscTarget, double fNormVal)
 		break;
 	case MT_ModOn:	// the app owns the modulation settings
 	case MT_ModDepth:
+	case MT_TempoModOn:	// and the Tempo (2026-12-17)
+	case MT_TempoModDepth:
+	case MT_FollowMusic:
 		{
+			// the app's kinds (ModMap.osc): 0 Audio Modulation, 1 its depth,
+			// 9 Tempo Modulation, 10 its depth, 12 Follow the Music
 			Post	post;
 			post.type = Post::MODULATION;
-			post.iVal = iMiscTarget == MT_ModOn ? 0 : 1;
-			post.fVal = iMiscTarget == MT_ModOn ? (fNormVal != 0 ? 1 : 0) : std::clamp(fNormVal, 0.0, 1.0);
+			bool	bDepth = iMiscTarget == MT_ModDepth || iMiscTarget == MT_TempoModDepth;
+			post.iVal = iMiscTarget == MT_ModOn ? 0 : iMiscTarget == MT_ModDepth ? 1
+				: iMiscTarget == MT_TempoModOn ? 9 : iMiscTarget == MT_TempoModDepth ? 10 : 12;
+			post.fVal = bDepth ? std::clamp(fNormVal, 0.0, 1.0) : (fNormVal != 0 ? 1 : 0);
+			m_sink.PostToMain(post);
+		}
+		break;
+	case MT_TapTempo:	// a tap: kind 11, on a press
+		if (fNormVal > 0) {
+			Post	post;
+			post.type = Post::MODULATION;
+			post.iVal = 11;
+			post.fVal = 1;
 			m_sink.PostToMain(post);
 		}
 		break;

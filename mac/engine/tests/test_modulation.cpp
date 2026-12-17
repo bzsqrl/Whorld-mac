@@ -505,36 +505,99 @@ TEST(HitOffsetsOnlyDelay) {
 	}
 }
 
-TEST(TempoFollowsTheBeat) {
-	// with Tempo following, the output carries the beat's tempo, and the
-	// engine's effective Tempo takes it (render-only); without, nothing
+TEST(TheBeatReachesTheOutputWhateverIsOn) {
+	// the beat goes to the engine (for Origin Random) with both kinds off
+	// too (the user's request, 2026-12-17: one Tempo, always running)
 	Modulator	m;
 	m.SetRows({});
+	m.SetBypass(true);
 	ModSources	src;
 	src.bBeat = true;
 	src.fTempo = 124;
 	src.fBeatPos = 3.2;
 	ModOutput	out;
 	m.Step(src, 1.0 / 60, out);
-	CHECK_EQ(out.fTempo, 0.0);
-	m.SetFollowTempo(true);
-	m.Step(src, 1.0 / 60, out);
+	CHECK(out.bBeat);
 	CHECK_EQ(out.fTempo, 124.0);
-	src.bBeat = false;	// no beat: the patch's tempo
+	CHECK_EQ(out.fBeatPos, 3.2);
+	src.bBeat = false;	// no beat: none
 	m.Step(src, 1.0 / 60, out);
+	CHECK(!out.bBeat);
 	CHECK_EQ(out.fTempo, 0.0);
+}
+
+TEST(AudioAndTempoKindsSwitchApart) {
+	// Audio Modulation (Sound, Hits) and Tempo Modulation (Beat ... Beats,
+	// the Beat LFO, locked oscillators), each with its switch and depth
+	CHECK(!ModSources::IsTempoSource(ModSources::SRC_Level));
+	CHECK(!ModSources::IsTempoSource(ModSources::SRC_Hats));
+	CHECK(ModSources::IsTempoSource(ModSources::SRC_Beat));
+	CHECK(ModSources::IsTempoSource(ModSources::SRC_BeatLFO));
+	CHECK(ModSources::IsTempoSource(ModSources::SRC_Beats));
+	Modulator	m;
+	ModRow	audio = MakeRow(ModSources::SRC_Level, MB::TARGET_RingSpacing, 0.5);
+	ModRow	tempo = MakeRow(ModSources::SRC_BeatLFO, MB::TARGET_LineWidth, 0.5);
+	tempo.nLfoShape = ModRow::LFO_Square;	// 1 for the first half
+	tempo.fLfoBeats = 4;
+	ModRow	lock = MakeRow(ModSources::SRC_Beat, MB::TARGET_PolySides, 0, MB::PARAM_PROP_Freq);
+	lock.fLfoBeats = 2;
+	m.SetRows({audio, tempo});
+	m.SetSyncs(ModRow::SyncsFromRows({lock}));
+	ModSources	src;
+	src.aValue[ModSources::SRC_Level] = 1;
+	src.bBeat = true;
+	src.fTempo = 120;
+	src.fBeatPos = 1;
+	ModOutput	out;
+	m.Step(src, 1.0 / 60, out);
+	CHECK_NEAR(out.aParam[MB::TARGET_RingSpacing], 0.5, 1e-12);
+	CHECK_NEAR(out.aParam[MB::TARGET_LineWidth], 0.5, 1e-12);
+	CHECK(out.aOscFreq[MB::TARGET_PolySides] > 0);
+	m.SetKindDepth(Modulator::KIND_Tempo, 0.5);	// the tempo rows' alone
+	m.Step(src, 1.0 / 60, out);
+	CHECK_NEAR(out.aParam[MB::TARGET_RingSpacing], 0.5, 1e-12);
+	CHECK_NEAR(out.aParam[MB::TARGET_LineWidth], 0.25, 1e-12);
+	m.SetKindOn(Modulator::KIND_Audio, false);	// audio off: the tempo rows still move
+	m.Step(src, 1.0 / 60, out);
+	CHECK_EQ(out.aParam[MB::TARGET_RingSpacing], 0.0);
+	CHECK_NEAR(out.aParam[MB::TARGET_LineWidth], 0.25, 1e-12);
+	CHECK(out.aOscFreq[MB::TARGET_PolySides] > 0);
+	m.SetKindOn(Modulator::KIND_Audio, true);	// tempo off: the lock and the tempo rows stop
+	m.SetKindOn(Modulator::KIND_Tempo, false);
+	m.Step(src, 1.0 / 60, out);
+	CHECK_NEAR(out.aParam[MB::TARGET_RingSpacing], 0.5, 1e-12);
+	CHECK_EQ(out.aParam[MB::TARGET_LineWidth], 0.0);
+	CHECK_EQ(out.aOscFreq[MB::TARGET_PolySides], 0.0);
+	CHECK(out.bBeat);	// the beat still goes on
+}
+
+TEST(OriginRandomJumpsOnTheBeat) {
+	// with the app's beat, Origin Random jumps as the beat enters each span
+	// of the patch's Origin beats, not at the patch's Tempo
 	auto	eng = MakeEngine();
 	Patch	p = StillPatch();
+	p.m_main.nOrgMotion = Patch::OM_RANDOM;
+	p.m_fOriginBeats = 2;
 	eng->OnSetPatch(p);
 	ModOutput	mod;
-	mod.fTempo = 124;
-	eng->SetModulation(mod);
-	RunFrames(*eng, 1);
-	CHECK_EQ(eng->GetEffectiveMaster().fTempo, 124.0);
-	CHECK_EQ(eng->GetPatch().m_master.fTempo, p.m_master.fTempo);
-	eng->SetModulation(ModOutput());
-	RunFrames(*eng, 1);
-	CHECK_EQ(eng->GetEffectiveMaster().fTempo, p.m_master.fTempo);
+	mod.bBeat = true;
+	mod.fTempo = 120;
+	auto	target = [&](double fPos) {
+		mod.fBeatPos = fPos;
+		eng->SetModulation(mod);
+		eng->OnSetOrigin(DPoint(0.5, 0.5), false);	// to see where it heads, undamped by then
+		RunFrames(*eng, 1);
+		return eng->GetOrigin();
+	};
+	DPoint	a = target(0.1);	// the first span: known, no jump
+	CHECK_NEAR(a.x, 0.5, 1e-12);
+	DPoint	b = target(1.9);	// the same span
+	CHECK_NEAR(b.x, 0.5, 1e-12);
+	CHECK_NEAR(b.y, 0.5, 1e-12);
+	DPoint	c = target(2.05);	// the next: a jump
+	CHECK(std::fabs(c.x - 0.5) > 1e-9 || std::fabs(c.y - 0.5) > 1e-9);
+	DPoint	d = target(3.5);	// the same span again
+	CHECK_NEAR(d.x, 0.5, 1e-12);
 }
 
 TEST(SyncsFollowTheBeatAndCarryOn) {

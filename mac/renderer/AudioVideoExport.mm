@@ -224,13 +224,16 @@ bool ReadModulationFile(const std::string& sPath, AudioVideoOptions& opts, std::
 		id	v = d[key];
 		return std::string([v isKindOfClass:NSString.class] ? [v UTF8String] : pszDefault);
 	};
-	opts.fDepth = std::clamp(num(file, @"depth", 1), 0.0, 1.0);
-	opts.bFollowTempo = num(file, @"followTempo", 0) != 0;
-	bool	bBypass = num(file, @"bypass", 0) != 0;
+	// Audio and Tempo Modulation (2026-12-17); an older file's one depth
+	// and bypass go to both
+	double	fDepth = std::clamp(num(file, @"depth", 1), 0.0, 1.0);
+	bool	bOn = num(file, @"bypass", 0) == 0;
+	opts.abOn[Modulator::KIND_Audio] = num(file, @"audioOn", bOn) != 0;
+	opts.abOn[Modulator::KIND_Tempo] = num(file, @"tempoOn", bOn) != 0;
+	opts.afDepth[Modulator::KIND_Audio] = std::clamp(num(file, @"audioDepth", fDepth), 0.0, 1.0);
+	opts.afDepth[Modulator::KIND_Tempo] = std::clamp(num(file, @"tempoDepth", fDepth), 0.0, 1.0);
 	opts.aRow.clear();
 	opts.aSync.clear();
-	if (bBypass)
-		return true;
 	for (NSDictionary *r in file[@"rows"]) {
 		if (![r isKindOfClass:NSDictionary.class])
 			continue;
@@ -328,8 +331,10 @@ bool ExportAudioReactiveVideo(const Patch& patch, const std::string& sAudioPath,
 	Modulator	mod;
 	mod.SetRows(opts.aRow);
 	mod.SetSyncs(opts.aSync);
-	mod.SetDepth(opts.fDepth);
-	mod.SetFollowTempo(opts.bFollowTempo);
+	for (int k = 0; k < Modulator::KINDS; k++) {
+		mod.SetKindOn(k, opts.abOn[k]);
+		mod.SetKindDepth(k, opts.afDepth[k]);
+	}
 	AudioAnalyzer	analyzer;
 	analyzer.Reset(kAudioRate);
 	analyzer.SetSettings(opts.analyzer);

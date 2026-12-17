@@ -316,11 +316,12 @@ TEST(MappingDefaultsAndNames) {
 	// 17 miscellaneous targets on Windows, plus the Mac's Hue, Rotate Hue, Invert Color,
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
-	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, and Record Movie;
+	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, Record Movie, and
+	// Tempo Modulation, Tempo Depth, Tap Tempo and Follow the Music;
 	// then the oscillators of the master properties, Hue and the globals,
 	// then every oscillator's on/off (the parameters' too)
-	CHECK_EQ(int(MB::MISC_TARGETS), 56);
-	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 56
+	CHECK_EQ(int(MB::MISC_TARGETS), 60);
+	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 60
 		+ WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT
 		+ WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_RecordMovie), std::string("Record Movie"));
@@ -331,7 +332,11 @@ TEST(MappingDefaultsAndNames) {
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_ResetBars));
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_GeometryMode), std::string("Geometry Mode"));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_GeometryMode), int(MB::TT_BOOL));
-	CHECK_EQ(MB::GetTargetName(MB::TARGET_ModDepth), std::string("Modulation Depth"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_ModDepth), std::string("Audio Depth"));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_TempoModOn), std::string("Tempo Modulation"));
+	CHECK_EQ(MB::GetTargetType(MB::TARGET_TapTempo), int(MB::TT_ACTION));
+	CHECK_EQ(MB::GetTargetType(MB::TARGET_FollowMusic), int(MB::TT_BOOL));
+	CHECK(MB::IsMacOnlyTarget(MB::TARGET_FollowMusic));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_ModOn), int(MB::TT_BOOL));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_ModDepth));
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_MarkDownbeat), std::string("Reset to 1.1"));
@@ -470,6 +475,10 @@ TEST(ModulationTargets) {
 	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 41, MB::TARGET_ModOn));
 	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 7, MB::TARGET_ModDepth));
 	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 43, MB::TARGET_ResetBars));
+	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 44, MB::TARGET_TempoModOn));
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 8, MB::TARGET_TempoModDepth));
+	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 45, MB::TARGET_TapTempo));
+	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 46, MB::TARGET_FollowMusic));
 	mgr.m_midiMaps.SetArray(maps);
 	using Post = MidiManager::Post;
 	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 40, 100));
@@ -493,6 +502,20 @@ TEST(ModulationTargets) {
 	CHECK_EQ(sink.posts[0].iVal, 1);
 	CHECK_NEAR(sink.posts[0].fVal, 1.0, 1e-12);
 	CHECK(sink.cmds.empty());
+	sink.Clear();
+	auto	post = [&](uint8_t nType, uint8_t nKey, uint8_t nVal) {
+		sink.Clear();
+		mgr.OnMidiEvent(MakeMidiMsg(nType, 0, nKey, nVal));
+		return sink.posts.empty() ? Post() : sink.posts[0];
+	};
+	CHECK_EQ(post(NOTE_ON, 44, 100).iVal, 9);	// Tempo Modulation on
+	CHECK_EQ(post(NOTE_ON, 44, 100).fVal, 1.0);
+	CHECK_EQ(post(NOTE_ON, 44, 0).fVal, 0.0);
+	CHECK_EQ(post(CONTROL, 8, 127).iVal, 10);	// its depth
+	CHECK_EQ(post(NOTE_ON, 45, 100).iVal, 11);	// a tap
+	post(NOTE_ON, 45, 0);	// its release: nothing
+	CHECK(sink.posts.empty());
+	CHECK_EQ(post(NOTE_ON, 46, 100).iVal, 12);	// Follow the Music
 	sink.Clear();
 	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 43, 100));	// Reset Bar Count, on a press
 	CHECK_EQ(sink.posts.size(), size_t(1));
@@ -752,7 +775,7 @@ TEST(MacOnlyMappingsHaveTheirOwnSection) {
 TEST(OscillatorTargets) {
 	// Mac addition (2026-12-08): one per master property, Hue and global,
 	// after every other target, each with Wave, Amp, Freq and PW
-	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_RecordMovie) + 1);
+	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_FollowMusic) + 1);
 	CHECK_EQ(int(MB::OSC_TARGETS), WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	for (int t = MB::TARGET_OSC_FIRST; t < MB::TARGET_SWITCH_FIRST; t++) {
 		CHECK(MB::IsMacOnlyTarget(t));

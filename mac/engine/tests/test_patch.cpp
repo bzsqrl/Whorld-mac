@@ -245,6 +245,32 @@ TEST(AuthorIsWrittenOnlyWhenKnown) {
 	CHECK_EQ(q.GetMasterProp(Patch::MASTER_Rings), 12.0);
 }
 
+TEST(OriginBeatsFromTheTempoOrTheFile) {
+	// Mac addition (2026-12-17): Origin Random's beats, from the patch's
+	// Tempo until set, then an OriginBeats line (Windows Whorld skips it)
+	CHECK_EQ(Patch::OriginBeatsFromTempo(120), 1.0);
+	CHECK_EQ(Patch::OriginBeatsFromTempo(100), 1.0);	// the default
+	CHECK_EQ(Patch::OriginBeatsFromTempo(40), 4.0);		// 3 beats: the nearer, as music counts, is 4
+	CHECK_EQ(Patch::OriginBeatsFromTempo(250), 0.5);
+	CHECK_EQ(Patch::OriginBeatsFromTempo(5), 16.0);		// at most 16
+	CHECK_EQ(Patch::OriginBeatsFromTempo(0), 0.0);		// none, as Tempo 0
+	Patch	p;
+	p.SetDefaults();
+	CHECK_EQ(p.m_fOriginBeats, -1.0);
+	CHECK_EQ(p.GetOriginBeats(), 1.0);
+	CHECK(WriteToString(p).find("OriginBeats") == std::string::npos);	// the Windows format
+	p.m_fOriginBeats = 0.5;
+	std::string	text = WriteToString(p);
+	CHECK(text.find("OriginBeats\t0.5\r\n") != std::string::npos);
+	Patch	q;
+	CHECK(ReadFromString(q, text));
+	CHECK_EQ(q.GetOriginBeats(), 0.5);
+	CHECK_EQ(q.GetMasterProp(Patch::MASTER_Tempo), p.GetMasterProp(Patch::MASTER_Tempo));	// kept as it was
+	CHECK_EQ(WriteToString(q), text);
+	CHECK(ReadFromString(q, Join(kDefaultPatchLines, std::size(kDefaultPatchLines), "\r\n")));
+	CHECK_EQ(q.m_fOriginBeats, -1.0);	// another patch: from its Tempo
+}
+
 TEST(BadHeaderFails) {
 	Patch	p;
 	std::string	err;

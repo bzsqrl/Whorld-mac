@@ -277,7 +277,26 @@ void WhorldEngine::UpdateOrigin()
 		}
 		break;
 	case OM_RANDOM:
-		if (m_masterEff.fTempo) {	// if non-zero tempo
+		// Mac (the user's request, 2026-12-17): with the app's beat, a jump
+		// as the beat enters each span of the patch's Origin beats, so the
+		// jumps land on the beat; without it (the tools, the tests), the
+		// patch's Tempo times them, as in Windows Whorld
+		if (m_mod.bBeat) {
+			double	fBeats = GetOriginBeats();
+			if (fBeats > 0) {
+				int64_t	iSpan = static_cast<int64_t>(std::floor(m_mod.fBeatPos / fBeats));
+				bool	bJump = m_bOriginSpanKnown && iSpan != m_iOriginSpan;
+				m_iOriginSpan = iSpan;
+				m_bOriginSpanKnown = true;
+				if (bJump) {
+					double	fRandY = RandDouble();	// y first, as below
+					double	fRandX = RandDouble();
+					DPoint	ptRand(fRandX, fRandY);
+					m_ptOriginTarget = (ptRand - 0.5) * DPoint(m_szTarget);
+				}
+			}
+		} else if (m_masterEff.fTempo) {	// if non-zero tempo
+			m_bOriginSpanKnown = false;
 			if (m_oscOrigin.IsTrigger()) {	// if origin oscillator triggered
 				// The original's DPoint ptRand(RandDouble(), RandDouble())
 				// evaluates its arguments in an unspecified order. MSVC
@@ -386,8 +405,6 @@ void WhorldEngine::ComputeModulation()
 	m_fHueMod = 0;
 	m_ptOriginMod = DPoint(0, 0);
 	m_fZoomMod = 1;
-	if (m_mod.fTempo > 0)	// the beat's tempo (Origin Random's timing), not the patch's
-		m_masterEff.fTempo = m_mod.fTempo;
 	if (!m_mod.bActive) {
 		if (m_masterEff.fZoom != m_master.fZoom && m_master.fZoom)	// a Zoom oscillator (as below)
 			m_fZoomMod = m_masterEff.fZoom / m_master.fZoom;
@@ -441,7 +458,7 @@ void WhorldEngine::UpdateModulation()
 {
 	MASTER_PROPS	prev = m_masterEff;
 	ComputeModulation();
-	bool	bModActive = m_mod.bActive || m_mod.fTempo > 0 || m_bMasterOscActive;	// or a master oscillator
+	bool	bModActive = m_mod.bActive || m_bMasterOscActive;	// or a master oscillator
 	if (bModActive || m_bModWasActive) {
 		if (Round(m_masterEff.fCopies) != Round(prev.fCopies)
 		|| (m_masterEff.fSpread != 0) != (prev.fSpread != 0))
@@ -1828,6 +1845,18 @@ bool WhorldEngine::RepeatMovieFrame(int nTimes)
 	return true;
 }
 
+// Mac addition (2026-12-16): see WhorldEngine.h
+bool WhorldEngine::WriteMovieSnapshot(const Snapshot& snapshot)
+{
+	if (!m_movie.IsWriting())
+		return true;
+	if (!m_movie.Write(snapshot)) {
+		OnMovieError(RC_MOVIE_RECORD);
+		return false;
+	}
+	return true;
+}
+
 // ported from WhorldThread.cpp CWhorldThread::OnMoviePlay
 void WhorldEngine::OnMoviePlay(const std::string* psPath, bool bPaused)
 {
@@ -1997,6 +2026,10 @@ void WhorldEngine::OnRenderCommand(const RenderCmd& cmd)
 			MidiManager::OscCmdUnpack(cmd.m_nParam, nOwner, iIndex, iProp);
 			OnSetOscProp(nOwner, iIndex, iProp, cmd.m_prop.dblVal);
 		}
+		break;
+	case RC_SET_ORIGIN_BEATS:	// Mac addition: Origin Random's beats
+		m_fOriginBeats = cmd.m_prop.dblVal;
+		m_bOriginSpanKnown = false;	// the next span, not a jump now
 		break;
 	case RC_SET_OSC_OFF:	// Mac addition: an oscillator off or on (MIDI, OSC)
 		{

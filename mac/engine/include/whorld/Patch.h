@@ -95,6 +95,19 @@ public:
 	static std::string	OscOffTag(int nOwner, int iIndex);
 	static bool	FindOscOffTag(const std::string& sTag, int& nOwner, int& iIndex);
 	static const char* const kOscOffTag;	// "OscOff"
+	// Mac addition (the user's request, 2026-12-17: one Tempo for the
+	// app): Origin Random jumps every so many beats of the app's Tempo
+	// (0.25 to 16), instead of at the patch's own Tempo. -1 until set:
+	// then it's the Tempo's (OriginBeatsFromTempo), so a patch from Windows
+	// keeps about its rhythm. Saved as an "OriginBeats" line, only when
+	// set: Windows Whorld skips the line, and drops it if it saves the
+	// patch; its Tempo line is kept as it was.
+	double		m_fOriginBeats = -1;
+	double	GetOriginBeats() const { return m_fOriginBeats >= 0 ? m_fOriginBeats : OriginBeatsFromTempo(m_master.fTempo); }
+	// the nearest of 1/4, 1/2, 1, 2, 4, 8 and 16 beats to a jump at fTempo
+	// jumps a minute, at 120 BPM (0 for none: a Tempo of 0)
+	static double	OriginBeatsFromTempo(double fTempo);
+	static const char* const kOriginBeatsTag;	// "OriginBeats"
 
 // Attributes
 	void	SetDefaults();

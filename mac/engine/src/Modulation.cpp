@@ -179,7 +179,7 @@ void Modulator::StepSyncs(const ModSources& src, double dt, ModOutput& out)
 				st.fBeatPos += dt * st.fTempo / 60;
 			fShown = GlidePosition(st.glide, st.fBeatPos, dt * st.fTempo / 60, st.fBeatPos, sync.fBeats, false);	// (still easing)
 		}
-		if (!st.bKnown || m_bBypass)
+		if (!st.bKnown || !m_abOn[KIND_Tempo])	// locked to the beat: Tempo Modulation's
 			continue;
 		double	fCycle = fShown / sync.fBeats + sync.fPhase;
 		double	fFreq = st.fTempo / 60 / sync.fBeats;
@@ -275,8 +275,11 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 	out.Clear();
 	if (dt > 0)
 		m_fTime += dt;
-	if (m_bFollowTempo && !m_bBypass && src.bBeat && src.fTempo > 0)
+	if (src.bBeat && src.fTempo > 0) {	// the beat, whatever's on
+		out.bBeat = true;
+		out.fBeatPos = src.fBeatPos;
 		out.fTempo = src.fTempo;
+	}
 	StepSyncs(src, dt, out);
 	for (size_t iRow = 0; iRow < m_aRow.size(); iRow++) {
 		const ModRow&	row = m_aRow[iRow];
@@ -368,14 +371,15 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 				bFire = bAbove && !st.bAbove;
 				st.bAbove = bAbove;
 			}
-			if (bFire && !m_bBypass)
+			if (bFire && m_abOn[KindOf(row)])
 				out.nActions |= 1u << row.iAction;
 			continue;
 		}
-		if (!ModRow::IsModulatable(row.iTarget, row.iProp) || m_bBypass)
+		int	nKind = KindOf(row);
+		if (!ModRow::IsModulatable(row.iTarget, row.iProp) || !m_abOn[nKind])
 			continue;
 		out.bActive = true;
-		double	fOffset = (row.bCentered ? st.fLevel - 0.5 : st.fLevel) * row.fAmount * m_fDepth;
+		double	fOffset = (row.bCentered ? st.fLevel - 0.5 : st.fLevel) * row.fAmount * m_afDepth[nKind];
 		if (row.iTarget < MappingBase::PARAM_COUNT) {	// rows on one target add up
 			if (row.iProp == MappingBase::PARAM_PROP_Global)
 				out.aGlobal[row.iTarget] += fOffset;

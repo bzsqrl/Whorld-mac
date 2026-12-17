@@ -41,8 +41,9 @@ struct AudioVideoOptions {
 	// modulation, as the live Modulator's
 	std::vector<ModRow>	aRow;
 	std::vector<ModSync>	aSync;
-	double	fDepth = 1;
-	bool	bFollowTempo = false;
+	// Audio and Tempo Modulation's switches and depths (Modulator::KIND_*)
+	bool	abOn[2] = {true, true};
+	double	afDepth[2] = {1, 1};
 	AudioAnalyzer::Settings	analyzer;
 	// the beat: 0, the beat tracker's (from the music); otherwise this
 	// tempo, with a beat on fDownbeat
@@ -56,9 +57,10 @@ struct AudioVideoOptions {
 	int		iPatch = -1;
 };
 
-// Reads a modulation file as the Modulation window exports it (JSON: depth,
-// bypass, followTempo, rows, syncs) into the options' modulation. Rows and
-// syncs this build doesn't know are skipped; bypass leaves no rows. Rows on
+// Reads a modulation file as the Modulation window exports it (JSON:
+// audioOn, tempoOn, audioDepth, tempoDepth, rows, syncs; before 2026-12-17,
+// one depth and bypass for both) into the options' modulation. Rows and
+// syncs this build doesn't know are skipped. Rows on
 // a parameter's Frequency (ModRow::IsOscillatorLock) add to the syncs.
 bool ReadModulationFile(const std::string& sPath, AudioVideoOptions& opts, std::string* pError = nullptr);
 

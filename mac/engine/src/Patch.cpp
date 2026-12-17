@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -87,6 +88,7 @@ void Patch::SetDefaults()
 	m_master = m_masterDefault;
 	m_main = m_mainDefault;
 	m_sAuthor.clear();	// Mac addition
+	m_fOriginBeats = -1;	// Mac addition: from the Tempo
 	std::fill(std::begin(m_aMasterOsc), std::end(m_aMasterOsc), m_oscDefault);	// Mac addition
 	std::fill(std::begin(m_aGlobalOsc), std::end(m_aGlobalOsc), m_oscDefault);
 	m_oscHue = m_oscDefault;
@@ -325,6 +327,8 @@ void Patch::MergeGeometry(const Patch& src, const GeometryMask& mask)
 				m_aGlobalOsc[iParam] = src.m_aGlobalOsc[iParam];
 		}
 	}
+	if (mask.abMaster[MASTER_Tempo])	// Mac: Origin Random's beats go with the Tempo it replaces
+		m_fOriginBeats = src.m_fOriginBeats;
 	for (int i = 0; i < MASTER_COUNT; i++) {
 		if (mask.abMaster[i]) {
 			m_master.a[i] = src.m_master.a[i];
@@ -430,6 +434,15 @@ std::string Patch::MainToString(int iProp, const VARIANT_PROP& prop)
 
 const char* const Patch::kAuthorTag = "Author";
 const char* const Patch::kOscOffTag = "OscOff";
+const char* const Patch::kOriginBeatsTag = "OriginBeats";
+
+double Patch::OriginBeatsFromTempo(double fTempo)
+{
+	if (!(fTempo > 0))
+		return 0;	// no jumps, as the Tempo of 0 had
+	double	fLog = std::round(std::log2(120 / fTempo));	// the nearest, as music counts
+	return std::exp2(std::clamp(fLog, -2.0, 4.0));
+}
 
 // An author as one line: tabs and line breaks become spaces, runs of spaces
 // one, and the ends are trimmed.
@@ -486,6 +499,12 @@ bool Patch::ParseLine(std::string sLine)
 			if (FindOscOffTag(sTag, nOwner, iIndex))
 				SetOscOff(nOwner, iIndex, true);
 		}
+		return true;
+	}
+	if (sName == kOriginBeatsTag) {	// Mac addition: Origin Random's beats
+		double	f = -1;
+		if (std::sscanf(sArg.c_str(), "%lf", &f) == 1 && f >= 0 && f <= 64)
+			m_fOriginBeats = f;
 		return true;
 	}
 	if (sName == kAuthorTag) {	// Mac addition: the rest of the line, trimmed
@@ -576,6 +595,12 @@ bool Patch::Write(std::ostream& out) const
 		if (MapParamToGlobal(i) >= 0 && m_aGlobalOsc[i].bOff) sOff += '\t' + OscOffTag(OSC_Global, i);
 	if (!sOff.empty())
 		out << kOscOffTag << sOff << kNewline;
+	// OriginBeats, a Mac addition like Author: written only when set
+	if (m_fOriginBeats >= 0) {
+		char	sz[32];
+		std::snprintf(sz, sizeof(sz), "%g", m_fOriginBeats);
+		out << kOriginBeatsTag << '\t' << sz << kNewline;
+	}
 	std::string	sAuthor = AuthorForFile(m_sAuthor);
 	if (!sAuthor.empty())
 		out << kAuthorTag << '\t' << sAuthor << kNewline;

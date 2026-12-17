@@ -138,6 +138,14 @@ MAPPINGDEF_MISC_TARGET(Pad16,			ACTION)
 MAPPINGDEF_MISC_TARGET(XRay,			BOOL)
 // Record Movie started (with the last options) and stopped: the app's (PORT_PLAN Phase 10.4)
 MAPPINGDEF_MISC_TARGET(RecordMovie,		BOOL)
+// one Tempo (the user's request, 2026-12-17): Tempo Modulation (the rows on
+// Beat, Bars and the Beat LFO, the oscillators locked to the beat) on and
+// off and its depth (ModOn and ModDepth are Audio Modulation's), a tap of
+// Tap Tempo, and the Tempo following the music or not (Manual); the app's
+MAPPINGDEF_MISC_TARGET(TempoModOn,		BOOL)
+MAPPINGDEF_MISC_TARGET(TempoModDepth,	RANGE)
+MAPPINGDEF_MISC_TARGET(TapTempo,		ACTION)
+MAPPINGDEF_MISC_TARGET(FollowMusic,		BOOL)
 
 #undef MAPPINGDEF_MISC_TARGET
 #endif // MAPPINGDEF_MISC_TARGET
