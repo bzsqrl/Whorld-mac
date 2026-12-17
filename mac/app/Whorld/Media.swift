@@ -555,6 +555,7 @@ extension AppModel {
 		var opts = MovieExportOptions.video(ms)
 		opts.hasSound = Self.soundURL(of: movie) != nil
 		opts.loopInfo = MovieExportOptions.loopInfo(of: movie, frameCount: ms.frameCount, frameRate: ms.frameRate)
+		if opts.loopInfo == nil { opts.loop = false }	// a seamless loop from the In point, if chosen
 		if movie == playingMovieURL, movieIn != nil || movieOut != nil {	// between the in and out points
 			opts.allFrames = false
 			opts.start = movieIn ?? 0
@@ -644,6 +645,7 @@ extension AppModel {
 		var opts = MovieExportOptions.video(ms)
 		opts.hasSound = Self.soundURL(of: movie) != nil
 		opts.loopInfo = MovieExportOptions.loopInfo(of: movie, frameCount: ms.frameCount, frameRate: ms.frameRate)
+		if opts.loopInfo == nil { opts.loop = false }
 		let folder = exportFolder
 		let a = NSAlert()
 		a.messageText = "Export “\(movie.deletingPathExtension().lastPathComponent)” as a video?"
@@ -686,18 +688,19 @@ extension AppModel {
 		o.loopInfo = MovieExportOptions.loopInfo(of: job.movie, frameCount: o.frameCount, frameRate: o.frameRate)
 		var (start, end) = o.range
 		var total = o.videoFrames(start, end)	// at its frame rate (Phase 10.4)
-		var fade: Int64 = 0, duration = 0.0
-		if o.makesLoop, let info = o.loopInfo {	// a seamless loop (2026-11-29): all of it
-			(start, end) = (0, max(o.frameCount - 1, 0))
-			fade = info.crossfade
-			duration = info.seconds
-			total = o.loopVideoFrames(info)
+		var fade: Int64 = 0, duration = 0.0, first = start
+		if o.makesLoop, let c = o.loopClip {	// a seamless loop (2026-11-29; 2026-12-16 any movie, any fade)
+			fade = o.fadeFrames
+			(start, end, first) = (c.first - fade, c.last, c.first)
+			duration = c.seconds
+			total = o.loopVideoFrames(c)
 		}
 		movieExportProgress = (0, total)
 		let sound = o.soundFile(for: job.movie)	// the movie's (10.3), or music (10.4)
 		var soundStart = sound?.start ?? -1
-		if soundStart < 0, !o.makesLoop, let info = o.loopInfo, o.frameRate > 0 {	// a loop recording's sound starts after its lead-in
-			soundStart = max(Double(start - info.crossfade) / Double(o.frameRate), 0)
+		if soundStart < 0, o.frameRate > 0 {	// the movie's own, at the video's first frame
+			let offset = o.loopInfo.map { $0.soundFromLead ? 0 : $0.crossfade } ?? 0	// an older loop recording's starts after its lead-in
+			soundStart = max(Double(first - offset) / Double(o.frameRate), 0)	// with the sound before it, it fades too
 		}
 		engine.exportMovieFile(job.movie.path, toVideo: job.output.path, sound: sound?.path, soundStart: soundStart,
 			crossfade: fade, duration: duration, pcm: o.makesLoop || o.uncompressedSound,
@@ -724,6 +727,7 @@ extension AppModel {
 						if let sound = Self.soundURL(of: job.movie) {	// and its sound
 							try? FileManager.default.trashItem(at: sound, resultingItemURL: nil)
 						}
+						try? FileManager.default.trashItem(at: MovieExportOptions.loopURL(of: job.movie), resultingItemURL: nil)	// and its loop
 					}
 				}
 				if self.videoExportQueue.isEmpty {
@@ -759,6 +763,11 @@ extension AppModel {
 		open.allowedContentTypes = [.audio]
 		guard open.runModal() == .OK, let audio = open.url else { return }
 		var opts = AudioVideoExportOptions.load()
+		// the beat starts as it is live: Follow the Music finds it in the file, Manual
+		// sets the Tempo (2026-12-17); either can be changed here before the export
+		let clock = WHBeatClock.shared
+		opts.setTempo = !clock.followsMusic
+		if opts.setTempo { opts.tempo = (clock.tempo * 10).rounded() / 10 }
 		let viewSize = engine.viewSize
 		let host = NSHostingView(rootView: AccessoryState(opts, onChange: { opts = $0 }) {
 			AudioVideoExportView(options: $0, viewSize: viewSize)
@@ -791,10 +800,12 @@ extension AppModel {
 		o.rangeDb = d.double(forKey: AudioSettings.rangeKey)
 		o.autoLevel = d.bool(forKey: AudioSettings.autoLevelKey)
 		o.hitThreshold = d.double(forKey: AudioSettings.hitThresholdKey)
-		o.rows = map.bypass ? [] : map.rows.map { $0.engineRow() }
+		o.rows = map.rows.map { $0.engineRow() }
 		o.syncs = []	// the rows' Frequency targets become syncs in the engine
-		o.depth = map.depth
-		o.followTempo = map.followTempo
+		o.audioOn = map.audioOn	// Audio and Tempo Modulation (2026-12-17)
+		o.tempoOn = map.tempoOn
+		o.audioDepth = map.audioDepth
+		o.tempoDepth = map.tempoDepth
 		o.playlistIndex = playingPatch
 		movieExportProgress = (0, 1)
 		engine.exportAudioVideo(toPath: url.path, audio: audio.path, options: o,
@@ -992,7 +1003,7 @@ struct NoTypeSelect: NSViewRepresentable {
 		return deleteActions.object(forKey: t)?.run
 	}
 
-	func makeNSView(context: Context) -> NSView { NSView() }
+	func makeNSView(context: Context) -> NSView { PassThroughView() }
 
 	func updateNSView(_ view: NSView, context: Context) {
 		let onDelete = onDelete
@@ -1024,7 +1035,7 @@ struct NoTypeSelect: NSViewRepresentable {
 /// whenever the pane's width changes), and the table scrolls sideways only
 /// when even the minimums don't fit. Put it as the table's background.
 struct FitColumns: NSViewRepresentable {
-	final class Probe: NSView {
+	final class Probe: PassThroughView {
 		private weak var table: NSTableView?
 		private var observer: Any?
 		private var lastWidth: CGFloat = -1
@@ -1337,6 +1348,7 @@ struct AudioVideoExportView: View {
 				TextField("For (s)", value: $options.preroll, format: .number)
 			}
 			Toggle("Set the tempo (instead of finding the beat)", isOn: $options.setTempo)
+				.hoverTip("Starts as the Tempo is live: off while it follows the music, on at the Tempo while it's Manual.")
 			if options.setTempo {
 				TextField("Tempo (BPM)", value: $options.tempo, format: .number)
 			}
@@ -1391,22 +1403,58 @@ struct MovieExportOptions {
 	var musicPath = ""
 	var musicStart = 0.0	// seconds into the music at the first frame
 	var outRate = 0.0	// Phase 10.4: the video's frame rate, below the movie's; 0: the movie's
-	/// Seamless loops (2026-11-29): a loop recording's end faded into its
-	/// lead-in, the video exactly its sound's length (an app setting)
+	/// Seamless loops (2026-11-29; any movie, sound or none, 2026-12-16):
+	/// the video's last loopFade seconds fade into the frames (and sound)
+	/// just before its first, so its end leads into its start. Its first
+	/// is a loop recording's start (after its lead-in), or the In point;
+	/// the video keeps its length. On for loop recordings unless turned off
+	/// (an app setting); off for other movies until chosen.
 	var loop = true
+	var loopFade = 2.0	// seconds, up to the frames before the start, and the video's length
 	/// the movie's loop, if it's a loop recording (one of them, for a batch)
 	var loopInfo: LoopInfo?
 	/// uncompressed sound (always for a loop: AAC pads its ends)
 	var uncompressedSound = false
-	/// a loop recording, found from its sound: the sound is exactly the
-	/// loop, from the downbeat; the frames before it the lead-in recorded
-	/// for its end to fade into
+	/// a loop recording: the frames before its start, kept for its end to
+	/// fade into (its Name.loop file; before 2026-12-16, found from its
+	/// sound, which was exactly the loop, from the downbeat)
 	struct LoopInfo {
-		let crossfade: Int64	// frames
-		let seconds: Double	// the loop's exact length
+		let crossfade: Int64	// the lead-in's frames
+		let seconds: Double	// the loop's exact length (0: its frames')
+		var soundFromLead = true	// its sound starts at the lead-in (false: at the loop's start)
 	}
-	/// the export makes a seamless loop: on, a loop recording, its own sound
-	var makesLoop: Bool { loop && loopInfo != nil && sound == .movie && hasSound }
+	/// the frames a seamless loop shows: first to last, faded into up to
+	/// maxFade seconds before first; exactly `seconds` long (0: its frames')
+	struct LoopClip {
+		let first: Int64
+		let last: Int64
+		let seconds: Double
+		let maxFade: Double
+	}
+	/// the loop this export can make, if there are frames before its start
+	var loopClip: LoopClip? {
+		guard frameRate > 0, frameCount > 2 else { return nil }
+		let lead = loopInfo?.crossfade ?? 0
+		var first = lead, last = frameCount - 1, seconds = loopInfo?.seconds ?? 0
+		if !allFrames && !batch && showsRange {	// from the In point (a loop recording's 0: its start)
+			let (s, e) = range
+			if s != 0 || loopInfo == nil { first = s }
+			last = e
+			if first != lead || last != frameCount - 1 { seconds = 0 }
+		}
+		guard first > 0, last > first else { return nil }
+		let maxFade = Double(min(first, last - first + 1)) / Double(frameRate)
+		guard maxFade * Double(frameRate) >= 2 else { return nil }
+		return LoopClip(first: first, last: last, seconds: seconds, maxFade: maxFade)
+	}
+	/// the fade's frames, as long as it can be
+	var fadeFrames: Int64 {
+		guard let c = loopClip else { return 0 }
+		let n = Int64((min(loopFade, c.maxFade) * Double(frameRate)).rounded())
+		return min(n, c.first, c.last - c.first + 1)
+	}
+	/// the export makes a seamless loop
+	var makesLoop: Bool { loop && fadeFrames >= 2 }
 	var start: Int64 = 0
 	var end: Int64
 	let frameCount: Int64
@@ -1438,27 +1486,51 @@ struct MovieExportOptions {
 		o.musicStart = d.double(forKey: "Video_fMusicStart")
 		o.outRate = d.double(forKey: "Video_fFrameRate")
 		o.loop = d.object(forKey: "Video_bLoop") as? Bool ?? true
+		if d.double(forKey: "Video_fLoopFade") > 0 { o.loopFade = d.double(forKey: "Video_fLoopFade") }
 		o.uncompressedSound = d.bool(forKey: "Video_bUncompressedSound")
 		return o
 	}
 
-	/// A loop recording's loop (Record Movie's Seamless loop): its sound
-	/// shorter than its frames by the lead-in; nil for any other movie
+	/// A loop recording's Name.loop (2026-12-16), beside it as its sound is
+	nonisolated static func loopURL(of movie: URL) -> URL {
+		movie.deletingPathExtension().appendingPathExtension("loop")
+	}
+
+	/// Writes a loop recording's Name.loop: its lead-in's frames, and its
+	/// loop's exact length (0: its frames')
+	static func writeLoopFile(of movie: URL, lead: Int64, seconds: Double) {
+		let info: [String: Any] = ["format": "Whorld seamless loop", "version": 1, "leadFrames": lead, "loopSeconds": seconds]
+		if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
+			try? data.write(to: loopURL(of: movie))
+		}
+	}
+
+	/// A loop recording's loop (Record Movie's Seamless loop): its Name.loop,
+	/// or, recorded before 2026-12-16, its sound shorter than its frames by
+	/// the lead-in; nil for any other movie
 	nonisolated static func loopInfo(of movie: URL, frameCount: Int64, frameRate: Float) -> LoopInfo? {
+		if let data = try? Data(contentsOf: loopURL(of: movie)),
+			let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+			let lead = (d["leadFrames"] as? NSNumber)?.int64Value, lead >= 2, lead < frameCount - 1 {
+			var seconds = (d["loopSeconds"] as? NSNumber)?.doubleValue ?? 0
+			if frameRate <= 0 || seconds * Double(frameRate) > Double(frameCount - lead) + 1 { seconds = 0 }	// stopped early: its frames
+			return LoopInfo(crossfade: lead, seconds: seconds)
+		}
 		guard frameRate > 0, let wav = AppModel.soundURL(of: movie),
 			let file = try? AVAudioFile(forReading: wav), file.fileFormat.sampleRate > 0 else { return nil }
 		let seconds = Double(file.length) / file.fileFormat.sampleRate
 		let loopFrames = Int64((seconds * Double(frameRate)).rounded())
 		let lead = frameCount - loopFrames
-		return lead >= 2 && loopFrames >= 2 ? LoopInfo(crossfade: lead, seconds: seconds) : nil
+		return lead >= 2 && loopFrames >= 2 ? LoopInfo(crossfade: lead, seconds: seconds, soundFromLead: false) : nil
 	}
 
 	/// a loop's video frames, as ExportMovieVideo counts them
-	func loopVideoFrames(_ info: LoopInfo) -> Int64 {
+	func loopVideoFrames(_ c: LoopClip) -> Int64 {
 		let rate = Double(frameRate)
 		let r = effectiveRate > 0 ? effectiveRate : rate
-		let loopFrames = frameCount - info.crossfade
-		let fit = Int64((info.seconds * r - 1e-9).rounded(.up))
+		let loopFrames = c.last - c.first + 1
+		guard c.seconds > 0 else { return max(Int64((Double(loopFrames) / (rate / r) + 1e-9).rounded(.down)), 1) }
+		let fit = Int64((c.seconds * r - 1e-9).rounded(.up))
 		let have = Int64((Double(loopFrames - 1) / (rate / r) + 1e-9).rounded(.down)) + 1
 		return max(min(fit, have), 1)
 	}
@@ -1498,7 +1570,8 @@ struct MovieExportOptions {
 		d.set(musicPath, forKey: "Video_sMusicPath")
 		d.set(musicStart, forKey: "Video_fMusicStart")
 		d.set(outRate, forKey: "Video_fFrameRate")
-		d.set(loop, forKey: "Video_bLoop")
+		if loopInfo != nil || batch { d.set(loop, forKey: "Video_bLoop") }	// for loop recordings: other movies' starts off
+		d.set(loopFade, forKey: "Video_fLoopFade")
 		d.set(uncompressedSound, forKey: "Video_bUncompressedSound")
 	}
 
@@ -1516,6 +1589,7 @@ struct MovieExportOptions {
 		o.musicStart = musicStart
 		o.outRate = outRate
 		o.loop = loop
+		o.loopFade = loopFade
 		o.uncompressedSound = uncompressedSound
 		return o
 	}
@@ -1628,11 +1702,39 @@ struct MovieExportRows: View {
 						.disabled(options.makesLoop)
 						.help("Linear PCM, not AAC: larger, but exact to the sample, with no padding at its ends")
 				}
-				if let info = options.loopInfo, options.sound == .movie, options.hasSound {	// a loop recording (2026-11-29)
-					Toggle(options.batch ? "Seamless loops, for loop recordings" :
-						String(format: "Seamless loop: fade the last %lld frames (%.2f s) into the lead-in", info.crossfade, Double(info.crossfade) / Double(max(options.frameRate, 1))),
-						isOn: $options.loop)
-						.help("The movie was recorded as a seamless loop: the video starts on the downbeat, its end fades into the lead-in recorded before it, and it's exactly the bars long, so it loops without a jump or a stumble")
+				if options.batch {	// seamless loops (2026-11-29; any fade, 2026-12-16)
+					if options.loopInfo != nil {
+						LabeledContent("Seamless loops") {
+							HStack(spacing: 8) {
+								Toggle("For loop recordings", isOn: $options.loop)
+								SecondsField(value: $options.loopFade, presets: RecordOptions.loopPresets, max: RecordOptions.loopMax)
+									.disabled(!options.loop)
+								Text("crossfade")
+							}
+						}
+						.help("Each loop recording's end fades into the seconds recorded before its start (as long as it has), so it loops without a jump; the video keeps its length")
+					}
+				} else if options.showsRange {
+					if let clip = options.loopClip {
+						LabeledContent("Seamless loop") {
+							HStack(spacing: 8) {
+								Toggle("Seamless loop", isOn: $options.loop)
+									.labelsHidden()
+								SecondsField(value: Binding(get: { min(options.loopFade, clip.maxFade) }, set: { options.loopFade = $0 }),
+									presets: RecordOptions.loopPresets, max: clip.maxFade)
+									.disabled(!options.loop)
+								Text(String(format: "crossfade, up to %.2f s", clip.maxFade))
+									.foregroundStyle(options.loop ? .primary : .secondary)
+							}
+						}
+						.help(options.loopInfo != nil
+							? "The video's end fades into the seconds recorded before its start, picture and sound, so it loops without a jump; the video keeps its length"
+							: "The video's end fades into the seconds before the In point, picture and sound, so it loops without a jump; the video keeps its length")
+					} else {
+						Text("Seamless loop: export from an In point after the start (or record with Record Movie's Seamless loop), so there's something before the start for the end to fade into.")
+							.font(.caption).foregroundStyle(.secondary)
+							.fixedSize(horizontal: false, vertical: true)
+					}
 				}
 				if options.sound == .music {
 					LabeledContent("Music") {
@@ -1652,10 +1754,10 @@ struct MovieExportRows: View {
 					}
 				}
 			}
-			if !options.batch && options.showsRange && !options.makesLoop {	// a loop is all of it
+			if !options.batch && options.showsRange {	// a loop's from the In point too (2026-12-16)
 				Toggle("All \(options.frameCount) frames (\(time(options.frameCount)))", isOn: $options.allFrames)
 			}
-			if !options.allFrames && !options.batch && options.showsRange && !options.makesLoop {
+			if !options.allFrames && !options.batch && options.showsRange {
 				LabeledContent("Frames") {	// a set width, so the options fit their dialog (Phase 10.4)
 					HStack(spacing: 6) {
 						TextField("Start frame", value: $options.start, format: .number.grouping(.never))
@@ -2046,7 +2148,7 @@ struct PlaylistPanel: View {
 				playSelected()
 				return .handled
 			}
-			.background(PlayingRowScroller(row: model.playingPatch, plays: model.patchPlays))
+			.background(PlayingRowScroller(row: model.playingPatch, plays: model.patchPlays, reveals: model.playingReveals))
 			// a letter doesn't jump to a patch; Delete removes the selected
 			// ones from the playlist (not Image > Clear)
 			.background(NoTypeSelect(onDelete: { model.deletePatches() }))
@@ -2194,20 +2296,24 @@ struct PlaylistPanel: View {
 private struct PlayingRowScroller: NSViewRepresentable {
 	let row: Int
 	let plays: Int
+	let reveals: Int	// shown by hand (AppModel.revealPlayingPatch)
 
 	final class Coordinator {
 		var plays: Int?
+		var reveals: Int?
 	}
 
 	func makeCoordinator() -> Coordinator { Coordinator() }
-	func makeNSView(context: Context) -> NSView { NSView() }
+	func makeNSView(context: Context) -> NSView { PassThroughView() }
 
 	func updateNSView(_ view: NSView, context: Context) {
 		let c = context.coordinator
-		guard c.plays != plays else { return }
+		let revealed = c.reveals != nil && c.reveals != reveals
+		c.reveals = reveals
+		guard c.plays != plays || revealed else { return }
 		let first = c.plays == nil	// the panel just appeared: no load to follow
 		c.plays = plays
-		guard !first, row >= 0 else { return }
+		guard !first || revealed, row >= 0 else { return }
 		DispatchQueue.main.async {	// once the table has the new rows
 			guard let table = Self.table(covering: view), row < table.numberOfRows,
 				let scroll = table.enclosingScrollView else { return }
@@ -2305,7 +2411,7 @@ struct AutoAdvanceControls: View {
 			.labelsHidden()
 			.fixedSize()
 			.accessibilityLabel("Auto Advance unit")
-			.hoverTip("Count in seconds, or in beats or bars of the music's beat (with an audio input, or Ableton Link). Without a beat it counts at the last tempo heard, or 120 BPM.")
+			.hoverTip("Count in seconds, or in beats or bars of the Tempo: the music's or Ableton Link's beat, or tapped or typed.")
 		}
 	}
 
@@ -2426,11 +2532,17 @@ struct AutoAdvanceButton: NSViewRepresentable {
 		func update() {
 			var image = NSImage(systemSymbolName: running ? "stop.fill" : "play.fill",
 				accessibilityDescription: running ? "Stop" : "Play")
-			if strip { image = image?.withSymbolConfiguration(.init(scale: .small)) }
+			// on the Perform Bar, the size of the bar's other icons (the
+			// user's request, 2026-12-16)
+			var config: NSImage.SymbolConfiguration? = strip ? .init(pointSize: 12, weight: .medium) : nil
 			// Stop in the accent color in the Playlist panel too, as on the
 			// Perform Bar (the user's request, 2026-11-24): a bordered
 			// button ignores contentTintColor, so the symbol carries it
-			if running { image = image?.withSymbolConfiguration(.init(paletteColors: [Theme.accent])) }
+			if running {
+				let color = NSImage.SymbolConfiguration(paletteColors: [Theme.accent])
+				config = config?.applying(color) ?? color
+			}
+			if let config { image = image?.withSymbolConfiguration(config) }
 			self.image = image
 			contentTintColor = running ? Theme.accent : strip && isEnabled ? .labelColor : nil
 			if running, timer == nil {
@@ -2456,8 +2568,8 @@ struct AutoAdvanceButton: NSViewRepresentable {
 			let beats = unit != .seconds
 			let follow = !beats || f.boolValue
 			let how = !beats ? "" : follow
-				? String(format: " Following the beat, %.0f BPM.", tempo)
-				: String(format: " No beat now: counting at %.0f BPM until there is one.", tempo)
+				? String(format: " On the Tempo's beat, %.0f BPM.", tempo)
+				: String(format: " No beat now (Ableton Link stopped): counting at %.0f BPM until there is one.", tempo)
 			let tip = running
 				? "Stop playing through the playlist. Each patch plays \(unit.describe(length)), then the next; after the last, the first again.\(how)"
 				: "Play through the playlist: \(unit.describe(length)) each, then the next, round and round. A patch played by hand starts its count afresh."

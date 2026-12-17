@@ -231,7 +231,7 @@ struct ModSyncSetting: Codable, Identifiable, Equatable {
 	}
 }
 
-/// The routing rows, depth and bypass: a setting (Modulation_v1), applied to
+/// The routing rows, and Audio and Tempo Modulation's switches and depths: a setting (Modulation_v1), applied to
 /// the engine whenever it changes.
 @MainActor
 @Observable
@@ -239,18 +239,25 @@ final class ModMap {
 	static let shared = ModMap()
 	private static let defaultsKey = "Modulation_v1"
 
+	/// Audio Modulation (rows on Sound and Hits) and Tempo Modulation (rows
+	/// on Beat, Bars and the Beat LFO, and Frequency rows), each on or off
+	/// with its depth (the user's request, 2026-12-17; one depth and one
+	/// switch, "bypass", before: an older file's go to both)
 	struct File: Codable {
-		var version = 1
-		var depth = 1.0
-		var bypass = false
-		var followTempo = false	// Tempo follows the beat (render-only)
+		var version = 2
+		var audioOn = true
+		var tempoOn = true
+		var audioDepth = 1.0
+		var tempoDepth = 1.0
 		var rows: [ModRowSetting] = []
 		var syncs: [ModSyncSetting] = []	// oscillators locked to the beat
 
-		init(depth: Double = 1, bypass: Bool = false, followTempo: Bool = false, rows: [ModRowSetting] = [], syncs: [ModSyncSetting] = []) {
-			self.depth = depth
-			self.bypass = bypass
-			self.followTempo = followTempo
+		init(audioOn: Bool = true, tempoOn: Bool = true, audioDepth: Double = 1, tempoDepth: Double = 1,
+			rows: [ModRowSetting] = [], syncs: [ModSyncSetting] = []) {
+			self.audioOn = audioOn
+			self.tempoOn = tempoOn
+			self.audioDepth = audioDepth
+			self.tempoDepth = tempoDepth
 			self.rows = rows
 			self.syncs = syncs
 		}
@@ -258,21 +265,25 @@ final class ModMap {
 		init(from decoder: Decoder) throws {	// missing fields read as defaults
 			let c = try decoder.container(keyedBy: CodingKeys.self)
 			version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
-			depth = (try? c.decodeIfPresent(Double.self, forKey: .depth)) ?? 1
-			bypass = (try? c.decodeIfPresent(Bool.self, forKey: .bypass)) ?? false
-			followTempo = (try? c.decodeIfPresent(Bool.self, forKey: .followTempo)) ?? false
+			let depth = (try? c.decodeIfPresent(Double.self, forKey: .depth)) ?? 1	// before 2026-12-17
+			let on = !((try? c.decodeIfPresent(Bool.self, forKey: .bypass)) ?? false)
+			audioOn = (try? c.decodeIfPresent(Bool.self, forKey: .audioOn)) ?? on
+			tempoOn = (try? c.decodeIfPresent(Bool.self, forKey: .tempoOn)) ?? on
+			audioDepth = (try? c.decodeIfPresent(Double.self, forKey: .audioDepth)) ?? depth
+			tempoDepth = (try? c.decodeIfPresent(Double.self, forKey: .tempoDepth)) ?? depth
 			rows = (try? c.decodeIfPresent([ModRowSetting].self, forKey: .rows)) ?? []
 			syncs = (try? c.decodeIfPresent([ModSyncSetting].self, forKey: .syncs)) ?? []
 		}
 
-		enum CodingKeys: String, CodingKey { case version, depth, bypass, followTempo, rows, syncs }
+		enum CodingKeys: String, CodingKey { case version, depth, bypass, audioOn, tempoOn, audioDepth, tempoDepth, rows, syncs }
 
 		func encode(to encoder: Encoder) throws {	// syncs are read (older files), never written
 			var c = encoder.container(keyedBy: CodingKeys.self)
 			try c.encode(version, forKey: .version)
-			try c.encode(depth, forKey: .depth)
-			try c.encode(bypass, forKey: .bypass)
-			try c.encode(followTempo, forKey: .followTempo)
+			try c.encode(audioOn, forKey: .audioOn)
+			try c.encode(tempoOn, forKey: .tempoOn)
+			try c.encode(audioDepth, forKey: .audioDepth)
+			try c.encode(tempoDepth, forKey: .tempoDepth)
 			try c.encode(rows, forKey: .rows)
 		}
 
@@ -281,26 +292,43 @@ final class ModMap {
 	}
 
 	var rows: [ModRowSetting] { didSet { changed() } }
-	var depth: Double { didSet { changed() } }	// 0 to 1, scales every row
-	var bypass: Bool {	// off: the patches as they are
-		didSet {
-			changed()
-			if bypass != oldValue {
-				// Audio > Audio Modulation's check mark; only then, since a bump
-				// redraws the menus and panels, too much for every step of a slider
-				AppModel.shared.changes.main.bump()
-			}
-		}
-	}
-	var followTempo: Bool { didSet { changed() } }	// Tempo follows the beat
+	var audioDepth: Double { didSet { changed() } }	// 0 to 1, scales the audio rows
+	var tempoDepth: Double { didSet { changed() } }	// 0 to 1, scales the tempo rows
+	/// Audio Modulation: the rows on Sound and Hits (off: they move nothing)
+	var audioOn: Bool { didSet { if audioOn != oldValue { switched() } } }
+	/// Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the
+	/// oscillators locked to the beat. The Tempo runs either way.
+	var tempoOn: Bool { didSet { if tempoOn != oldValue { switched() } } }
+	/// both off: the patches as they are
+	var allOff: Bool { !audioOn && !tempoOn }
 
-	/// Audio modulation on or off, from the switch, the menu, the Perform
-	/// Bar, MIDI or OSC (not a load). Turned on, with Audio > Reset to 1.1
-	/// When Turned On, it's Reset to 1.1 too: the next beat is 1.1 (the
-	/// user's request, 2026-12-09)
-	func switchOn(_ on: Bool) {
-		let wasOn = !bypass
-		bypass = !on
+	private func switched() {
+		changed()
+		// the Audio menu's check marks; only then, since a bump redraws the
+		// menus and panels, too much for every step of a slider
+		AppModel.shared.changes.main.bump()
+	}
+
+	/// a row's kind: Tempo Modulation's (a tempo source, or a Frequency
+	/// row, which locks an oscillator to the beat), else Audio Modulation's
+	static func isTempo(_ r: ModRowSetting) -> Bool {
+		r.isOscillator || WHModRow.isTempoSource(r.source)
+	}
+	/// whether a row's kind is on
+	func kindOn(_ r: ModRowSetting) -> Bool { Self.isTempo(r) ? tempoOn : audioOn }
+
+	/// Audio Modulation on or off, from the switch, the menu, the Perform
+	/// Bar, MIDI or OSC (not a load)
+	func switchAudio(_ on: Bool) {
+		audioOn = on
+	}
+
+	/// Tempo Modulation on or off, as switchAudio. Turned on, with Audio >
+	/// Reset to 1.1 When Turned On, it's Reset to 1.1 too: the next beat is
+	/// 1.1 (the user's request, 2026-12-09, for the one switch then)
+	func switchTempo(_ on: Bool) {
+		let wasOn = tempoOn
+		tempoOn = on
 		if on && !wasOn && UserDefaults.standard.bool(forKey: AudioSettings.resetOnKey) {
 			Self.markDownbeat()
 		}
@@ -309,26 +337,26 @@ final class ModMap {
 	var notice: String?
 	@ObservationIgnored private weak var engine: WHEngine?
 
-	/// Edit > Undo for the rows, Depth and Tempo follows the beat (the
-	/// user's request, 2026-11-25); not the on/off switch, a live control
+	/// Edit > Undo for the rows and the depths (the user's request,
+	/// 2026-11-25); not the switches, live controls
 	struct UndoState: Equatable {
 		var rows: [ModRowSetting]
-		var depth: Double
-		var followTempo: Bool
+		var audioDepth: Double
+		var tempoDepth: Double
 	}
 	@ObservationIgnored private lazy var undo = AppModel.SnapshotUndo<UndoState>(
-		read: { [unowned self] in UndoState(rows: self.rows, depth: self.depth, followTempo: self.followTempo) },
+		read: { [unowned self] in UndoState(rows: self.rows, audioDepth: self.audioDepth, tempoDepth: self.tempoDepth) },
 		write: { [unowned self] s in
 			self.rows = s.rows
-			self.depth = s.depth
-			self.followTempo = s.followTempo
+			self.audioDepth = s.audioDepth
+			self.tempoDepth = s.tempoDepth
 		},
 		describe: { old, new in Self.describe(old, new) })
 
 	/// what changed, to name the undo step and to tell one edit from the next
 	private static func describe(_ old: UndoState, _ new: UndoState) -> (key: String, title: String) {
 		if old.rows == new.rows {
-			return old.depth != new.depth ? ("mod depth", "Modulation Depth") : ("mod tempo", "Tempo Follows the Beat")
+			return old.audioDepth != new.audioDepth ? ("mod depth", "Audio Depth") : ("mod tempo depth", "Tempo Depth")
 		}
 		let a = old.rows, b = new.rows
 		if a.map(\.id) == b.map(\.id), let i = a.indices.first(where: { a[$0] != b[$0] }),
@@ -353,17 +381,18 @@ final class ModMap {
 		// a new install starts with modulation off (the user's request,
 		// 2026-11-23): its starting rows ran on the internal tempo with no
 		// audio, moving the first patch on its own; the rows are there for
-		// the switch (Audio > Audio Modulation)
-		var f = File(bypass: true, rows: Self.standard)
+		// the switches (Audio > Audio Modulation, Tempo Modulation)
+		var f = File(audioOn: false, tempoOn: false, rows: Self.standard)
 		if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
 			let saved = try? JSONDecoder().decode(File.self, from: data) {
 			f = saved
 		}
 		rows = f.allRows
-		depth = f.depth
-		bypass = f.bypass
-		followTempo = f.followTempo
-		if !f.syncs.isEmpty, let data = try? JSONEncoder().encode(file) {	// saved as rows from now on
+		audioOn = f.audioOn
+		tempoOn = f.tempoOn
+		audioDepth = f.audioDepth
+		tempoDepth = f.tempoDepth
+		if !f.syncs.isEmpty || f.version < 2, let data = try? JSONEncoder().encode(file) {	// saved as rows, in this form, from now on
 			UserDefaults.standard.set(data, forKey: Self.defaultsKey)
 		}
 		undo.start()
@@ -400,7 +429,7 @@ final class ModMap {
 		]
 	}()
 
-	var file: File { File(depth: depth, bypass: bypass, followTempo: followTempo, rows: rows) }
+	var file: File { File(audioOn: audioOn, tempoOn: tempoOn, audioDepth: audioDepth, tempoDepth: tempoDepth, rows: rows) }
 
 	/// sends the rows to the engine (and from now on, each change)
 	func attach(_ engine: WHEngine) {
@@ -447,14 +476,14 @@ final class ModMap {
 		// rows it doesn't know (from a newer Whorld) do nothing
 		// (Frequency rows lock oscillators: the engine makes them syncs)
 		engine?.setModulationRows(rows.map { $0.engineRow() }, syncs: [],
-			depth: depth, bypass: bypass, followTempo: followTempo)
+			audioOn: audioOn, tempoOn: tempoOn, audioDepth: audioDepth, tempoDepth: tempoDepth)
 	}
 
 	func restoreDefaults() {
 		undo.batch("Restore Modulation Defaults") {
 			rows = Self.standard
-			depth = 1
-			followTempo = false	// the switch stays as it is
+			audioDepth = 1	// the switches stay as they are
+			tempoDepth = 1
 		}
 		notice = nil
 	}
@@ -492,10 +521,11 @@ final class ModMap {
 		let skipped = all.count - known.count
 		undo.batch("Import Modulation") {
 			rows = known
-			depth = min(max(f.depth, 0), 1)
-			followTempo = f.followTempo
+			audioDepth = min(max(f.audioDepth, 0), 1)
+			tempoDepth = min(max(f.tempoDepth, 0), 1)
 		}
-		bypass = f.bypass
+		audioOn = f.audioOn
+		tempoOn = f.tempoOn
 		notice = skipped > 0 ? "\(skipped) row\(skipped == 1 ? "" : "s") skipped: from a newer Whorld, with a source, control or parameter this one doesn't have." : nil
 	}
 
@@ -538,10 +568,20 @@ final class ModMap {
 			Self.nudge(beats: [-1, 1, -4, 4][kind - 4])
 		} else if kind == 8 {
 			Self.shiftHalfBeat()
-		} else if kind == 0 {
-			switchOn(value < 0 ? bypass : value != 0)
-		} else {
-			undo.unrecorded { depth = min(max(value, 0), 1) }	// remote control (MIDI, OSC): no undo step
+		} else if kind == 0 {	// Audio Modulation (a negative value flips it)
+			switchAudio(value < 0 ? !audioOn : value != 0)
+		} else if kind == 1 {
+			undo.unrecorded { audioDepth = min(max(value, 0), 1) }	// remote control (MIDI, OSC): no undo step
+		} else if kind == 9 {	// Tempo Modulation (2026-12-17)
+			switchTempo(value < 0 ? !tempoOn : value != 0)
+		} else if kind == 10 {
+			undo.unrecorded { tempoDepth = min(max(value, 0), 1) }
+		} else if kind == 11 {	// a tap
+			TapTempoFeed.shared.tap()
+		} else if kind == 12 {	// Follow the Music
+			TapTempoFeed.shared.setFollow(value < 0 ? !WHBeatClock.shared.followsMusic : value != 0)
+		} else if kind == 13 {	// the Tempo, BPM (MIDI and OSC's Tempo, Master's until 2026-12-17)
+			TapTempoFeed.shared.set(value)
 		}
 	}
 
@@ -552,6 +592,8 @@ final class ModMap {
 	static func nudge(beats: Int) {
 		if WHLink.shared.drivesBeat {
 			WHLink.shared.nudgeBars(beats > 0 ? max(beats / 4, 1) : min(beats / 4, -1))
+		} else if WHBeatClock.shared.drivesBeat {	// Tap Tempo's clock (2026-12-17)
+			WHBeatClock.shared.nudgeBeats(beats)
 		} else {
 			WHAudioInput.shared.nudgeBeats(beats)
 		}
@@ -561,7 +603,9 @@ final class ModMap {
 	/// off-beats. Not while Ableton Link drives the beat (the session's beat
 	/// is right by definition).
 	static func shiftHalfBeat() {
-		if !WHLink.shared.drivesBeat {
+		if WHBeatClock.shared.drivesBeat {
+			WHBeatClock.shared.shiftHalfBeats(1)
+		} else if !WHLink.shared.drivesBeat {
 			WHAudioInput.shared.shiftHalfBeat()
 		}
 	}
@@ -570,7 +614,9 @@ final class ModMap {
 	/// as nudge moves it by beats (the user's request, 2026-11-19). Not
 	/// while Ableton Link drives the beat, as shiftHalfBeat.
 	static func shiftHalfBeats(_ halves: Int) {
-		if !WHLink.shared.drivesBeat {
+		if WHBeatClock.shared.drivesBeat {
+			WHBeatClock.shared.shiftHalfBeats(halves)
+		} else if !WHLink.shared.drivesBeat {
 			WHAudioInput.shared.shiftHalfBeats(halves)
 		}
 	}
@@ -580,6 +626,8 @@ final class ModMap {
 	static func markDownbeat() {
 		if WHLink.shared.drivesBeat {
 			WHLink.shared.markDownbeat()
+		} else if WHBeatClock.shared.drivesBeat {
+			WHBeatClock.shared.markDownbeat()
 		} else {
 			WHAudioInput.shared.markDownbeat()
 		}
@@ -590,6 +638,8 @@ final class ModMap {
 	static func resetBars() {
 		if WHLink.shared.drivesBeat {
 			WHLink.shared.resetBars()
+		} else if WHBeatClock.shared.drivesBeat {
+			WHBeatClock.shared.resetBars()
 		} else {
 			WHAudioInput.shared.resetBars()
 		}

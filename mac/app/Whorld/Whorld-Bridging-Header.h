@@ -12,3 +12,4 @@
 #import "WHEngine.h"
 #import "WHAudioInput.h"
 #import "WHLink.h"
+#import "WHBeatClock.h"

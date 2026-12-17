@@ -15,7 +15,8 @@
 // stays. On every picture view (docked, detached, full screen, any
 // display), never in Syphon or exports, which take the frames themselves.
 // Four lines: the readout (the last control changed and its value, with the
-// Key Map key if a key changed it, kept until the next change), the patch and Auto Advance, the
+// Key Map key if a key changed it, kept until the next change; greyed while
+// that control does nothing, as the panels grey it), the patch and Auto Advance, the
 // performance, and the audio with any states on. Sized to the picture, so
 // it reads from a distance on a projector.
 
@@ -75,19 +76,23 @@ final class InfoOverlay {
 
 	// MARK: What it says
 
-	static func lines() -> [(text: String, warn: Bool)] {
+	static func lines() -> [OverlayView.Line] {
 		let m = AppModel.shared
 		let e = m.engine
 		let feed = StripFeed.shared
-		var out: [(String, Bool)] = []
+		var out: [OverlayView.Line] = []
 
 		// 1: the last control changed, with the Key Map key that changed it
 		// (to learn the map; the readout records it as it's set), kept until
 		// another change; the patch's name before any
 		if feed.readoutFull.isEmpty {
-			out.append((m.title, false))
+			out.append(.init(m.title))
 		} else {
-			out.append((feed.readoutKey.map { "\($0) · \(feed.readoutFull)" } ?? feed.readoutFull, false))
+			// greyed while the control does nothing now (Shear with its
+			// Curve at 0, say), checked on each update, so it lights again
+			// when the other control lets it work (the user's request, 2026-12-16)
+			let inert = feed.readoutControl.flatMap { ControlDependencies(model: m).readout($0) } != nil
+			out.append(.init(feed.readoutKey.map { "\($0) · \(feed.readoutFull)" } ?? feed.readoutFull, dimmed: inert))
 		}
 
 		// 2: the patch's place, and when Auto Advance moves on
@@ -105,8 +110,8 @@ final class InfoOverlay {
 			case .bars: patch += String(format: " · next in %.1f bars", left)
 			}
 		}
-		out.append((patch, false))
-		if let cue = m.cueLine { out.append((cue, false)) }	// the cue (AppModel+Cue.swift)
+		out.append(.init(patch))
+		if let cue = m.cueLine { out.append(.init(cue)) }	// the cue (AppModel+Cue.swift)
 
 		// 3: performance, orange while refreshes are missed
 		var perf = String(format: "%.0f fps · %ld missed", e.framesPerSecond, e.missedFrames)
@@ -115,21 +120,17 @@ final class InfoOverlay {
 		if m.autoQuality, !e.autoQualityStatus.isEmpty, e.autoQualityStatus != "auto: as set" {
 			perf += " · " + e.autoQualityStatus
 		}
-		out.append((perf, e.missedFrames > 0))
+		out.append(.init(perf, warn: e.missedFrames > 0))
 
 		// 4: the audio, and any states that are on
-		var audio: String
-		if ModMap.shared.bypass {
-			audio = "Mod off"
-		} else {
-			let r = WHAudioInput.shared.reading()
-			if r.beatLocked.boolValue {
-				audio = String(format: "Mod on · %.1f BPM", r.tempo)
-				if r.beatInBar >= 0 { audio += String(format: " · bar %d · beat %d", r.barInPhrase + 1, r.beatInBar + 1) }
-			} else {
-				audio = r.level > 0 ? "Mod on · finding the beat" : "Mod on"
-			}
-		}
+		// Audio and Tempo Modulation, and the Tempo: who sets it, and where
+		// the count is (2026-12-17)
+		let map = ModMap.shared, clock = WHBeatClock.shared
+		var audio = (map.audioOn ? "Audio on" : "Audio off") + " · " + (map.tempoOn ? "Tempo on" : "Tempo off")
+		audio += String(format: " · %.1f BPM", clock.tempo)
+		audio += WHLink.shared.drivesBeat ? " Link" : clock.following ? " heard" : clock.followsMusic ? "" : " Manual"
+		let place = StripFeed.shared.beat.place
+		if !place.isEmpty { audio += " · " + place }
 		var tags: [String] = []
 		if e.blackout { tags.append("BLACKOUT") }
 		if e.paused { tags.append("PAUSED") }
@@ -137,7 +138,7 @@ final class InfoOverlay {
 		if e.xray { tags.append("XRAY") }
 		if m.syphonState == 2 { tags.append("SYPHON") }
 		if !tags.isEmpty { audio += " · " + tags.joined(separator: " · ") }
-		out.append((audio, false))
+		out.append(.init(audio))
 		return out
 	}
 }
@@ -145,9 +146,19 @@ final class InfoOverlay {
 /// The overlay on one picture view: lines on a translucent plate, bottom
 /// left, its text sized to the picture; clicks and swipes pass through
 final class OverlayView: NSView {
-	var lines: [(text: String, warn: Bool)] = [] {
+	struct Line: Equatable {
+		var text: String
+		var warn = false	// orange (frames missed)
+		var dimmed = false	// grey: the control does nothing now
+		init(_ text: String, warn: Bool = false, dimmed: Bool = false) {
+			self.text = text
+			self.warn = warn
+			self.dimmed = dimmed
+		}
+	}
+	var lines: [Line] = [] {
 		didSet {
-			if lines.map(\.text) != oldValue.map(\.text) || lines.map(\.warn) != oldValue.map(\.warn) { needsDisplay = true }
+			if lines != oldValue { needsDisplay = true }
 		}
 	}
 
@@ -163,7 +174,9 @@ final class OverlayView: NSView {
 		let texts = lines.enumerated().map { i, l in
 			NSAttributedString(string: l.text, attributes: [
 				.font: i == 0 ? big : font,
-				.foregroundColor: l.warn ? Theme.warning : (i == 0 ? NSColor.white : NSColor(white: 1, alpha: 0.82)),
+				.foregroundColor: l.warn ? Theme.warning
+					: l.dimmed ? NSColor(white: 1, alpha: 0.38)	// as a panel's dimmed control
+					: (i == 0 ? NSColor.white : NSColor(white: 1, alpha: 0.82)),
 			])
 		}
 		let pad = size * 0.7, gap = size * 0.25

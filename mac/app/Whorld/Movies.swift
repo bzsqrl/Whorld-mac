@@ -179,6 +179,10 @@ final class MovieBrowserStore: ObservableObject {
 				if let wav = AppModel.soundURL(of: url) {
 					try FileManager.default.trashItem(at: wav, resultingItemURL: nil)
 				}
+				let loop = MovieExportOptions.loopURL(of: url)	// a loop recording's (2026-12-16)
+				if FileManager.default.fileExists(atPath: loop.path) {
+					try FileManager.default.trashItem(at: loop, resultingItemURL: nil)
+				}
 			} catch {
 				failed.append(url.lastPathComponent)
 			}

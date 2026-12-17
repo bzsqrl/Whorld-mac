@@ -175,7 +175,7 @@ enum OriginChoice: CaseIterable {
 		case .center: "Origin Center (⌘−): the rings' center in the middle of the picture"
 		case .park: "Origin Park (⇧⌘−): the origin stays where it is"
 		case .drag: "Origin Drag (⌘=): the origin follows the mouse"
-		case .random: "Origin Random (⇧⌘=): the origin jumps in time with Tempo"
+		case .random: "Origin Random (⇧⌘=): the origin jumps on the beat, at Master > Origin Rate"
 		}
 	}
 
@@ -208,11 +208,28 @@ struct PropIcon: View {
 	var size: CGFloat = 14
 
 	var body: some View {
-		Canvas { ctx, sz in
-			Self.draw(kind, in: &ctx, scale: sz.width / 16)
+		Group {
+			if let name = Self.symbol(kind) {
+				Image(systemName: name).font(.system(size: size * 0.92, weight: .medium))
+			} else {
+				Canvas { ctx, sz in
+					Self.draw(kind, in: &ctx, scale: sz.width / 16)
+				}
+			}
 		}
 		.frame(width: size, height: size)
 		.accessibilityHidden(true)
+	}
+
+	/// the icons that are system symbols (the user's choices, 2026-12-16):
+	/// Clear an eraser (a struck-through ring read as "disabled"), Origin
+	/// Center a dot in the frame (a dot in a ring looked like Record)
+	private static func symbol(_ kind: Kind) -> String? {
+		switch kind {
+		case .item(.clear): "eraser"
+		case .origin(.center): "dot.viewfinder"
+		default: nil
+		}
 	}
 
 	private static let line = StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
@@ -251,16 +268,9 @@ struct PropIcon: View {
 				with: .foreground, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [1.4, 1.8]))
 			stroke(Path { p in p.move(to: CGPoint(x: 5.8, y: 4)); p.addLine(to: CGPoint(x: 2.6, y: 8)); p.addLine(to: CGPoint(x: 5.8, y: 12)) })
 			stroke(Path { p in p.move(to: CGPoint(x: 10.2, y: 4)); p.addLine(to: CGPoint(x: 13.4, y: 8)); p.addLine(to: CGPoint(x: 10.2, y: 12)) })
-		case .item(.convex):	// a pentagon bulging outward
-			let pts = corners(6)
-			var p = Path()
-			p.move(to: pts[0])
-			for k in 0..<5 {
-				let a = pts[k], b = pts[(k + 1) % 5]
-				let mx: CGFloat = (a.x + b.x) / 2, my: CGFloat = (a.y + b.y) / 2
-				p.addQuadCurve(to: b, control: CGPoint(x: mx + (mx - 8) * 0.28, y: my + (my - 8.4) * 0.28))
-			}
-			stroke(p)
+		case .item(.convex):	// rings sitting on one another, the smallest in front, filled (the
+			// user's choice, 2026-12-16: a bulging pentagon looked like Outline)
+			stroke(circle(8, 8, 6.2)); stroke(circle(8, 10, 4.2)); fill(circle(8, 12, 2.2))
 		case .item(.reverse):	// growth turned inward
 			stroke(Path { p in
 				p.move(to: CGPoint(x: 1.8, y: 8)); p.addLine(to: CGPoint(x: 6.2, y: 8))
@@ -302,9 +312,7 @@ struct PropIcon: View {
 		case .item(.pause):	// two bars
 			fill(Path(roundedRect: CGRect(x: 4, y: 3, width: 2.8, height: 10), cornerRadius: 1))
 			fill(Path(roundedRect: CGRect(x: 9.2, y: 3, width: 2.8, height: 10), cornerRadius: 1))
-		case .item(.clear):	// an empty picture: a ring struck through
-			stroke(circle(8, 8, 5.4))
-			stroke(Path { p in p.move(to: CGPoint(x: 3.4, y: 12.6)); p.addLine(to: CGPoint(x: 12.6, y: 3.4)) })
+		case .item(.clear): break	// a symbol (PropIcon.symbol)
 		case .item(.zoomCenter):	// cross hairs
 			stroke(circle(8, 8, 4.4))
 			stroke(Path { p in
@@ -314,7 +322,7 @@ struct PropIcon: View {
 			})
 		case .item(.antialiasing):	// a smooth line
 			stroke(Path { p in p.move(to: CGPoint(x: 2.6, y: 13.4)); p.addCurve(to: CGPoint(x: 13.4, y: 2.6), control1: CGPoint(x: 7, y: 12), control2: CGPoint(x: 9, y: 5)) })
-		case .origin(.center): stroke(circle(8, 8, 5.6)); fill(circle(8, 8, 1.5))
+		case .origin(.center): break	// a symbol (PropIcon.symbol)
 		case .origin(.drag):	// a pointer
 			stroke(Path { p in
 				p.move(to: CGPoint(x: 4, y: 2.6)); p.addLine(to: CGPoint(x: 12.4, y: 8.2)); p.addLine(to: CGPoint(x: 8.8, y: 9.1))
@@ -659,6 +667,10 @@ private struct PropertiesStripContent: View {
 			chip(.randomPhase)
 			chip(.pause)
 			chip(.clear)
+			// Image > Blackout, right of Clear (the user's request, 2026-12-17)
+			divider
+			BlackoutButton(chip: true)
+				.midiLearnable("Blackout")	// MIDI Learn mode
 			Spacer(minLength: 0).barFiller()
 		}
 		.padding(.horizontal, 8)

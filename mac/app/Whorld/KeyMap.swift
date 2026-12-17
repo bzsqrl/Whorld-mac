@@ -470,7 +470,7 @@ final class ViewAnchor {
 	struct Probe: NSViewRepresentable {
 		let anchor: ViewAnchor
 		func makeNSView(context: Context) -> NSView {
-			let v = NSView()
+			let v = PassThroughView()	// a place to point at, never in the way
 			anchor.view = v
 			return v
 		}
@@ -600,8 +600,8 @@ enum KeyAction: String, CaseIterable {
 		case .originRandom: m.toggleOriginRandom()
 		case .audioModulation:
 			let map = ModMap.shared
-			map.switchOn(map.bypass)
-			StripFeed.shared.setReadout("Audio Modulation  " + (map.bypass ? "Off" : "On"))
+			map.switchAudio(!map.audioOn)
+			StripFeed.shared.setReadout("Audio Modulation  " + (map.audioOn ? "On" : "Off"))
 		case .snapshotPrevious: m.snapshotPrev()
 		case .snapshotNext: m.snapshotNext()
 		case .clear:

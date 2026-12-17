@@ -362,11 +362,11 @@ final class OutputKeys {
 		return pointerOverOutput()
 	}
 
-	/// the pointer is over a picture (WHRenderView), or the swipe pad standing
-	/// for it, in the topmost window under it
+	/// the pointer is over a picture (WHRenderView), the swipe pad standing
+	/// for it, or the Perform Bar (2026-12-16), in the topmost window under it
 	private static func pointerOverOutput() -> Bool { outputViewUnderPointer() != nil }
 
-	/// that picture or swipe pad
+	/// that picture or swipe pad (the bar's window's, over the bar)
 	static func outputViewUnderPointer() -> NSView? {
 		let p = NSEvent.mouseLocation
 		var n = NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: 0)
@@ -379,7 +379,7 @@ final class OutputKeys {
 			if view is WHRenderView || view is SwipePadView { return view }
 			v = view.superview
 		}
-		return nil
+		return PerformBarAreaView.under(p, in: w)?.output
 	}
 }
 

@@ -193,6 +193,8 @@ typedef struct {
 + (NSString *)sourceName:(NSString *)tag;
 + (NSString *)actionName:(NSString *)tag;
 + (BOOL)isTriggerSource:(NSString *)tag;
+/// Beat, Bar ... 32-Bar, the Beat LFO, Beats: Tempo Modulation's (2026-12-17)
++ (BOOL)isTempoSource:(NSString *)tag;
 /// whether a modulation can move this mapping target and column
 + (BOOL)isModulatableTarget:(NSInteger)target prop:(NSInteger)prop;
 @end
@@ -249,8 +251,10 @@ typedef struct {
 // modulation
 @property (nonatomic, copy) NSArray<WHModRow *> *rows;
 @property (nonatomic, copy) NSArray<WHModSync *> *syncs;
-@property (nonatomic) double depth;
-@property (nonatomic) BOOL followTempo;
+@property (nonatomic) BOOL audioOn;		// Audio and Tempo Modulation (2026-12-17)
+@property (nonatomic) BOOL tempoOn;
+@property (nonatomic) double audioDepth;
+@property (nonatomic) double tempoDepth;
 @property (nonatomic) NSInteger playlistIndex;	// where Next and Previous Patch start; -1: none
 @end
 
@@ -315,6 +319,9 @@ typedef struct {
 @property (nonatomic) double hue;
 @property (nonatomic) BOOL invertColor;
 - (void)setOriginMotion:(WHOriginMotion)motion;
+/// Origin Random's beats (Mac, 2026-12-17: Patch::GetOriginBeats): a jump
+/// every so many beats of the app's Tempo; the patch's own, or its Tempo's
+@property (nonatomic) double originBeats;
 // CWhorldDoc::SetZoom: sets the master zoom and zooms, optionally damped
 - (void)setZoom:(double)zoom damping:(BOOL)damping;
 // snapshot letterbox option (COptions m_Snapshot_bLetterbox)
@@ -329,7 +336,10 @@ typedef struct {
 // render thread each frame with the audio input's analysis (WHAudioInput),
 // as render-only offsets that never change the patch. No rows: none.
 // Syncs lock parameters' oscillators to the beat (the tracker's or Link's).
-- (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs depth:(double)depth bypass:(BOOL)bypass followTempo:(BOOL)followTempo;
+// Audio Modulation (rows on Sound and Hits) and Tempo Modulation (rows on
+// Beat, Bars and the Beat LFO; the locks) each on or off, with its depth
+// (the user's request, 2026-12-17)
+- (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs audioOn:(BOOL)audioOn tempoOn:(BOOL)tempoOn audioDepth:(double)audioDepth tempoDepth:(double)tempoDepth;
 /// each row's level after its curve, 0 to 1, as of the last frame (meters)
 @property (nonatomic, readonly) NSArray<NSNumber *> *modulationLevels;
 /// actions the rows fired (bits, 1 << whorld::ModActions::ACT_*), on the main thread
@@ -512,8 +522,17 @@ typedef struct {
 // before the downbeat (a seamless loop's lead-in, which its end fades
 // into), and has sound exactly the beats long from the downbeat.
 // recordMovieToPath:nil calls off one still waiting.
+// preRoll (seamless loops, 2026-12-16): it begins with the frames kept
+// from before its start (loopPreRoll), its sound from as long before; the
+// frame count and length don't count them.
 - (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds
-	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo;
+	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo preRoll:(BOOL)preRoll;
+// seconds of frames kept while not recording, for a loop's lead-in (0: none)
+@property double loopPreRoll;
+// the recording's frames from before its start (preRoll)
+@property (readonly) int64_t recordPreRollFrames;
+// its exact length after them, if in beats (0: its frames')
+@property (readonly) double recordLoopSeconds;
 // the recording's frames: the loop's (0 if not in beats), its lead-in's,
 // and in all (0: until stopped)
 @property (readonly) int64_t recordLoopFrames;

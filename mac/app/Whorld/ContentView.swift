@@ -25,6 +25,7 @@ struct ContentView: View {
 /// edit after a save) redraws just this, not the workspace.
 private struct DocumentTitle: ViewModifier {
 	@EnvironmentObject private var model: AppModel
+	@ObservedObject private var named = NamedLayouts.shared	// the layout's name is in it
 
 	func body(content: Content) -> some View {
 		content.navigationTitle(model.windowTitle)
@@ -64,13 +65,20 @@ struct OutputView: View {
 			// 2026-11-21; at the top before). Detached, it's on the pad,
 			// where you are (the picture may be full screen on another
 			// display), not with the picture.
+			// The Properties row, the patch's, next to the picture, and the
+			// bar's main row, Whorld's, below it at the bottom edge, where it
+			// stays whether the row shows or not (the user's request,
+			// 2026-12-16; the row was under the bar before)
 			if model.showStats && (pad || !model.layout.layout.detached) {
-				Divider()
-				StatsStrip()
-				if model.showPropsBar {	// View > Show Properties in Perform Bar
+				VStack(spacing: 0) {
+					if model.showPropsBar {	// View > Show Properties in Perform Bar
+						Divider()
+						PropertiesStrip()
+					}
 					Divider()
-					PropertiesStrip()
+					StatsStrip()
 				}
+				.background(PerformBarArea())	// its keys and swipes are the picture's (2026-12-16)
 			}
 		}
 			.onDrop(of: panelDrop == nil ? [.fileURL] : [.fileURL, .whorldPanel],
@@ -171,6 +179,85 @@ final class SwipePadView: NSView {
 	override func rightMouseDown(with event: NSEvent) {
 		if AppModel.shared.resetHeldKeyControl() { return }
 		super.rightMouseDown(with: event)
+	}
+}
+
+/// A view that's only there to watch (a window, a table, focus) and never
+/// takes a click or a scroll: behind a panel, an ordinary view would take
+/// the swipes meant for the table over it (2026-12-16: the Modulation
+/// table couldn't be scrolled, its swipes going to such a view)
+class PassThroughView: NSView {
+	override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The Perform Bar's area (the user's request, 2026-12-16): the keys and
+/// swipes that work over the picture work over the bar too, so a hand
+/// near the controls needn't move to the picture. OutputKeys counts the
+/// pointer over it as over the picture; scrolling over it zooms or moves a
+/// held key's control, as over the swipe pad (not over a number box, which
+/// takes its own swipes), and a right-click or two-finger tap with a key
+/// held puts that key's control back (without one, the buttons have theirs).
+/// A view behind the bar that takes no clicks: only its frame counts.
+struct PerformBarArea: NSViewRepresentable {
+	func makeNSView(context: Context) -> PerformBarAreaView { PerformBarAreaView() }
+	func updateNSView(_ view: PerformBarAreaView, context: Context) {}
+}
+
+final class PerformBarAreaView: NSView {
+	private static var views = NSHashTable<PerformBarAreaView>.weakObjects()
+	private static var monitor: Any?
+
+	override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+	override func viewDidMoveToWindow() {
+		super.viewDidMoveToWindow()
+		Self.views.add(self)
+		Self.install()
+	}
+
+	/// the bar under the screen point, in that window
+	static func under(_ screenPoint: NSPoint, in window: NSWindow) -> PerformBarAreaView? {
+		let p = window.convertPoint(fromScreen: screenPoint)
+		return views.allObjects.first { $0.window === window && !$0.isHiddenOrHasHiddenAncestor
+			&& $0.convert($0.bounds, to: nil).contains(p) }
+	}
+
+	/// the picture, or the swipe pad standing for it, in the bar's window
+	/// (the cheat sheet goes over it)
+	var output: NSView? {
+		func find(_ v: NSView) -> NSView? {
+			if v is WHRenderView || v is SwipePadView { return v }
+			for s in v.subviews { if let f = find(s) { return f } }
+			return nil
+		}
+		return window?.contentView.flatMap(find)
+	}
+
+	private static func install() {
+		guard monitor == nil else { return }
+		monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .rightMouseDown]) { e in
+			guard let w = e.window, NSApp.modalWindow == nil, under(NSEvent.mouseLocation, in: w) != nil,
+				let content = w.contentView else { return e }
+			if e.type == .rightMouseDown {	// with a key held, its control back; else the button's own
+				return MainActor.assumeIsolated { AppModel.shared.outputKeys.heldTarget != nil && AppModel.shared.resetHeldKeyControl() } ? nil : e
+			}
+			var v = content.hitTest(content.convert(e.locationInWindow, from: nil))
+			while let view = v {	// a number box's own swipes
+				if view is NSTextField || view is NSScrollView { return e }
+				v = view.superview
+			}
+			// as SwipePadView's
+			let shift = e.modifierFlags.contains(.shift)
+			let delta = e.scrollingDeltaY != 0 ? e.scrollingDeltaY : (shift ? e.scrollingDeltaX : 0)
+			let notches = e.hasPreciseScrollingDeltas ? delta / 10 : delta
+			if notches != 0 {
+				MainActor.assumeIsolated {
+					AppModel.shared.wheel(notches: Double(notches), shift: shift, momentum: e.momentumPhase != [],
+						inverted: e.isDirectionInvertedFromDevice, trackpad: e.hasPreciseScrollingDeltas)
+				}
+			}
+			return nil
+		}
 	}
 }
 
@@ -358,15 +445,25 @@ private struct StatsStripContent: View {
 
 	var body: some View {
 		// narrowing, items hide in this order (the user's choice, 2026-11-24):
-		// the readout (shrinking first), fps, Auto · Res, the tempo,
-		// Full / Geom, Syp, Detach, Mod, full screen; never Blackout, the
+		// the readout (shrinking first), fps, Q (Automatic quality), the
+		// tempo, Geometry, Record and Syphon, Detach, Modulation, full
+		// screen; never Blackout, the
 		// patch's place or Play
 		PriorityBar(spacing: 8) {
-			// Image > Blackout, at the far left (the user's request, 2026-11-21)
-			BlackoutButton()
-				.layoutPriority(2)
-				.midiLearnable("Blackout")	// MIDI Learn mode
-			BarRule()
+			// Image > Blackout: on the Properties row, right of Clear (the
+			// user's request, 2026-12-17); here at the far left only while
+			// that row is hidden, so it's never out of reach
+			if !model.showPropsBar {
+				BlackoutButton()
+					.layoutPriority(2)
+					.midiLearnable("Blackout")	// MIDI Learn mode
+				BarRule()
+			}
+			// Automatic quality, a Q (the user's request, 2026-12-16: the
+			// Render quality menu left the bar for Settings > Performance),
+			// left of the frame rate (2026-12-17)
+			AutoQualityToggle(feed: StripFeed.shared.autoTag)
+				.barRank(3)
 			// the live text is AppKit, redrawn by StripFeed: a SwiftUI layout
 			// pass every second (or every swipe) would drop the panes' tooltips;
 			// each at a fixed width, so nothing moves as the numbers change
@@ -375,12 +472,25 @@ private struct StatsStripContent: View {
 			// Perform Bar)
 			StripText(part: .fps)
 				.frame(width: StripText.width(.fps) + 8, height: 18)
+				.stripTip(.fps)
 				.barRank(2)
 			BarRule()
-			// the last control changed: narrower, and the first to give way
-			// (the user's request, 2026-11-20)
+			// File > Movie > Record Movie (the user's request, 2026-12-15; a
+			// first one, 2026-11-22, gave way to ⌘R), red while recording;
+			// after the frame rate, then Play (2026-12-17)
+			RecordButton()
+				.barRank(6)
+			PlaylistTransport()	// Play / Stop (the user's request, 2026-11-20)
+				.padding(.leading, -6)
+				.layoutPriority(2)
+			BarRule()
+			// the patch playing, or the last control changed: narrower, and
+			// the first to give way (the user's request, 2026-11-20); after
+			// Play (2026-12-17)
 			StripText(part: .readout)
-				.frame(minWidth: 0, idealWidth: StripText.width(.readout), maxWidth: StripText.width(.readout))
+				// 18 high, as the others: with no height its tip had nowhere to show
+				.frame(minWidth: 0, idealWidth: StripText.width(.readout), maxWidth: StripText.width(.readout), minHeight: 18, maxHeight: 18)
+				.stripTip(.readout)
 				.barShrinks(to: 60)
 				.barRank(1)
 			BarRule()
@@ -390,32 +500,24 @@ private struct StatsStripContent: View {
 			// next (2026-11-20, both ways 2026-11-23)
 			StripText(part: .patch)
 				.frame(width: StripText.width(.patch) + 8, height: 18)
-				.layoutPriority(2)
-			PlaylistTransport()	// Play / Stop (the user's request, 2026-11-20)
+				.stripTip(.patch)
 				.layoutPriority(2)
 			BarRule()
-			GeometryToggle()	// Image > Geometry Only (the user's request, 2026-11-20)
+			// Image > Geometry Only (the user's request, 2026-11-20), left of
+			// Audio Modulation (2026-12-17)
+			GeometryToggle()
 				.barRank(5)
-			BarRule()
-			// Automatic quality and Render quality, apart (the user's
-			// request, 2026-11-20)
-			AutoQualityToggle(feed: StripFeed.shared.autoTag)
-				.barRank(3)
-			Text("·").foregroundStyle(.tertiary).padding(.horizontal, -5)	// Auto is Res's: read as one (the design audit, 2026-11-24)
-				.barRank(3)
-			ResolutionMenu(feed: StripFeed.shared.autoTag)
-				.barRank(3)
-			BarRule()
-			// Audio > Audio Modulation, with the beat, beside Syphon (the
-			// user's request, 2026-11-21). Mod and Syphon
-			// are labels a click toggles, their dots saying on or off (no
-			// checkboxes, for the readout's room)
-			Button { ModMap.shared.switchOn(ModMap.shared.bypass) } label: {
-				HStack(spacing: 5) {
-					Text("Mod").foregroundStyle(ModMap.shared.bypass ? .secondary : .primary)
-					StripText(part: .beat)	// off, finding the beat, or locked (flashing on the beat)
-						.frame(width: 8, height: 8)
-				}
+			// Audio > Audio Modulation (the user's request, 2026-11-21): a
+			// music note, lit while on, as the bar's first row's other
+			// switches (the user's request, 2026-12-16)
+			Button { ModMap.shared.switchAudio(!ModMap.shared.audioOn) } label: {
+				// a note: waveform's bars were too dense at this size (the
+				// user's request, 2026-12-16), larger than the bar's small icons
+				Image(systemName: "music.note")
+					.font(.system(size: 14, weight: .medium))
+					.foregroundStyle(ModMap.shared.audioOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+					.accessibilityLabel("Audio Modulation")
+					.padding(.horizontal, 3)
 			}
 			.buttonStyle(StripToggleStyle())
 			.fixedSize()
@@ -424,8 +526,28 @@ private struct StatsStripContent: View {
 			// docked where it was last, else floating (the user's request,
 			// 2026-11-24)
 			.overlay(SecondaryClickReset { model.layout.reveal(.modulation) })
-			.hoverTip("Audio modulation on or off (Audio > Audio Modulation, ⌘'); right-click for the Modulation panel. The dot: faint off, hollow finding the beat, filled once it's locked, flashing on each beat.")
+			.hoverTip("Audio Modulation on or off, lit while on: the rows on Sound and Hits (Audio > Audio Modulation, ⌘'). Right-click for the Modulation panel.")
 			.midiLearnable("ModOn")	// MIDI Learn mode
+			.barRank(8)
+			// Audio > Tempo Modulation (the user's request, 2026-12-17): a
+			// metronome, lit while on, with the beat's dot (it was the note's)
+			Button { ModMap.shared.switchTempo(!ModMap.shared.tempoOn) } label: {
+				HStack(spacing: 5) {
+					Image(systemName: "metronome")
+						.font(.system(size: 13, weight: .medium))
+						.foregroundStyle(ModMap.shared.tempoOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+						.accessibilityLabel("Tempo Modulation")
+					StripText(part: .beat)	// flashing on each beat of the Tempo
+						.frame(width: 8, height: 8)
+				}
+				.padding(.horizontal, 3)
+			}
+			.buttonStyle(StripToggleStyle())
+			.fixedSize()
+			.layoutPriority(2)
+			.overlay(SecondaryClickReset { model.layout.reveal(.modulation) })
+			.hoverTip("Tempo Modulation on or off, lit while on: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat (Audio > Tempo Modulation, ⇧⌘'). The Tempo runs either way. The dot flashes on each beat; faint while off. Right-click for the Modulation panel.")
+			.midiLearnable("TempoModOn")	// MIDI Learn mode
 			.barRank(8)
 			// the bar and beat and the locked tempo, BPM ("3.2 · 120"): a
 			// button of its own while it shows, for Reset to 1.1 (the user's
@@ -433,31 +555,23 @@ private struct StatsStripContent: View {
 			// comes and goes without a SwiftUI layout
 			StripTempo(shown: StripFeed.shared.tempoShown)	// no room held while there's none
 				.barRank(4)
+			// the Tempo (the user's request, 2026-12-17): a click a tap, a
+			// right-click to type it or to follow the music or not
+			TapTempoButton()
+				.barRank(4)
 			Spacer(minLength: 0).barFiller()
-			// File > Movie > Record Movie (the user's request, 2026-12-15; a
-			// first one, 2026-11-22, gave way to ⌘R): with the picture's
-			// outputs, red while recording
-			RecordButton()
+			// the layouts (the user's request, 2026-12-17): Edit, Perform, the
+			// last used of the user's own, and Load…
+			LayoutMenuButton()
+				.barRank(7)
+			BarRule()
+			// Syphon (the user's request, 2026-11-21), at the right end with
+			// Detach and Full Screen, the picture's outputs together
+			// (2026-11-24); Syphon's logo, as GLim's (2026-12-15), lit while
+			// on, as Detach (2026-12-16; whether an app receives is in its tip)
+			SyphonButton()
+				.layoutPriority(2)
 				.barRank(6)
-			// Syphon's icon and the dot (the user's request, 2026-11-21), like Mod;
-			// at the right end with Detach and Full Screen, the picture's outputs
-			// together (the user's request, 2026-11-24). Syphon's logo, simplified,
-			// not "Syp", as GLim's (the user's request, 2026-12-15)
-			Button { model.setSyphonEnabled(!model.syphonEnabled) } label: {
-				HStack(spacing: 5) {
-					SyphonGlyph()
-						.frame(width: 12, height: 12)
-						.foregroundStyle(model.syphonEnabled ? .primary : .secondary)
-						.accessibilityLabel("Syphon")
-					StripText(part: .syphon)	// off, publishing, or an app receiving
-						.frame(width: 8, height: 8)
-				}
-			}
-			.buttonStyle(StripToggleStyle())
-			.fixedSize()
-			.layoutPriority(2)
-			.hoverTip("Syphon output on or off (View > Syphon, which also sets its size). Faint off, hollow while no app is receiving, filled once one is.")
-			.barRank(6)
 			// View > Detach (the user's request, 2026-11-20): the picture in a
 			// window of its own, for a projector; lit while detached, when
 			// the bar is on the swipe pad, and a click docks it again
@@ -474,7 +588,7 @@ private struct StatsStripContent: View {
 				}
 			} label: {
 				Image(systemName: "arrow.up.left.and.arrow.down.right")
-					.imageScale(.small)
+					.font(.system(size: 13, weight: .medium))	// as the bar's other icons (2026-12-16)
 					.padding(.horizontal, 3)	// an easier target
 			}
 			.buttonStyle(StripToggleStyle())
@@ -512,6 +626,9 @@ final class StripFeed {
 	/// info overlay shows it however briefly the key was held (it sampled
 	/// the held key four times a second and missed quick presses)
 	private(set) var readoutKey: String?
+	/// the control the readout shows, if it's one: the info overlay greys
+	/// it while it does nothing (ControlDependencies.readout)
+	private(set) var readoutControl: ReadoutControl?
 	private(set) var readoutFresh = false	// just changed; dimmed after a few seconds
 	/// what Automatic quality has lowered, if anything: SwiftUI text at its
 	/// own width, so nothing is held for it; it changes only when Automatic
@@ -570,7 +687,7 @@ final class StripFeed {
 		guard views.contains(where: { $0.view?.part == .beat && $0.view?.isShowing == true }) else { return }	// behind full screen, say
 		let now = Date()
 		var state = 0, tempo = "", place = "", count: Int?
-		if !ModMap.shared.bypass {
+		do {	// the Tempo always runs (2026-12-17; only with modulation on before)
 			let link = WHLink.shared
 			var pos = 0.0
 			if link.drivesBeat, link.beatPosition(&pos) {
@@ -579,6 +696,13 @@ final class StripFeed {
 				count = b
 				tempo = String(format: "%.0f", link.tempo)
 				// as the Modulation panel's meter counts Link's beat (pos may be just below 0)
+				place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
+			} else if !link.drivesBeat, WHBeatClock.shared.drivesBeat {	// the Tempo's own clock (2026-12-17)
+				let clock = WHBeatClock.shared
+				state = 2
+				let b = Int(clock.beatPosition().rounded(.down))
+				count = b
+				tempo = String(format: "%.0f", clock.tempo)
 				place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
 			} else if !link.drivesBeat {
 				let r = WHAudioInput.shared.reading()
@@ -591,6 +715,9 @@ final class StripFeed {
 			} else {
 				state = 1	// Link drives the beat, stopped
 			}
+		}
+		if !ModMap.shared.tempoOn {	// the dot faint, not flashing, while Tempo Modulation is off
+			state = 0
 		}
 		if let count, count != lastBeat {
 			if lastBeat != nil { flashUntil = now.addingTimeInterval(0.12) }
@@ -673,16 +800,24 @@ final class StripFeed {
 
 	private(set) var patchCanStep = false	// a playlist to step through: the name is a button
 
-	func setPatch(place: String, name: String, count: Int) {
+	/// whether the patch open is the playlist's playing one (the readout's click)
+	private(set) var patchListed = false
+
+	func setPatch(place: String, name: String, count: Int, listed: Bool) {
 		let canStep = count > 0
-		guard place != patch.place || name != patch.name || count != patch.count else { return }
+		guard place != patch.place || name != patch.name || count != patch.count || listed != patchListed else { return }
+		patchListed = listed
 		patch = (place, name, count)
 		patchCanStep = canStep
 		var tip = place.isEmpty ? name : "\(name): patch \(place.replacingOccurrences(of: " / ", with: " of ")) in the playlist"
 		if canStep { tip += ". Click the left number for the previous patch (Image > Previous Patch, ⌘↑), the right for the next (Image > Next Patch, ⌘↓); or, with the pointer here, press ← or →." }
 		for w in views where w.view?.part == .patch { w.view?.toolTip = tip }
 		redraw(.patch)
-		if !readoutFresh { redraw(.readout) }	// it shows the patch's name
+		if !readoutFresh {	// it shows the patch's name
+			readoutTip = idleTip
+			for w in views where w.view?.part == .readout { w.view?.toolTip = idleTip }
+			redraw(.readout)
+		}
 	}
 
 	func setSyphon(_ state: Int) {
@@ -698,16 +833,44 @@ final class StripFeed {
 	}
 
 	/// the readout's tooltip: what it is, and the control's whole name
-	private(set) var readoutTip = StripFeed.idleTip
-	/// the readout's tooltip while it shows the patch's name
-	static let idleTip = "The patch playing. A control you change, in a panel or menu, by MIDI or OSC, or by swiping over the picture, shows here with its value for 5 seconds. Modulation doesn't show."
+	private(set) var readoutTip = StripFeed.idleTip(name: "", place: "")
+	/// the readout's tooltip while it shows the patch's name (the patch by
+	/// name, the user's request, 2026-12-17)
+	static func idleTip(name: String, place: String) -> String {
+		let what = name.isEmpty ? "The patch playing." : place.isEmpty ? "Playing: \(name)."
+			: "Playing: \(name), patch \(place.replacingOccurrences(of: " / ", with: " of ")) in the playlist. Click to show it in the Playlist."
+		return what + " A control you change, in a panel or menu, by MIDI or OSC, or by swiping over the picture, shows here with its value for 5 seconds; modulation doesn't show."
+	}
+
+	/// a click on the readout does something: shows its control, or the
+	/// patch playing in the Playlist
+	var readoutCanReveal: Bool {
+		readoutFresh ? readoutControl != nil : patchListed
+	}
+
+	/// a click on the readout (the user's request, 2026-12-17): the control
+	/// it names in its panel, lit; or, naming the patch, the patch in the
+	/// Playlist
+	func revealReadout() {
+		if readoutFresh {
+			if let readoutControl { ControlReveal.shared.reveal(readoutControl) }
+		} else {
+			AppModel.shared.revealPlayingPatch()
+		}
+	}
+	private var idleTip: String { Self.idleTip(name: patch.name, place: patchListed ? patch.place : "") }
 
 	/// `full`: the control's whole name, for the tooltip, where the readout
 	/// shortens it (Ring Growth Amp for Ring Growth Amplitude)
-	func setReadout(_ s: String, full: String? = nil, key: String? = nil) {
+	func setReadout(_ s: String, full: String? = nil, key: String? = nil, control: ReadoutControl? = nil) {
 		readoutKey = key
-		let name = (full ?? s).replacingOccurrences(of: "  ", with: " ")
-		let tip = "Last control changed: \(name). In a panel or menu, by MIDI or OSC, or by swiping over the picture; modulation doesn't show."
+		readoutControl = control
+		// the control's name, without its value (after two spaces), so the
+		// tip changes only with the control, not at every step of a swipe
+		// (StripTips makes the view again when it changes)
+		let name = (full ?? s).components(separatedBy: "  ").first ?? s
+		let tip = "Last control changed: \(name), with its value. In a panel or menu, by MIDI or OSC, or by swiping over the picture; modulation doesn't show."
+			+ (control == nil ? "" : " Click to show it in its panel.")
 		readoutTip = tip
 		for w in views where w.view?.part == .readout && w.view?.toolTip != tip { w.view?.toolTip = tip }
 		readoutFull = (full ?? s).replacingOccurrences(of: "  ", with: " ")
@@ -723,8 +886,8 @@ final class StripFeed {
 			MainActor.assumeIsolated {
 				guard let self else { return }
 				self.readoutFresh = false
-				self.readoutTip = Self.idleTip
-				for w in self.views where w.view?.part == .readout { w.view?.toolTip = Self.idleTip }
+				self.readoutTip = self.idleTip
+				for w in self.views where w.view?.part == .readout { w.view?.toolTip = self.idleTip }
 				self.redraw(.readout)
 			}
 		}
@@ -755,38 +918,133 @@ private struct StripTempo: View {
 	var body: some View {
 		StripText(part: .tempo)
 			.frame(width: shown.shown ? StripText.width(.tempo) + 8 : 0, height: 18)
+			.stripTip(.tempo)
 			.padding(.leading, shown.shown ? -6 : -8)	// close to its dot
 	}
 }
 
+/// The tips of the bar's live text (the frame rate, the readout, the
+/// playlist place, the count), shown through SwiftUI: an AppKit tooltip on
+/// a view inside the bar never shows (found 2026-12-17, when the readout's
+/// tip was asked for). StripText.View hands its tip here; `stripTip`
+/// shows it. Only the tip's view redraws when it changes.
+@MainActor final class StripTips: ObservableObject {
+	static let shared = StripTips()
+	static let parts: Set<StripText.Part> = [.fps, .readout, .patch, .tempo]
+	@Published private(set) var tips: [StripText.Part: String] = [:]
+
+	func set(_ part: StripText.Part, _ tip: String?) {
+		// later: it's set while SwiftUI makes or updates the view
+		DispatchQueue.main.async {
+			if self.tips[part] != tip { self.tips[part] = tip }
+		}
+	}
+}
+
+private struct StripTip: ViewModifier {
+	let part: StripText.Part
+	@ObservedObject private var tips = StripTips.shared
+
+	func body(content: Content) -> some View {
+		// made again when the tip changes: SwiftUI's tip keeps its first
+		// text (the readout's and the place's change with the patch). A
+		// layer behind shows none. The AppKit view is made again too; it
+		// draws from StripFeed, so nothing is lost.
+		let tip = tips.tips[part] ?? ""
+		content.hoverTip(tip).id(tip)
+	}
+}
+
+extension View {
+	/// a StripText's tip (StripTips)
+	func stripTip(_ part: StripText.Part) -> some View { modifier(StripTip(part: part)) }
+}
+
 /// Image > Blackout in the Perform Bar: an eye, struck through and red
-/// while the picture is out
-private struct BlackoutButton: View {
+/// while the picture is out. As a chip on the Properties row (the user's
+/// request, 2026-12-17), sized as its chips; else on the bar's main row.
+struct BlackoutButton: View {
 	@EnvironmentObject private var model: AppModel
+	var chip = false
 
 	var body: some View {
 		let _ = model.changes.main.n
 		let on = model.engine.blackout
-		Button { model.setBlackout(!on) } label: {
-			Image(systemName: on ? "eye.slash.fill" : "eye")
-				.imageScale(.small)
-				.foregroundStyle(on ? Color.white : Color.primary)
-				.frame(width: 18)
-				.background(RoundedRectangle(cornerRadius: 3).fill(on ? Color.red : Color.clear).padding(-2))
+		Group {
+			if chip {
+				Button { model.setBlackout(!on) } label: {
+					Image(systemName: on ? "eye.slash.fill" : "eye")
+						.font(.system(size: 12, weight: .medium))	// as the row's icons
+				}
+				.buttonStyle(BlackoutChipStyle(on: on))
+			} else {
+				Button { model.setBlackout(!on) } label: {
+					Image(systemName: on ? "eye.slash.fill" : "eye")
+						.font(.system(size: 14, weight: .medium))	// as the bar's other icons (2026-12-16)
+						.foregroundStyle(on ? Color.white : Color.primary)
+						.frame(width: 22)
+						.background(RoundedRectangle(cornerRadius: 3).fill(on ? Color.red : Color.clear).padding(-2))
+				}
+				.buttonStyle(StripToggleStyle())
+			}
 		}
-		.buttonStyle(StripToggleStyle())
 		.fixedSize()
+		.accessibilityLabel("Blackout")
 		.hoverTip((on ? "Blackout: the picture is faded out. Click to fade it back (Image > Blackout, ⌘B)."
 			: "Blackout: fade the picture to black over a second (Image > Blackout, ⌘B).")
 			+ " Black on screen and in Syphon, not in exports; Whorld keeps running underneath, so the picture returns where it would have been.")
 	}
 }
 
+/// Blackout as a Properties-row chip: 22 high, as the row's; red while out
+private struct BlackoutChipStyle: ButtonStyle {
+	let on: Bool
+
+	func makeBody(configuration: Configuration) -> some View {
+		let pressed = configuration.isPressed
+		configuration.label
+			.foregroundStyle(on ? Color.white : Color.primary)
+			.frame(width: 28, height: 22)
+			.background {
+				let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+				shape.fill(on ? AnyShapeStyle(Color.red.opacity(pressed ? 0.8 : 1)) : AnyShapeStyle(Color.primary.opacity(pressed ? 0.2 : 0.09)))
+			}
+			.contentShape(Rectangle())
+	}
+}
+
+/// An icosahedron, outlined, as a d20 seen face on: Geometry mode's icon
+/// (the user's request, 2026-12-17, after a triangle and a dome). A
+/// hexagon, pointed at the top, round a triangle face; each of the
+/// triangle's corners meets the hexagon's corner nearest it (all three
+/// round it were too dense at this size, the user's request, 2026-12-17).
+struct IcosahedronIcon: Shape {
+	func path(in r: CGRect) -> Path {
+		let R = min(r.width, r.height) / 2
+		let c = CGPoint(x: r.midX, y: r.midY)
+		func pt(_ deg: Double, _ k: CGFloat) -> CGPoint {	// 0° up, clockwise (y down)
+			let a = deg * .pi / 180
+			return CGPoint(x: c.x + R * k * CGFloat(sin(a)), y: c.y - R * k * CGFloat(cos(a)))
+		}
+		let hex = (0..<6).map { pt(Double($0) * 60, 1) }
+		let tri = [pt(0, 0.5), pt(120, 0.5), pt(240, 0.5)]	// up, lower right, lower left
+		var p = Path()
+		p.addLines(hex); p.closeSubpath()
+		p.addLines(tri); p.closeSubpath()
+		// each corner of the face to the hexagon's corner nearest it
+		for (t, h) in [(0, 0), (1, 2), (2, 4)] {
+			p.move(to: tri[t]); p.addLine(to: hex[h])
+		}
+		return p
+	}
+}
+
 /// File > Movie > Record Movie in the Perform Bar: a record circle, red
 /// while recording and lit while a recording waits for its start (the
-/// countdown, the beat or bar); a click is the menu item: Record Movie…,
-/// Stop Recording or Cancel Recording. The movie bar over the picture shows
-/// the time.
+/// countdown, the beat or bar). A click records at once with the last
+/// options; a right-click opens Record Movie's dialog (the user's request,
+/// 2026-12-16); while recording or waiting, a click stops it or calls it
+/// off. The movie bar over the picture shows the time.
 private struct RecordButton: View {
 	@EnvironmentObject private var model: AppModel
 
@@ -795,20 +1053,242 @@ private struct RecordButton: View {
 		let ms = model.movieState
 		let recording = ms.io == .writing
 		let waiting = model.recordWait != nil
-		Button { model.toggleRecordMovie() } label: {
-			Image(systemName: recording ? "record.circle.fill" : "record.circle")
-				.imageScale(.small)
+		let idle = !recording && !waiting
+		Button { if idle { model.recordNow() } else { model.toggleRecordMovie() } } label: {
+			// a plain dot (the user's choice, 2026-12-16), a little smaller
+			// than the outlined icons, as a filled shape looks larger
+			Image(systemName: "circle.fill")
+				.font(.system(size: 11, weight: .medium))
+				.frame(width: 16, height: 16)
 				.foregroundStyle(recording ? AnyShapeStyle(Color.red) : waiting ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 				.padding(.horizontal, 3)
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
+		// a right-click (or a two-finger tap): the dialog, with the name and
+		// options; nothing while recording or waiting (they can't change then)
+		.overlay(SecondaryClickReset { if idle && ms.io == .closed { model.toggleRecordMovie(dialog: true) } })
 		.disabled(ms.io == .reading)	// a movie is playing
 		.accessibilityLabel(recording ? "Stop Recording" : waiting ? "Cancel Recording" : "Record Movie")
 		.hoverTip(recording ? "Recording a movie. Click to stop (File > Movie > Stop Recording, ⌘R)."
 			: waiting ? "A recording is waiting to start. Click to call it off (File > Movie > Cancel Recording, ⌘R)."
-			: "Record a movie: Whorld's own recording (.whm) of the picture, to play back or export as a video (File > Movie > Record Movie, ⌘R).")
+			: "Record a movie, Whorld's own recording (.whm), into Movies: a click \(RecordOptions.load(viewSize: model.engine.viewSize).summary), with the last options and no dialog. Right-click for the name and options (File > Movie > Record Movie, ⌘R).")
 		.midiLearnable("RecordMovie")	// MIDI Learn mode
+	}
+}
+
+/// The layouts in the Perform Bar (the user's request, 2026-12-17): a menu
+/// of Edit and Perform, the user's own last used (up to three), and Load…
+/// (Window > Import Layout…); the Window menu has them all, and the window's
+/// title names the current one
+private struct LayoutMenuButton: View {
+	@ObservedObject private var named = NamedLayouts.shared
+
+	var body: some View {
+		let name = named.current?.name ?? ""
+		Button { Self.showMenu() } label: {
+			Image(systemName: "square.split.bottomrightquarter")
+				.font(.system(size: 13, weight: .medium))	// as the bar's other icons
+				.padding(.horizontal, 3)
+		}
+		.buttonStyle(StripToggleStyle())
+		.fixedSize()
+		.accessibilityLabel("Layouts")
+		.accessibilityValue(name)
+		.hoverTip("Layout: \(name). Click to switch to Edit, Perform or one of your last used layouts, or to load a layout file. The Window menu has them all, with Save Layout As….")
+	}
+
+	/// A menu item that runs a closure
+	private final class Item: NSMenuItem {
+		private let run: () -> Void
+		init(_ title: String, on: Bool = false, _ run: @escaping () -> Void) {
+			self.run = run
+			super.init(title: title, action: #selector(fire), keyEquivalent: "")
+			target = self
+			state = on ? .on : .off
+		}
+		required init(coder: NSCoder) { fatalError() }
+		@objc private func fire() { run() }
+	}
+
+	@MainActor private static func showMenu() {
+		let named = NamedLayouts.shared
+		let menu = NSMenu()
+		let builtIn = named.items.filter(\.isBuiltIn)
+		for l in builtIn {
+			menu.addItem(Item(l.name, on: l.id == named.active) { named.switchTo(l.id) })
+		}
+		let own = named.recentOwn
+		if !own.isEmpty {
+			menu.addItem(.separator())
+			for l in own {
+				menu.addItem(Item(l.name, on: l.id == named.active) { named.switchTo(l.id) })
+			}
+		}
+		menu.addItem(.separator())
+		menu.addItem(Item("Load…") { AppModel.shared.importLayout() })
+		menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+	}
+}
+
+/// The Tempo as the Perform Bar shows it (WHBeatClock): its BPM, whether
+/// the music or Link sets it now, and Follow the Music; checked four times a
+/// second, and at once on a change by hand
+@MainActor final class TapTempoFeed: ObservableObject {
+	static let shared = TapTempoFeed()
+	@Published private(set) var tempo = WHBeatClock.shared.tempo
+	@Published private(set) var following = false	// the music or Link sets it now
+	@Published private(set) var followsMusic = WHBeatClock.shared.followsMusic
+	@Published private(set) var flash = false	// lit a moment on a tap
+
+	private init() {
+		let t = Timer(timeInterval: 0.25, repeats: true) { _ in
+			MainActor.assumeIsolated { TapTempoFeed.shared.poll() }
+		}
+		RunLoop.main.add(t, forMode: .common)
+		WHBeatClock.shared.changeHandler = { TapTempoFeed.shared.poll() }
+	}
+
+	func poll() {
+		let c = WHBeatClock.shared
+		let t = (c.tempo * 10).rounded() / 10
+		if t != tempo { tempo = t }
+		if c.following != following { following = c.following }
+		if c.followsMusic != followsMusic {
+			followsMusic = c.followsMusic
+			AppModel.shared.changes.main.bump()	// Audio > Follow the Music's check mark
+		}
+	}
+
+	private func show() {
+		StripFeed.shared.setReadout(String(format: "Tempo  %.1f", WHBeatClock.shared.tempo)
+			+ (WHBeatClock.shared.followsMusic ? "" : "  Manual"))
+	}
+
+	/// a tap (the bar, Audio > Tap Tempo, MIDI, OSC): Manual from then on
+	func tap() {
+		WHBeatClock.shared.tap()
+		poll()
+		show()
+		flash = true
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.flash = false }
+	}
+
+	/// the Tempo, BPM, by hand (typed, MIDI, OSC): Manual from then on
+	func set(_ bpm: Double) {
+		WHBeatClock.shared.tempo = min(max(bpm, WHBeatClock.minTempo), WHBeatClock.maxTempo)
+		poll()
+		show()
+	}
+
+	/// Follow the Music, or Manual
+	func setFollow(_ on: Bool) {
+		WHBeatClock.shared.followsMusic = on
+		poll()
+		StripFeed.shared.setReadout(on ? "Follow the Music  On" : "Follow the Music  Off: Manual")
+	}
+}
+
+/// The Tempo in the Perform Bar (the user's requests, 2026-12-17): its
+/// BPM, in the accent colour while the music or Link sets it; a click a
+/// tap (on the press, so taps land when they're made), a right-click (or
+/// Control-click) a menu: type the Tempo, Follow the Music or Manual
+private struct TapTempoButton: View {
+	@ObservedObject private var feed = TapTempoFeed.shared
+	@State private var hover = false
+	@State private var typing = false
+
+	var body: some View {
+		Text(String(format: "%.1f", feed.tempo))
+			.font(.system(size: 11).monospacedDigit())
+			.frame(width: 34, alignment: .trailing)
+			.foregroundStyle(feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+			.padding(.horizontal, 4)
+			.padding(.vertical, 2)
+			.background(RoundedRectangle(cornerRadius: 4).fill(feed.flash ? AnyShapeStyle(.tint.opacity(0.6))
+				: AnyShapeStyle(Color.primary.opacity(hover ? 0.09 : 0))))
+			.contentShape(Rectangle())
+			.onHover { hover = $0 }
+			.overlay(TapCatcher(tap: { feed.tap() }, menu: { Self.showMenu(type: { typing = true }) }))
+			.popover(isPresented: $typing, arrowEdge: .top) {
+				TapTempoEntry(tempo: feed.tempo) { feed.set($0); typing = false }
+			}
+			.fixedSize()
+			.accessibilityElement(children: .ignore)
+			.accessibilityLabel("Tempo")
+			.accessibilityValue(String(format: "%.1f BPM", feed.tempo) + (feed.followsMusic ? "" : ", Manual"))
+			.accessibilityAddTraits(.isButton)
+			.accessibilityAction { feed.tap() }
+			.midiLearnable("TapTempo")	// MIDI Learn mode
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while the music or Ableton Link sets it (Audio > Follow the Music). Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\); right-click to type it, or to follow the music or not. Tapping or typing makes it Manual: the music's beat is then ignored.")
+	}
+
+	/// A menu item that runs a closure
+	private final class Item: NSMenuItem {
+		private let run: () -> Void
+		init(_ title: String, on: Bool = false, _ run: @escaping () -> Void) {
+			self.run = run
+			super.init(title: title, action: #selector(fire), keyEquivalent: "")
+			target = self
+			state = on ? .on : .off
+		}
+		required init(coder: NSCoder) { fatalError() }
+		@objc private func fire() { run() }
+	}
+
+	@MainActor private static func showMenu(type: @escaping () -> Void) {
+		let feed = TapTempoFeed.shared
+		let menu = NSMenu()
+		menu.addItem(Item("Type Tempo…", type))
+		menu.addItem(.separator())
+		menu.addItem(Item("Follow the Music", on: feed.followsMusic) { feed.setFollow(true) })
+		menu.addItem(Item("Manual", on: !feed.followsMusic) { feed.setFollow(false) })
+		menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+	}
+
+	/// takes a press as a tap, and a right-click (or Control-click) for the menu
+	private struct TapCatcher: NSViewRepresentable {
+		let tap: () -> Void
+		let menu: () -> Void
+
+		final class Catcher: NSView {
+			var tap: (() -> Void)?
+			var menuAction: (() -> Void)?
+			override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+			override func mouseDown(with event: NSEvent) {
+				if event.modifierFlags.contains(.control) { menuAction?() } else { tap?() }
+			}
+			override func rightMouseDown(with event: NSEvent) { menuAction?() }
+			override func menu(for event: NSEvent) -> NSMenu? { nil }
+		}
+
+		func makeNSView(context: Context) -> Catcher { Catcher() }
+		func updateNSView(_ v: Catcher, context: Context) {
+			v.tap = tap
+			v.menuAction = menu
+		}
+	}
+}
+
+/// The box the Tempo is typed in: Return sets it (Manual from then on)
+private struct TapTempoEntry: View {
+	@State var tempo: Double
+	let set: (Double) -> Void
+	@FocusState private var focused: Bool
+
+	var body: some View {
+		HStack(spacing: 6) {
+			Text("Tempo")
+			TextField("", value: $tempo, format: .number.precision(.fractionLength(0...1)))
+				.frame(width: 56)
+				.multilineTextAlignment(.trailing)
+				.focused($focused)
+				.onSubmit { set(min(max(tempo, WHBeatClock.minTempo), WHBeatClock.maxTempo)) }
+			Text("BPM").foregroundStyle(.secondary)
+		}
+		.padding(10)
+		.onAppear { focused = true }
+		.themed()
 	}
 }
 
@@ -828,8 +1308,8 @@ private struct DetachButton: View {
 				model.toggleDetach()
 			}
 		} label: {
-			Image(systemName: "macwindow.on.rectangle")
-				.imageScale(.small)
+			Image(systemName: "rectangle.on.rectangle")	// ⧉, as GLim's (the user's choice, 2026-12-16)
+				.font(.system(size: 14, weight: .medium))	// as the bar's other icons (2026-12-16)
 				.foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 				.padding(.horizontal, 3)
 		}
@@ -858,39 +1338,56 @@ private struct AutoQualityToggle: View {
 		let on = model.autoQuality
 		let lowered = on && !feed.detail.isEmpty
 		Button { model.autoQuality.toggle() } label: {
-			Text(lowered ? "Auto ↓" : "Auto")
-				.foregroundStyle(lowered ? palette.color("warning") : on ? Color.primary : Color.secondary)
+			// a Q, lit while on as Detach is, and orange while it has
+			// lowered something (the user's request, 2026-12-16)
+			// a plain Q, no circle, larger (the user's request, 2026-12-16)
+			Text("Q")
+				.font(.system(size: 15, weight: .semibold, design: .rounded))
+				.foregroundStyle(lowered ? AnyShapeStyle(palette.color("warning")) : on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+				.padding(.horizontal, 3)
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
-		.hoverTip(lowered ? "Automatic quality has lowered: \(feed.detail). Click to turn it off (View > Automatic Quality, ⌘;)."
-			: on ? "Automatic quality is on, and hasn't needed to lower anything. Click to turn it off (⌘;)."
-			: "Automatic quality is off. Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, and trims rings (⌘;).")
+		// a right-click (or a two-finger tap): Settings > Performance, where
+		// Render quality and the rest are
+		.overlay(SecondaryClickReset { openPerformanceSettings() })
+		.accessibilityLabel("Automatic Quality")
+		.hoverTip((lowered ? "Automatic quality has lowered: \(feed.detail). Click to turn it off (View > Automatic Quality, ⌘;)."
+			: on ? "Automatic quality is on, and hasn't needed to lower anything. Click to turn it off (View > Automatic Quality, ⌘;)."
+			: "Automatic quality is off. Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, and trims rings (View > Automatic Quality, ⌘;).")
+			+ " Right-click for Settings > Performance (Render quality).")
+	}
+
+	@Environment(\.openSettings) private var openSettings
+
+	private func openPerformanceSettings() {
+		Preferences.defaults.set(2, forKey: "Settings_nTab")	// Performance
+		openSettings()
 	}
 }
 
-/// Render quality in the Perform Bar: Res and the resolution drawn, a menu
-/// of the settings; orange while Automatic quality draws it lower
-private struct ResolutionMenu: View {
-	@Environment(\.palette) private var palette
+/// Syphon in the Perform Bar: Syphon's logo, lit while on, as Detach; its
+/// tip says whether an app is receiving, read as the pointer comes over it
+private struct SyphonButton: View {
 	@EnvironmentObject private var model: AppModel
-	@ObservedObject var feed: AutoTagFeed
+	@State private var receiving = false
 
 	var body: some View {
-		let set = Int((model.renderScale * 100).rounded())
-		let lowered = model.autoQuality && !feed.detail.isEmpty && feed.percent < set
-		Menu {
-			ForEach(AppModel.renderScales, id: \.value) { s in
-				Toggle(s.name, isOn: Binding(get: { model.renderScale == s.value }, set: { _ in model.renderScale = s.value }))
-			}
-		} label: {
-			Text("Res \(lowered ? feed.percent : set)%")
+		let _ = model.changes.menus.n
+		let on = model.syphonEnabled
+		Button { model.setSyphonEnabled(!on) } label: {
+			SyphonGlyph()
+				.frame(width: 15, height: 15)	// as the bar's other icons (2026-12-16)
+				.foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+				.padding(.horizontal, 3)
 		}
-		.menuStyle(.borderlessButton)
-		.foregroundStyle(lowered ? palette.color("warning") : Color.primary)
+		.buttonStyle(StripToggleStyle())
 		.fixedSize()
-		.hoverTip(lowered ? "Resolution: set to \(set)%, drawn at \(feed.percent)% by Automatic quality"
-			: "Resolution (Render quality): fewer pixels, scaled up, for heavy patches (Settings > Performance)")
+		.accessibilityLabel("Syphon")
+		.onHover { if $0 { receiving = model.engine.syphonHasClients } }
+		.hoverTip(!on ? "Syphon output is off. Click to turn it on (View > Syphon > Syphon Output, ⇧⌘Y; View > Syphon also sets its size)."
+			: receiving ? "Syphon output is on, and an app is receiving it. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y)."
+			: "Syphon output is on; no app is receiving it yet. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y).")
 	}
 }
 
@@ -905,15 +1402,18 @@ private struct GeometryToggle: View {
 		let _ = model.changes.playlist.n
 		let geometry = model.engine.geometryMode
 		Button { model.setGeometryMode(!geometry) } label: {
-			// both words laid out, one shown: as wide as the wider, so the
-			// bar doesn't shift when the mode changes (the user's request,
-			// 2026-11-24)
-			ZStack {
-				Text("Full").opacity(geometry ? 0 : 1)
-				Text("Geom").opacity(geometry ? 1 : 0)
-			}
+			// a shape, lit in Geometry mode, as Detach (the user's request,
+			// 2026-12-16; it was the words Full and Geom)
+			// an icosahedron (the user's request, 2026-12-17; a triangle
+			// before, then a dome; a small filled hexagon read as a circle)
+			IcosahedronIcon()
+				.stroke(geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+				.frame(width: 16, height: 16)
+				.frame(height: 18)
+				.padding(.horizontal, 3)
+				.contentShape(Rectangle())
 		}
-		.accessibilityLabel(geometry ? "Geom" : "Full")	// not both words
+		.accessibilityLabel("Geometry Only")
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
 		.hoverTip(geometry
@@ -938,7 +1438,7 @@ private struct PlaylistTransport: View {
 		AutoAdvanceButton(strip: true, running: e.autoAdvancing, enabled: !empty,
 			unit: unit, length: e.autoAdvanceLength, engine: e,
 			setLength: { model.setAutoAdvanceLength($0, unit: $1) }) { model.setAutoAdvance(!e.autoAdvancing) }
-			.frame(width: 24, height: 18)
+			.frame(width: 26, height: 20)
 			.midiLearnable("AutoAdvance")	// MIDI Learn mode
 			.padding(.leading, -6)	// close to the patch's name
 			.disabled(empty && !e.autoAdvancing)
@@ -949,13 +1449,14 @@ private struct PlaylistTransport: View {
 
 	/// the patch playing, for the bar's AppKit text (no SwiftUI layout)
 	private var patchKey: String {
-		"\(model.playingPatch)/\(model.playlistPatches.count)/\(model.title)"
+		"\(model.playingPatch)/\(model.playlistPatches.count)/\(model.title)/\(model.playingFile?.path ?? "")"
 	}
 
 	private func feedPatch() {
 		let n = model.playlistPatches.count
 		let i = model.playingPatch
-		StripFeed.shared.setPatch(place: i >= 0 && i < n ? "\(i + 1) / \(n)" : "", name: model.title, count: n)
+		StripFeed.shared.setPatch(place: i >= 0 && i < n ? "\(i + 1) / \(n)" : "", name: model.title, count: n,
+			listed: model.playingFromPlaylist)
 	}
 }
 
@@ -984,7 +1485,7 @@ struct StripText: NSViewRepresentable {
 	enum Part { case fps, readout, patch, syphon, beat, tempo }
 
 	static func beatTip(_ state: Int) -> String {
-		state == 0 ? "Audio modulation is off" : state == 2 ? "The beat is locked" : "Finding the beat…"
+		state == 0 ? "Tempo Modulation is off" : state == 2 ? "On the beat" : "Ableton Link is stopped"
 	}
 
 	static func syphonTip(_ state: Int) -> String {
@@ -1002,7 +1503,7 @@ struct StripText: NSViewRepresentable {
 		case .readout: "Ring Growth  -00.000"
 		case .patch: "000 / 000"
 		case .syphon, .beat: ""
-		case .tempo: "00.0 · 000"	// the bar and beat, and the tempo
+		case .tempo: "00.0"	// the bar and beat (the Tempo is beside it, 2026-12-17)
 		}
 		return ceil((sample as NSString).size(withAttributes: [.font: font]).width) + 2
 	}
@@ -1016,6 +1517,10 @@ struct StripText: NSViewRepresentable {
 			get { super.toolTip }
 			set {
 				tipAsSet = newValue
+				if StripTips.parts.contains(part) {	// shown by SwiftUI (StripTips)
+					StripTips.shared.set(part, newValue)
+					return
+				}
 				super.toolTip = HoverTips.gate(newValue)
 				if tipsObserver == nil {
 					tipsObserver = NotificationCenter.default.addObserver(forName: HoverTips.changed, object: nil, queue: .main) { [weak self] _ in
@@ -1024,7 +1529,10 @@ struct StripText: NSViewRepresentable {
 				}
 			}
 		}
-		private func applyTip() { super.toolTip = HoverTips.gate(tipAsSet) }
+		private func applyTip() {
+			guard !StripTips.parts.contains(part) else { return }
+			super.toolTip = HoverTips.gate(tipAsSet)
+		}
 		deinit {
 			if let tipsObserver { NotificationCenter.default.removeObserver(tipsObserver) }
 		}
@@ -1032,14 +1540,16 @@ struct StripText: NSViewRepresentable {
 		private var clickable: Bool {
 			part == .fps || (part == .tempo && !StripFeed.shared.beat.tempo.isEmpty)
 				|| (part == .patch && StripFeed.shared.patchCanStep)
+				|| (part == .readout && StripFeed.shared.readoutCanReveal)
 		}
-		private var button: Bool { part == .tempo || part == .fps || part == .patch }
+		private var button: Bool { part == .tempo || part == .fps || part == .patch || part == .readout }
 
 		override var isFlipped: Bool { true }
 		override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 		// the dots: clicks and tips are their button's. The tempo is a
 		// button itself while it shows: Reset to 1.1
 		override func hitTest(_ point: NSPoint) -> NSView? {
+			if part == .readout { return super.hitTest(point) }	// its tip shows whether or not it's a button
 			if button { return clickable ? super.hitTest(point) : nil }
 			return part == .beat || part == .syphon ? nil : super.hitTest(point)
 		}
@@ -1123,13 +1633,14 @@ struct StripText: NSViewRepresentable {
 			switch part {
 			case .tempo: ModMap.markDownbeat()	// Audio > Reset to 1.1
 			case .patch: AppModel.shared.stepPatch(side)	// Image > Previous / Next Patch
+			case .readout: StripFeed.shared.revealReadout()	// its control, or the patch in the Playlist
 			default: StripFeed.shared.toggleStatsPopover(from: self)
 			}
 		}
 
 		static let fpsTip = "Frames drawn a second; orange when display refreshes were missed. Click for the rest of the statistics."
 
-		static let tempoTip = "The bar and beat (bar 1 to 32), and the tempo, BPM. Click to reset the count to 1.1: the next beat becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
+		static let tempoTip = "The bar and beat (bar 1 to 32). Click to reset the count to 1.1: the next beat becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
 
 		override func viewDidMoveToWindow() {
 			super.viewDidMoveToWindow()
@@ -1195,9 +1706,16 @@ struct StripText: NSViewRepresentable {
 				let s = feed.readoutFresh || feed.patch.name.isEmpty ? feed.readout : feed.patch.name
 				text.append(NSAttributedString(string: s,
 					attributes: attrs(feed.readoutFresh ? .labelColor : .secondaryLabelColor)))
+				// a button while there's something to show: lit around the
+				// text on hover (2026-12-17); the text stays where it was
+				if (hover || pressed) && feed.readoutCanReveal {
+					let w = min(ceil(text.size().width) + 8, bounds.width)
+					NSColor.labelColor.withAlphaComponent(pressed ? 0.18 : 0.09).setFill()
+					NSBezierPath(roundedRect: NSRect(x: -4, y: 0, width: w, height: bounds.height), xRadius: 4, yRadius: 4).fill()
+				}
 			case .tempo, .fps:	// lit on hover, as StripToggleStyle; the text inset as its label
 				let s = part == .fps ? feed.fps
-					: feed.beat.place.isEmpty ? feed.beat.tempo : "\(feed.beat.place) · \(feed.beat.tempo)"
+					: feed.beat.place.isEmpty ? "–" : feed.beat.place
 				guard !s.isEmpty else { return }
 				if hover || pressed {
 					NSColor.labelColor.withAlphaComponent(pressed ? 0.18 : 0.09).setFill()
@@ -1269,7 +1787,7 @@ struct MainWindowObserver: NSViewRepresentable {
 	func makeNSView(context: Context) -> NSView { Observer(onWindow) }
 	func updateNSView(_ view: NSView, context: Context) {}
 
-	final class Observer: NSView {
+	final class Observer: PassThroughView {
 		let onWindow: (NSWindow) -> Void
 		init(_ onWindow: @escaping (NSWindow) -> Void) {
 			self.onWindow = onWindow

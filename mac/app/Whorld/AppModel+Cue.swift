@@ -93,6 +93,10 @@ enum CueBeat {
 			let b = Int(pos.rounded(.down))
 			return (b, ((b % 16) + 16) % 16)
 		}
+		if WHBeatClock.shared.drivesBeat {	// Tap Tempo's clock (2026-12-17)
+			let b = Int(WHBeatClock.shared.beatPosition().rounded(.down))
+			return (b, ((b % 16) + 16) % 16)
+		}
 		let r = WHAudioInput.shared.reading()
 		guard r.beatLocked.boolValue, r.beatInBar >= 0 else { return nil }
 		return (Int(r.beats), Int(r.barInPhrase % 4) * 4 + Int(r.beatInBar))

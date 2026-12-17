@@ -8,6 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 import SwiftUI
+import Combine
 
 // Panels ported from the Windows panes: Parameters (ParamsBar,
 // ParamsRowDlg), Master (MasterBar, MasterRowDlg), Globals (GlobalsBar,
@@ -246,6 +247,8 @@ struct NumberField: View {
 	/// greyed, still editable: a value that does nothing now (Pulse Width
 	/// without the Pulse wave; the user's request, 2026-11-23)
 	var dimmed = false
+	/// what a double-click does, if anything (Amplitude's: OscMedium)
+	var onDoubleClick: (() -> Void)? = nil
 
 	/// a fraction as typed, "1/3" or "3/2", or nil
 	static func fraction(_ t: String) -> Double? {
@@ -292,7 +295,8 @@ struct NumberField: View {
 
 	var body: some View {
 		KeyTextField(value: value, format: format, parse: parse, commit: commit,
-			step: step, lo: lo, hi: hi, defaultValue: defaultValue, fractions: fractions, dimmed: dimmed)
+			step: step, lo: lo, hi: hi, defaultValue: defaultValue, fractions: fractions, dimmed: dimmed,
+			onDoubleClick: onDoubleClick)
 			.frame(width: width, height: 22)
 	}
 }
@@ -446,12 +450,23 @@ struct KeyTextField: NSViewRepresentable {
 	let defaultValue: Double?
 	var fractions = false
 	var dimmed = false
+	/// a double-click's action (Amplitude's: the oscillator at medium;
+	/// OscMedium), taking the click from the text it would select
+	var onDoubleClick: (() -> Void)? = nil
 
 	/// Right-clicking (or Control-clicking) restores the default, whether or
 	/// not the box is being edited (then the field editor gets the click, and
 	/// asks its delegate, this field, for a context menu).
 	final class Field: NSTextField {
 		var onReset: (() -> Bool)?
+		var onDoubleClick: (() -> Void)? {
+			didSet {
+				if onDoubleClick != nil {
+					Self.withDoubleClick.add(self)
+					Self.watchDoubleClicks()
+				}
+			}
+		}
 		var onResize: (() -> Void)?
 		var onBeginEditing: (() -> Void)?
 
@@ -507,6 +522,30 @@ struct KeyTextField: NSViewRepresentable {
 
 		override func rightMouseDown(with event: NSEvent) {
 			if onReset?() != true { super.rightMouseDown(with: event) }
+		}
+
+		/// A double-click on a box with an action: the action, the box's
+		/// editing ended first. Watched for the window, as the click after
+		/// the first goes to the field editor, not the box (once the first
+		/// focused it).
+		private static var doubleClicks: Any?
+		/// the boxes with an action, to find the one under a double-click
+		/// (by its frame: the view hit is SwiftUI's focus ring over the
+		/// box, or the field editor)
+		private static let withDoubleClick = NSHashTable<Field>.weakObjects()
+		private static func watchDoubleClicks() {
+			guard doubleClicks == nil else { return }
+			doubleClicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in
+				guard e.clickCount == 2, let w = e.window else { return e }
+				let box = withDoubleClick.allObjects.first { f in
+					f.window === w && f.onDoubleClick != nil && !f.isHiddenOrHasHiddenAncestor
+						&& f.convert(f.bounds, to: nil).contains(e.locationInWindow)
+				}
+				guard let box, let action = box.onDoubleClick else { return e }
+				if box.currentEditor() != nil { w.makeFirstResponder(nil) }
+				action()
+				return nil
+			}
 		}
 
 		override func mouseDown(with event: NSEvent) {
@@ -702,6 +741,7 @@ struct KeyTextField: NSViewRepresentable {
 	func updateNSView(_ f: NSTextField, context: Context) {
 		let c = context.coordinator
 		c.parent = self
+		(f as? Field)?.onDoubleClick = onDoubleClick
 		let color: NSColor = dimmed ? .tertiaryLabelColor : .controlTextColor
 		if f.textColor != color { f.textColor = color }
 		if let editor = f.currentEditor() as? NSTextView {
@@ -1246,7 +1286,7 @@ enum ControlTips {
 		"Smooths origin movement, zoom and globals: higher is more fluid but slower to respond. It shows only when one of them changes.",
 		"How far rings lag behind a moving origin: 0 keeps them together, higher makes a slinky trail. It shows only while the origin moves.",
 		"The most rings at once; beyond it the oldest disappear. At the maximum, rings live until they leave the canvas.",
-		"Beats per minute: how often the origin jumps when Origin is Random.",
+		"The patch's own Tempo, from Windows Whorld: Origin Rate (and the app's Tempo) time Origin Random now.",
 		"With Loop Hue on, the size of the range of hues rings cycle through, in degrees.",
 		"The area rings live in, as a percentage of the window; a ring vanishes once it's wholly outside it.",
 		"Draws several groups of rings, evenly spaced in a circle around the origin (see Spread).",
@@ -1265,7 +1305,7 @@ enum ControlTips {
 	static let zoomCenter = "Zooms about the window's center instead of the origin. It shows only when Zoom changes."
 	static let antialiasing = "Smooths jagged edges; off is faster, with a crisper, pixelated look."
 	static let invertColor = "Shows the rings as a color negative (hue and lightness flip); the background is unchanged."
-	static let originMotion = "How the origin (the rings' center) moves: Center, Drag (follows the mouse), Random (jumps in time with Tempo), or Park (stays put)."
+	static let originMotion = "How the origin (the rings' center) moves: Center, Drag (follows the mouse), Random (jumps on the beat, at Master > Origin Rate), or Park (stays put)."
 }
 
 /// A control name's tip, while Settings > General > Show tips on control
@@ -1509,6 +1549,89 @@ extension WHControls {
 	}()
 }
 
+// MARK: Showing a control in its panel
+
+/// A row of Parameters, Master or Globals to show: a click on the Perform
+/// Bar's readout shows the control it names (the user's request, 2026-12-17)
+enum RevealRow: Hashable {
+	case param(Int), global(Int), master(Int), hue	// a parameter, a Global (its parameter), Master's
+
+	var panel: PanelID {
+		switch self {
+		case .param: .params
+		case .global: .globals
+		case .master, .hue: .master
+		}
+	}
+
+	/// the panel and row of a readout's control; no row for Outline (the
+	/// Properties panel shows it whole)
+	static func of(_ c: ReadoutControl) -> (PanelID, RevealRow?) {
+		switch c {
+		case let .param(i, prop): prop == .global ? (.globals, .global(i)) : (.params, .param(i))
+		case let .master(i): (.master, .master(i))
+		case .hue: (.master, .hue)
+		case let .osc(owner, i, _):
+			switch owner {
+			case .master: (.master, .master(i))
+			case .global: (.globals, .global(i))
+			case .hue: (.master, .hue)
+			default: (.params, .param(i))
+			}
+		case .drawMode: (.properties, nil)
+		}
+	}
+}
+
+/// Shows a control: its panel brought forward (or shown, where it was
+/// last), scrolled to its row, and the row lit for a moment
+@MainActor final class ControlReveal: ObservableObject {
+	static let shared = ControlReveal()
+	@Published private(set) var lit: RevealRow?
+	/// a row to scroll to: the panel's FormScroller takes its own
+	let scroll = PassthroughSubject<RevealRow, Never>()
+	private var unlight: DispatchWorkItem?
+
+	func reveal(_ c: ReadoutControl) {
+		let (panel, row) = RevealRow.of(c)
+		let layout = AppModel.shared.layout
+		let appearing = !layout.isShown(panel)
+		layout.reveal(panel)
+		guard let row else { return }
+		// once a panel just shown is there to scroll
+		DispatchQueue.main.asyncAfter(deadline: .now() + (appearing ? 0.35 : 0.05)) {
+			self.scroll.send(row)
+			self.lit = row
+			self.unlight?.cancel()
+			let w = DispatchWorkItem { [weak self] in self?.lit = nil }
+			self.unlight = w
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: w)
+		}
+	}
+}
+
+/// a row ControlReveal can scroll to, lit while it's shown
+private struct RevealRowMark: ViewModifier {
+	let row: RevealRow
+	@ObservedObject private var reveal = ControlReveal.shared
+
+	func body(content: Content) -> some View {
+		content
+			.id(row)
+			.background(
+				RoundedRectangle(cornerRadius: 5, style: .continuous)
+					.fill(.tint.opacity(reveal.lit == row ? 0.28 : 0))
+					.padding(.horizontal, -4)
+					.padding(.vertical, -1)
+					.animation(.easeOut(duration: reveal.lit == row ? 0.15 : 0.6), value: reveal.lit == row)
+			)
+	}
+}
+
+extension View {
+	func revealRow(_ row: RevealRow) -> some View { modifier(RevealRowMark(row: row)) }
+}
+
 struct ParamsPanel: View {
 	@EnvironmentObject private var model: AppModel
 	@Environment(\.formWidth) private var formWidth
@@ -1543,6 +1666,7 @@ struct ParamsPanel: View {
 				.foregroundStyle(.secondary)
 				ForEach(WHControls.paramDisplayOrder, id: \.self) { i in
 					ParamRow(iParam: i, fit: fit)
+						.revealRow(.param(i))
 				}
 			}
 			.padding(ParamColumn.padding)
@@ -1621,7 +1745,8 @@ struct ParamRow: View {
 			hi: bounded && ci.editMax < Double(Int32.max) ? ci.editMax : nil,	// not Frequency's INT_MAX
 			defaultValue: model.engine.loadedParamValue(iParam, property: prop),	// the patch as loaded or last saved
 			width: width,
-			dimmed: dimmed)
+			dimmed: dimmed,
+			onDoubleClick: prop == .amp ? { [model, iParam] in model.startOscMedium(.param, iParam) } : nil)
 			.accessibilityLabel(spoken(prop))
 			.midiLearnable(WHMappingInfo.targetTag(iParam), prop: prop.rawValue)	// MIDI Learn mode
 	}
@@ -2002,7 +2127,8 @@ struct OscColumns: View {
 			hi: bounded && ci.editMax < Double(Int32.max) ? ci.editMax : nil,	// not Frequency's INT_MAX
 			defaultValue: model.engine.loadedOscValue(owner, index: index, property: prop),
 			width: width,
-			dimmed: dimmed)
+			dimmed: dimmed,
+			onDoubleClick: prop == .amp ? { [model, owner, index] in model.startOscMedium(owner, index) } : nil)
 			.accessibilityLabel(AppModel.oscTitle(owner, index, prop))
 			.midiLearnable(learnTag, prop: prop.rawValue)	// MIDI Learn mode
 	}
@@ -2077,9 +2203,15 @@ struct MasterPanel: View {
 				OscColumnHeader(fit: fit, name: Self.name)
 			}
 			ForEach(0..<WHControls.masterCount, id: \.self) { i in
-				MasterRow(i: i, fit: fit)
+				if i == MasterProp.tempo.rawValue {
+					OriginRateRow(fit: fit)	// in the patch's Tempo's place (one Tempo, 2026-12-17)
+				} else {
+					MasterRow(i: i, fit: fit)
+						.revealRow(.master(i))
+				}
 				if i == MasterProp.hueSpan.rawValue {
 					HueRow(fit: fit)	// after Hue Span: the two shape the colors
+						.revealRow(.hue)
 				}
 			}
 		}
@@ -2134,6 +2266,42 @@ struct MasterRow: View {
 					.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 			}
 			OscColumns(owner: .master, index: i, fit: fit, inert: why != nil)
+		}
+	}
+}
+
+/// Origin Rate (the user's choice, 2026-12-17: one Tempo for the app):
+/// Origin Random jumps every so many beats of the Tempo, a patch setting
+/// (Patch::m_fOriginBeats) in the patch's own Tempo's place, which the
+/// app's Tempo replaced. Dimmed unless Origin is Random.
+struct OriginRateRow: View {
+	@EnvironmentObject private var model: AppModel
+	let fit: FormFit
+
+	var body: some View {
+		let _ = model.changes.master[MasterProp.tempo.rawValue].n
+		let _ = model.changes.main.n	// Origin's motion, for the dimming
+		let beats = model.engine.originBeats
+		let why = ControlDependencies(model: model).master(MasterProp.tempo.rawValue)
+		let choices = AppModel.originBeatsChoices + (AppModel.originBeatsChoices.contains(beats) ? [] : [beats])
+		HStack(spacing: SliderRowFit.spacing) {
+			Text("Origin Rate")
+				.lineLimit(1)
+				.foregroundStyle(why == nil ? .primary : .tertiary)
+				.frame(width: MasterPanel.name, alignment: .leading)
+				.controlTip("How often Origin Random moves the origin: a jump every so many beats of the Tempo, on the beat. Saved with the patch; a patch from before takes it from its old Tempo.".withReason(why))
+			Picker("", selection: Binding(get: { beats }, set: { model.setOriginBeats($0) })) {
+				ForEach(choices, id: \.self) { b in
+					Text(AppModel.originBeatsText(b).prefix(1).uppercased() + AppModel.originBeatsText(b).dropFirst()).tag(b)
+				}
+			}
+			.labelsHidden()
+			.pickerStyle(.menu)
+			.controlSize(.small)
+			.fixedSize()
+			.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
+			.accessibilityLabel("Origin Rate")
+			Spacer(minLength: 0)
 		}
 	}
 }
@@ -2207,6 +2375,7 @@ struct GlobalsPanel: View {
 			}
 			ForEach(0..<WHControls.globalCount, id: \.self) { g in
 				GlobalRow(i: WHControls.param(forGlobal: g), fit: fit)
+					.revealRow(.global(WHControls.param(forGlobal: g)))
 			}
 		}
 		.padding(SliderRowFit.padding)

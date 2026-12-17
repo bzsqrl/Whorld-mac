@@ -166,6 +166,25 @@ extension AppModel {
 		return nil
 	}
 
+	/// the patch open is the playlist's playing one: File > Open (or the
+	/// Finder) opens a patch without moving the playlist's place
+	var playingFromPlaylist: Bool {
+		guard playingPatch >= 0, playingPatch < playlistPatches.count, let playingFile,
+			let entry = resolvePatchPath(playlistPatches[playingPatch]) else { return false }
+		return entry.standardizedFileURL == playingFile.standardizedFileURL
+	}
+
+	/// the playing patch in the Playlist: the panel brought forward (or
+	/// shown), the patch selected and scrolled to (a click on the Perform
+	/// Bar's readout while it names the patch, the user's request, 2026-12-17)
+	func revealPlayingPatch() {
+		guard playingFromPlaylist else { return }
+		let appearing = !layout.isShown(.playlist)
+		layout.reveal(.playlist)
+		playlistSelection = [playingPatch]
+		DispatchQueue.main.asyncAfter(deadline: .now() + (appearing ? 0.35 : 0.05)) { self.playingReveals += 1 }
+	}
+
 	// CPlaylistBar::Play (also from the MIDI and OSC Patch target). Unlike
 	// Windows, which asks to save an edited patch first (except in full
 	// screen), this never asks: playing through a playlist live shouldn't

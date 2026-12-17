@@ -126,10 +126,16 @@ class SoundRecorder {
 public:
 	// IO thread
 	bool	Armed() const { return m_bArmed.load(std::memory_order_acquire); }
+	// a seamless loop's sound from before its start (2026-12-16): the
+	// last so many seconds are kept while not recording
+	bool	Listening() const { return m_fListen.load(std::memory_order_acquire) > 0; }
 	void	Push(const float* pStereo, UInt32 nFrames, uint64_t nHost, double fRate)
 	{
-		if (fRate != m_fRate)
-			return;	// the device changed rate: no more
+		if (fRate != m_fRate) {
+			if (Armed())
+				return;	// the device changed rate: no more
+			m_fRate = fRate;	// listening: the device's
+		}
 		uint64_t	nIdx = m_nPushed.load(std::memory_order_relaxed);
 		uint64_t	nAnchorHost = m_nAnchorHost.load(std::memory_order_relaxed);
 		if (nHost && nAnchorHost) {	// a gap (buffers lost, the device restarted): silence, so what follows keeps its time
@@ -157,6 +163,42 @@ public:
 	// any thread
 	void	SetStart(uint64_t nHost) { if (Armed()) m_nStartHost.store(nHost, std::memory_order_release); }
 	void	SetStop(uint64_t nHost) { if (Armed()) m_nStopHost.store(nHost, std::memory_order_release); }
+	// main thread: keep the last fSeconds of sound while not recording (0:
+	// none), so a recording's sound can start that much before its first
+	// frame. A thread drops what's older while no recording takes it.
+	void	SetListen(double fSeconds)
+	{
+		m_fListen.store(std::max(fSeconds, 0.0), std::memory_order_release);
+		if (fSeconds <= 0 || m_bKeeper.exchange(true))
+			return;
+		std::thread([this] {
+			pthread_setname_np("Whorld movie sound ahead");
+			std::vector<float>	buf(2 * 8192);
+			for (;;) {
+				double	fKeep = m_fListen.load(std::memory_order_acquire);
+				{
+					std::lock_guard<std::mutex>	lock(m_popMutex);
+					if (!Armed()) {	// a recording takes the ring while armed
+						size_t	nKeep = fKeep > 0 ? size_t((fKeep + 0.6) * m_fRate) : 0;
+						size_t	nAvail = m_ring.Size() / 2;
+						while (nAvail > nKeep) {
+							size_t	n = m_ring.Pop(buf.data(), std::min(nAvail - nKeep, buf.size() / 2) * 2) / 2;
+							if (!n)
+								break;
+							m_nPopped += int64_t(n);
+							nAvail -= n;
+						}
+						if (fKeep <= 0) {
+							m_nAnchorHost.store(0, std::memory_order_release);
+							m_bKeeper = false;
+							return;
+						}
+					}
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+		}).detach();
+	}
 	// main thread: creates the file and starts writing; false, with the
 	// reason, if it can't
 	bool	Arm(NSString *path, double fRate, std::string& sErr)
@@ -196,7 +238,10 @@ public:
 		m_bBusy = true;
 		m_done = nil;
 		m_sError.clear();
-		m_bArmed.store(true, std::memory_order_release);
+		{
+			std::lock_guard<std::mutex>	lock(m_popMutex);	// the keeper stops taking the ring
+			m_bArmed.store(true, std::memory_order_release);
+		}
 		std::thread([this] {
 			pthread_setname_np("Whorld movie sound");
 			WriteLoop();
@@ -262,7 +307,11 @@ private:
 	void	WriteLoop()
 	{
 		std::vector<float>	buf(2 * 8192);
-		int64_t	nPopped = 0;	// index of the next sample in the ring
+		int64_t	nPopped;	// index of the next sample in the ring
+		{
+			std::lock_guard<std::mutex>	lock(m_popMutex);
+			nPopped = m_nPopped;
+		}
 		int64_t	nWritten = 0;	// samples in the file
 		int64_t	nStartIdx = -1;	// the first frame's sample, once known
 		int64_t	nLength = -1;	// the file's length, once the stop's known
@@ -278,8 +327,8 @@ private:
 			if (nStart && nStop && nLength < 0)
 				nLength = std::max<int64_t>(std::llround(HostSeconds(int64_t(nStop) - int64_t(nStart)) * m_fRate), 0);
 			size_t	nAvail = m_ring.Size() / 2;
-			if (!nStart) {	// not started: keep half a second, for a start in the recent past
-				size_t	nKeep = size_t(m_fRate / 2);
+			if (!nStart) {	// not started: keep half a second, for a start in the recent past (and a loop's sound before it)
+				size_t	nKeep = size_t(m_fRate * std::max(0.5, m_fListen.load(std::memory_order_relaxed) + 0.6));
 				while (nAvail > nKeep) {
 					size_t	n = m_ring.Pop(buf.data(), std::min(nAvail - nKeep, buf.size() / 2) * 2) / 2;
 					nPopped += int64_t(n);
@@ -314,15 +363,21 @@ private:
 			if (!nAvail || (nLength < 0 && nAvail <= size_t(m_fRate / 2)))
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
-		m_bArmed.store(false, std::memory_order_release);
+		{
+			std::lock_guard<std::mutex>	lock(m_popMutex);
+			if (!Listening()) {	// what's left, for next time; listening, the keeper's
+				m_bArmed.store(false, std::memory_order_release);
+				while (size_t n = m_ring.Pop(buf.data(), buf.size()) / 2)
+					nPopped += int64_t(n);
+				m_nAnchorHost.store(0, std::memory_order_release);
+			}
+			m_nPopped = nPopped;
+			m_bArmed.store(false, std::memory_order_release);
+		}
 		if (!m_bCancel && nLength > nWritten)
 			WriteSilence(nLength - nWritten);
 		ExtAudioFileDispose(m_file);
 		m_file = nullptr;
-		while (m_ring.Size())	// what's left, for next time
-			m_ring.Pop(buf.data(), buf.size());
-		m_nPushed.store(0, std::memory_order_release);
-		m_nAnchorHost.store(0, std::memory_order_release);
 		if (m_bCancel)
 			m_sError = "Canceled.";
 		m_bCancel = false;
@@ -340,8 +395,12 @@ private:
 			dispatch_async(dispatch_get_main_queue(), ^{ done(err); });
 	}
 
-	SampleRing	m_ring{size_t(1) << 20};	// interleaved stereo, about 10 s at 48 kHz
+	SampleRing	m_ring{size_t(1) << 21};	// interleaved stereo, about 21 s at 48 kHz (a loop's sound ahead, 2026-12-16)
 	std::atomic<bool>	m_bArmed{false};
+	std::atomic<double>	m_fListen{0};	// seconds kept while not recording
+	std::atomic<bool>	m_bKeeper{false};	// its thread runs
+	std::mutex	m_popMutex;	// who takes the ring: the keeper, or a recording
+	int64_t	m_nPopped = 0;	// samples taken from the ring, all told
 	std::atomic<bool>	m_bBusy{false};
 	std::atomic<bool>	m_bCancel{false};
 	std::atomic<uint64_t>	m_nPushed{0};
@@ -350,7 +409,7 @@ private:
 	std::atomic<uint64_t>	m_nAnchorHost{0};
 	std::atomic<uint64_t>	m_nStartHost{0};
 	std::atomic<uint64_t>	m_nStopHost{0};
-	double	m_fRate = 0;
+	std::atomic<double>	m_fRate{0};
 	ExtAudioFileRef	m_file = nullptr;
 	std::mutex	m_mutex;
 	void	(^m_done)(NSString *) = nil;
@@ -403,7 +462,7 @@ OSStatus InputProc(void *ref, AudioUnitRenderActionFlags *flags, const AudioTime
 			mix[i] *= fScale;
 	}
 	c->ring->Push(mix, nFrames);
-	if (gSoundRecorder.Armed()) {	// a movie's sound: the first two chosen channels
+	if (gSoundRecorder.Armed() || gSoundRecorder.Listening()) {	// a movie's sound: the first two chosen channels
 		const float	*l = first;
 		const float	*r = c->nCount > 1 ? static_cast<const float *>(c->abl->mBuffers[c->iFirst + 1].mData) : first;
 		float	*st = c->stereo.data();
@@ -1315,6 +1374,11 @@ NSString *RateText(double fRate)
 - (void)whenSoundRecordingEnds:(void (^)(NSString *))block
 {
 	gSoundRecorder.WhenDone(block);
+}
+
+- (void)setSoundAhead:(double)seconds
+{
+	gSoundRecorder.SetListen(seconds);
 }
 
 - (void)cancelSoundRecording

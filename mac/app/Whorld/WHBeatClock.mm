@@ -1,0 +1,232 @@
+// This file is part of Whorld for macOS, a port of Whorld by Chris Korda.
+// Copyright 2026 Jeff Matson.
+// Written with Claude (Anthropic).
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU General Public License as published by the Free
+// Software Foundation, either version 3 of the License, or (at your option)
+// any later version. See the LICENSE file at the repository root.
+
+#import "WHBeatClock.h"
+#import "WHLink.h"
+#include "whorld/BeatTracker.h"
+#include <QuartzCore/QuartzCore.h>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <vector>
+
+static NSString *const kTempoKey = @"Beat_fTapTempo";
+static NSString *const kFollowKey = @"Beat_bFollowMusic";
+static const double kDefaultTempo = 120, kMinTempo = 20, kMaxTempo = 300;
+static const double kTapGap = 2.0;	// seconds: a longer pause starts a new run of taps
+static const size_t kTapsKept = 8;
+
+@implementation WHBeatClock {
+	std::mutex	_mutex;
+	double	_tempo;			// BPM
+	double	_baseBeat;		// the running beat at _baseTime
+	double	_baseTime;		// CACurrentMediaTime
+	double	_one;			// where the one is in the running beat
+	std::vector<double>	_taps;	// the last run's times
+	std::atomic<uint32_t>	_moves;
+	std::atomic<bool>	_driving;
+	std::atomic<bool>	_following;
+	std::atomic<bool>	_followsMusic;
+}
+
++ (WHBeatClock *)shared
+{
+	static WHBeatClock	*clock;
+	static dispatch_once_t	once;
+	dispatch_once(&once, ^{ clock = [[WHBeatClock alloc] init]; });
+	return clock;
+}
+
++ (double)minTempo { return kMinTempo; }
++ (double)maxTempo { return kMaxTempo; }
+
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		double	t = [NSUserDefaults.standardUserDefaults doubleForKey:kTempoKey];
+		_tempo = t >= kMinTempo && t <= kMaxTempo ? t : kDefaultTempo;
+		_baseTime = CACurrentMediaTime();
+		_baseBeat = 0;
+		_one = 0;	// 1.1 at launch
+		_moves = 0;
+		_driving = false;
+		_following = false;
+		id	f = [NSUserDefaults.standardUserDefaults objectForKey:kFollowKey];
+		_followsMusic = f ? [f boolValue] : true;
+	}
+	return self;
+}
+
+// the running beat at time t (mutex held)
+- (double)beatAt:(double)t { return _baseBeat + (t - _baseTime) * _tempo / 60; }
+
+- (double)tempo
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	return _tempo;
+}
+
+- (void)setTempoLocked:(double)tempo at:(double)now
+{
+	_baseBeat = [self beatAt:now];	// the beat goes on from where it is
+	_baseTime = now;
+	_tempo = std::min(std::max(tempo, kMinTempo), kMaxTempo);
+}
+
+- (void)setTempo:(double)tempo
+{
+	double	t;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		[self setTempoLocked:tempo at:CACurrentMediaTime()];
+		t = _tempo;
+	}
+	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
+	[self setFollowsMusicQuietly:NO];	// the hand wins (the user's choice, 2026-12-17)
+	[self changed];
+}
+
+- (BOOL)followsMusic { return _followsMusic; }
+- (BOOL)following { return _following; }
+
+- (void)setFollowsMusicQuietly:(BOOL)follow
+{
+	if (_followsMusic.exchange(follow) != (bool)follow)
+		[NSUserDefaults.standardUserDefaults setBool:follow forKey:kFollowKey];
+}
+
+- (void)setFollowsMusic:(BOOL)follow
+{
+	[self setFollowsMusicQuietly:follow];
+	[self changed];
+}
+
+- (void)tap
+{
+	double	now = CACurrentMediaTime(), t;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		if (_taps.empty() || now - _taps.back() > kTapGap)
+			_taps.clear();
+		_taps.push_back(now);
+		if (_taps.size() > kTapsKept)
+			_taps.erase(_taps.begin());
+		if (_taps.size() >= 2) {	// the average spacing, to a tenth of a BPM
+			double	fGap = (_taps.back() - _taps.front()) / (_taps.size() - 1);
+			[self setTempoLocked:std::round(600 / fGap) / 10 at:now];
+		}
+		// the beat on the tap: the nearest beat moves to it (a move)
+		double	fPos = [self beatAt:now] - _one;
+		_one += fPos - std::round(fPos);
+		t = _tempo;
+	}
+	_moves++;
+	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
+	[self setFollowsMusicQuietly:NO];	// the hand wins
+	[self changed];
+}
+
+- (double)beatPosition
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	return [self beatAt:CACurrentMediaTime()] - _one;
+}
+
+- (BOOL)drivesBeat { return _driving; }
+
+- (void)markDownbeat
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	double	fBeat = [self beatAt:CACurrentMediaTime()];
+	double	fSince = (fBeat - std::floor(fBeat)) * 60 / _tempo;	// seconds since the last beat
+	// as Link's and the tracker's: the next beat, or the last within 100 ms
+	_one = fSince < whorld::BeatTracker::kMarkGraceSeconds ? std::floor(fBeat) : std::ceil(fBeat);
+}
+
+- (void)resetBars
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	double	fPos = [self beatAt:CACurrentMediaTime()] - _one;
+	_one += std::round(fPos / 4) * 4;	// the nearest bar is bar 1; the beat within it stays
+}
+
+- (void)nudgeBeats:(NSInteger)beats
+{
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		_one -= static_cast<double>(beats);	// a beat on: the one a beat earlier
+	}
+	_moves++;
+}
+
+- (void)shiftHalfBeats:(NSInteger)halves
+{
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		_one -= 0.5 * static_cast<double>(halves);
+	}
+	_moves++;
+}
+
+- (void)changed
+{
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (self.changeHandler)
+			self.changeHandler();
+	});
+}
+
+// render thread
+- (bool)read:(whorld::ModSources&)sources
+{
+	bool	bLink = [WHLink shared].drivesBeat;
+	bool	bHeard = sources.bBeat && sources.fTempo > 0;	// Link's, or the tracker's
+	bool	bFollow = bLink || (_followsMusic && bHeard);
+	bool	bDrive = !bFollow;
+	bool	bChanged = _driving.exchange(bDrive) != bDrive;
+	bChanged |= _following.exchange(bFollow && bHeard) != (bFollow && bHeard);
+	std::lock_guard<std::mutex>	lock(_mutex);
+	double	now = CACurrentMediaTime();
+	if (bFollow) {
+		if (!bHeard) {	// Link, stopped (Start/Stop sync): no beat
+			if (bChanged)
+				[self changed];
+			return false;
+		}
+		// the music or Link sets the Tempo; when they stop, it carries on
+		// at that tempo, in step, and keeps it (one number: the next taps
+		// or typing start from it)
+		_tempo = std::min(std::max(sources.fTempo, kMinTempo), kMaxTempo);
+		_baseTime = now;
+		_baseBeat = sources.fBeatPos;
+		_one = 0;
+		if (bChanged)
+			[self changed];
+		return false;
+	}
+	if (bChanged) {	// carrying on from what it followed: keep that tempo
+		double	t = _tempo;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
+		});
+		[self changed];
+	}
+	sources.bBeat = true;
+	sources.fBeatPos = [self beatAt:now] - _one;
+	sources.fTempo = _tempo;
+	sources.nBeatMoves = _moves + 0x40000000u;	// apart from the tracker's and Link's: a change of driver is a move too
+	return true;
+}
+
+@end
+
+bool WHBeatClockRead(whorld::ModSources& sources)
+{
+	return [[WHBeatClock shared] read:sources];
+}

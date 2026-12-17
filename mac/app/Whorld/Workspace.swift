@@ -33,6 +33,53 @@ struct WorkspaceView: View {
 
 	var body: some View {
 		let l = layout.layout
+		// the edge columns (2026-12-16), the whole height, outside the rest
+		let edges = (l.edgeLeft == nil ? [] : ["edgeLeft"]) + ["inner"] + (l.edgeRight == nil ? [] : ["edgeRight"])
+		Group {
+			if edges.count > 1 {
+				SplitView(vertical: true, items: edges, autosave: "Whorld.E." + edges.joined(separator: "|"),
+					initialSize: { $0 == "inner" ? nil : 320 },
+					flexible: "inner", arrangeGeneration: layout.arrangeGeneration) { id in
+					switch id {
+					case "edgeLeft": AnyView(region(.edgeLeft))
+					case "edgeRight": AnyView(region(.edgeRight))
+					default: AnyView(inner(l))
+					}
+				}
+			} else {
+				inner(l)
+			}
+		}
+		.overlay { edgeHighlight }
+		.frame(minWidth: 480, minHeight: 320)
+		.onAppear {
+			layout.openFloating = { openWindow(id: $0.rawValue) }
+			layout.closeFloating = { dismissWindow(id: $0.rawValue) }
+			for id in layout.layout.floating {
+				openWindow(id: id.rawValue)
+			}
+		}
+	}
+
+	/// A new edge column a drop now would make: a band the window's whole
+	/// height at that edge, as a span's highlight.
+	@ViewBuilder private var edgeHighlight: some View {
+		if let r = layout.edgeShown {
+			let e: Alignment = r == .edgeLeft ? .leading : .trailing
+			GeometryReader { g in
+				ZStack(alignment: e) {
+					Rectangle().fill(.tint.opacity(0.22))
+					Rectangle().fill(.tint).frame(width: 4)
+				}
+				.frame(width: min(g.size.width / 4, 320))
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: e)
+			}
+			.allowsHitTesting(false)
+		}
+	}
+
+	/// everything but the edge columns: the picture, Left, Right and the bottom
+	@ViewBuilder private func inner(_ l: Layout) -> some View {
 		// Left or Right full height (the user's request, 2026-11-25): beside
 		// the picture and the bottom both, in a split around them; else
 		// beside the picture, above the bottom, as before (the same split
@@ -64,14 +111,6 @@ struct WorkspaceView: View {
 				}
 			} else {
 				rowsView(rows, top: top)
-			}
-		}
-		.frame(minWidth: 480, minHeight: 320)
-		.onAppear {
-			layout.openFloating = { openWindow(id: $0.rawValue) }
-			layout.closeFloating = { dismissWindow(id: $0.rawValue) }
-			for id in layout.layout.floating {
-				openWindow(id: id.rawValue)
 			}
 		}
 	}
@@ -200,6 +239,9 @@ struct EdgeDropDelegate: DropDelegate {
 	/// middle, into that region, at its end.
 	static func target(_ p: CGPoint, size: CGSize, layout: LayoutModel) -> DragTarget? {
 		let b = LayoutModel.spanBand, l = layout.layout
+		// the output at the window's own edge (no area beside it): a new edge column
+		if let main = AppModel.shared.mainWindow, let f = layout.frame(layout.outputView, in: main),
+			let t = layout.edgeTarget(at: CGPoint(x: f.minX + p.x, y: f.maxY - p.y), over: f, in: main) { return t }
 		if p.y > size.height - b, l.bottom != nil { return .span(.bottom, .top) }
 		if p.x < b, l.left != nil { return .span(.left, .trailing) }
 		if p.x > size.width - b, l.right != nil { return .span(.right, .leading) }

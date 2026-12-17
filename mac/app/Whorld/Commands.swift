@@ -364,12 +364,23 @@ struct WhorldCommands: Commands {
 		// the rows on or off, keeping the rows' phrases with the music's,
 		// where the beat comes from
 		CommandMenu("Audio") {
-			// Mac addition (AUDIO_PLAN.md): the Modulation panel's rows on or off
-			toggle("Audio Modulation", !ModMap.shared.bypass) { ModMap.shared.switchOn(ModMap.shared.bypass) }
+			// Mac addition (AUDIO_PLAN.md): the Modulation panel's rows on or
+			// off, as two kinds (the user's request, 2026-12-17): Audio, the
+			// rows on Sound and Hits; Tempo, the rows on Beat and Bars
+			toggle("Audio Modulation", ModMap.shared.audioOn) { ModMap.shared.switchAudio(!ModMap.shared.audioOn) }
 				.keyboardShortcut("'")	// with the beat keys, Command [ ] \ (the user's request, 2026-11-19; was Command-8)
+			toggle("Tempo Modulation", ModMap.shared.tempoOn) { ModMap.shared.switchTempo(!ModMap.shared.tempoOn) }
+				.keyboardShortcut("'", modifiers: [.command, .shift])
 			// turning it on resets the count too (the user's request, 2026-12-09)
 			Toggle("Reset to 1.1 When Turned On", isOn: $resetOnModOn)
 			Divider()
+			// the Tempo (2026-12-17): the music sets it, or it's yours
+			Toggle("Follow the Music", isOn: Binding(get: { TapTempoFeed.shared.followsMusic },
+				set: { TapTempoFeed.shared.setFollow($0) }))
+			// a tap sets the Tempo, Manual from then on (the Perform Bar shows
+			// it; a right-click there types it)
+			Button("Tap Tempo") { TapTempoFeed.shared.tap() }
+				.keyboardShortcut("\\", modifiers: [.command, .shift])
 			// the count, to keep the rows' phrases with the music's (the
 			// Modulation panel's beat buttons; Reset Bar Count, the nearest
 			// bar is bar 1, is a MIDI target and /w/mod/bars only, since 2026-11-18)
@@ -401,8 +412,6 @@ struct WhorldCommands: Commands {
 				linkEnabled = $0
 				WHLink.shared.enabled = $0
 			}))
-			Toggle("Tempo Follows the Beat", isOn: Binding(get: { ModMap.shared.followTempo },
-				set: { ModMap.shared.followTempo = $0 }))
 			// the Modulation panel is View > Modulation (⌥⌘7), with the
 			// others (here too until 2026-11-19, the user's request)
 		}

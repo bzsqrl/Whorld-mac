@@ -65,12 +65,19 @@ struct FormScroller: View {
 		GeometryReader { g in
 			let scroller = legacyScrollers ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
 			let width = g.size.width - scroller
-			ScrollView(width >= id.formMinWidth ? .vertical : [.horizontal, .vertical]) {
-				PanelBody(id: id)
-					.environment(\.formWidth, max(width, id.formMinWidth))
-					.environment(\.formHeight, g.size.height)
-					.frame(width: max(width, id.formMinWidth), alignment: .topLeading)
-					.frame(minHeight: g.size.height, alignment: .top)
+			ScrollViewReader { proxy in
+				ScrollView(width >= id.formMinWidth ? .vertical : [.horizontal, .vertical]) {
+					PanelBody(id: id)
+						.environment(\.formWidth, max(width, id.formMinWidth))
+						.environment(\.formHeight, g.size.height)
+						.frame(width: max(width, id.formMinWidth), alignment: .topLeading)
+						.frame(minHeight: g.size.height, alignment: .top)
+				}
+				// a row shown from the Perform Bar's readout (ControlReveal)
+				.onReceive(ControlReveal.shared.scroll) { row in
+					guard row.panel == id else { return }
+					withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(row, anchor: .center) }
+				}
 			}
 		}
 		.onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
@@ -103,7 +110,7 @@ enum DragTarget: Equatable {
 	case pane(PanelID, DropSpot)
 	case region(Region)
 	case span(Region, DockEdge)
-	case fullHeight(Region)	// into Left or Right, which becomes the window's whole height
+	case edge(Region)	// a new edge column, the window's whole height (Region.edgeLeft, .edgeRight)
 }
 
 /// A span shown while a title bar is dragged (the drop delegate whose it
@@ -217,7 +224,7 @@ struct DockedPanel: View {
 					}
 					Button("Float in a Window") { layout.float(id) }
 					// the side the window's whole height (the user's request, 2026-11-25)
-					if region != .bottom {
+					if region == .left || region == .right {
 						Divider()
 						Toggle("\(region.title) Full Height", isOn: Binding(
 							get: { layout.layout.fullHeight.contains(region) },
@@ -573,7 +580,7 @@ struct FloatingWindowHelper: NSViewRepresentable {
 	let id: PanelID
 	let layout: LayoutModel
 
-	final class Helper: NSView {
+	final class Helper: PassThroughView {	// watches its window; never in the way of a click or swipe
 		var id: PanelID = .params
 		weak var layout: LayoutModel?
 		private var observers: [NSObjectProtocol] = []

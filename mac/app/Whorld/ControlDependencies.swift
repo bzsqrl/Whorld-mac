@@ -180,7 +180,7 @@ struct ControlDependencies {
 			return e.loopHue ? nil : "No effect while Loop Hue is off."
 		case .tempo:
 			_ = model.changes.main.n
-			return e.originMotion == .random ? nil : "No effect unless Origin is Random: Tempo sets how often the origin jumps."
+			return e.originMotion == .random ? nil : "No effect unless Origin is Random: Origin Rate sets how often the origin jumps."
 		default:
 			return nil
 		}
@@ -205,6 +205,55 @@ struct ControlDependencies {
 			return (false, true, "No effect while Amplitude is 0.")
 		}
 		return (false, false, nil)
+	}
+}
+
+/// The control a readout shows (the Perform Bar's, the info overlay's), for
+/// the overlay to grey it while it does nothing, as the panels grey it
+/// (the user's request, 2026-12-16)
+enum ReadoutControl: Equatable {
+	case param(Int, WHParamProperty)	// a parameter's column, its Global included
+	case master(Int)
+	case hue
+	case osc(WHOscOwner, Int, WHParamProperty)	// an extra oscillator's column (Master's, a Global's, Hue's)
+	case drawMode	// Outline does nothing without Fill
+}
+
+extension ControlDependencies {
+	/// why the readout's control does nothing now, or nil: what its panel
+	/// row's dimming says (the row, then the oscillator's column)
+	func readout(_ c: ReadoutControl) -> String? {
+		switch c {
+		case let .param(i, prop):
+			if prop == .global { return global(i) }
+			let row = param(i)
+			return prop == .val ? row : oscColumn(.param, i, prop, row: row)
+		case let .master(i):
+			return master(i)
+		case .hue:
+			return hue
+		case let .osc(owner, i, prop):
+			let row = owner == .master ? master(i) : owner == .global ? global(i) : hue
+			return oscColumn(owner, i, prop, row: row)
+		case .drawMode:
+			_ = model.changes.main.n
+			return model.engine.outline ? outline : nil
+		}
+	}
+
+	/// an oscillator's column: as its row, then switched off or still
+	/// (Amplitude 0), and Pulse Width without the Pulse wave
+	private func oscColumn(_ owner: WHOscOwner, _ i: Int, _ prop: WHParamProperty, row: String?) -> String? {
+		if let row { return row }
+		let o = oscillator(owner, i)
+		if prop == .amp { return o.amp ? o.why : nil }
+		if o.rest { return o.why }
+		if prop == .PW {
+			let e = model.engine
+			let wave = owner == .param ? e.paramValue(i, property: .wave) : e.oscValue(owner, index: i, property: .wave)
+			if Int(wave) != WaveGlyph.pulse { return "No effect unless the wave is Pulse." }
+		}
+		return nil
 	}
 }
 

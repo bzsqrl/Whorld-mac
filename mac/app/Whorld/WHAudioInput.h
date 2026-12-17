@@ -117,6 +117,10 @@ typedef struct {
 // if there's none); its error is nil on success.
 - (void)whenSoundRecordingEnds:(void (^)(NSString * _Nullable error))block;
 - (void)cancelSoundRecording;
+// Seamless loops (2026-12-16): the last `seconds` of the input's sound are
+// kept while not recording (0: none), so a recording's sound can start
+// that much before its first frame (recordMovieToPath's preRoll).
+- (void)setSoundAhead:(double)seconds;
 @end
 
 NS_ASSUME_NONNULL_END

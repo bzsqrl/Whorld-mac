@@ -358,6 +358,9 @@ final class AppModel: ObservableObject {
 	/// Counts patches played from the playlist (the Playlist panel scrolls
 	/// to the playing one on each, even the same one again)
 	@Published var patchPlays = 0
+	/// the playing patch shown in the Playlist by hand (the Perform Bar's
+	/// readout, 2026-12-17): PlayingRowScroller scrolls to it
+	@Published var playingReveals = 0
 	/// the Playlist's selected rows, in CueState: not published, so a click
 	/// or an arrow in the list redraws the Playlist alone (2026-11-25)
 	var playlistSelection: Set<Int> { get { cue.selection } set { cue.selection = newValue } }
@@ -880,12 +883,13 @@ final class AppModel: ObservableObject {
 			let column = prop == .amp ? 1 : prop == .freq ? 2 : prop == .PW ? 3 : 0
 			shown = paramText(v, WHControls.paramControl(iParam, column: column))
 		}
-		StripFeed.shared.setReadout(Self.shortParamTitle(iParam, prop) + "  " + shown, full: Self.paramTitle(iParam, prop) + "  " + shown)
+		StripFeed.shared.setReadout(Self.shortParamTitle(iParam, prop) + "  " + shown, full: Self.paramTitle(iParam, prop) + "  " + shown,
+			control: .param(iParam, prop))
 	}
 
 	func showMaster(_ iProp: Int) {
 		StripFeed.shared.setReadout(WHControls.masterName(iProp) + "  "
-			+ masterText(iProp, engine.masterValue(iProp)))
+			+ masterText(iProp, engine.masterValue(iProp)), control: .master(iProp))
 	}
 
 	func showMain(_ prop: MainProp) {
@@ -912,7 +916,8 @@ final class AppModel: ObservableObject {
 		}
 		// the draw mode by what's on, never "Draw Mode" (the user's request,
 		// 2026-11-25): "Fill + Outline", or "Lines"
-		StripFeed.shared.setReadout(prop == .drawMode ? shown : WHControls.mainName(prop.rawValue) + "  " + shown)
+		StripFeed.shared.setReadout(prop == .drawMode ? shown : WHControls.mainName(prop.rawValue) + "  " + shown,
+			control: prop == .hue ? .hue : prop == .drawMode ? .drawMode : nil)
 	}
 
 	func setMaster(_ iProp: Int, _ value: Double) {
@@ -1022,6 +1027,25 @@ final class AppModel: ObservableObject {
 		StripFeed.shared.setReadout(name + " Osc  " + (off ? "off" : "on"), full: name + " oscillator  " + (off ? "off" : "on"))
 	}
 
+	/// A double-click in an oscillator's Amplitude box (the user's request,
+	/// 2026-12-17): the oscillator at medium (OscMedium), switched on if it
+	/// was off, its wave as it was; one Undo
+	func startOscMedium(_ owner: WHOscOwner, _ index: Int) {
+		let m = OscMedium.setting(owner, index)
+		coalesceKey = nil	// its own Undo step, not joined to a typed Amplitude
+		setOscOff(owner, index, false)
+		if owner == .param {
+			setParam(index, .amp, m.amp)
+			setParam(index, .freq, m.freq)
+		} else {
+			setOsc(owner, index, .amp, m.amp)
+			setOsc(owner, index, .freq, m.freq)
+		}
+		undoManager.setActionName("Start " + Self.oscName(owner, index) + " Oscillator")
+		coalesceKey = nil
+		if owner == .param { showParam(index, .amp) } else { showOsc(owner, index, .amp) }	// the readout: its Amplitude
+	}
+
 	/// a panel's oscillators all off or on (those with a swing)
 	func setOscsOff(_ oscs: [(owner: WHOscOwner, index: Int)], _ off: Bool) {
 		for o in oscs where oscHasSwing(o.owner, o.index) {
@@ -1035,7 +1059,7 @@ final class AppModel: ObservableObject {
 		let shown = prop == .wave ? WHControls.waveformName(Int(v)) : paramText(v, oscControl(owner, index, prop))
 		let short = prop == .amp ? "Amp" : prop == .freq ? "Freq" : prop == .PW ? "PW" : "Wave"
 		StripFeed.shared.setReadout(Self.oscOwnerName(owner, index) + " " + short + "  " + shown,
-			full: Self.oscTitle(owner, index, prop) + "  " + shown)
+			full: Self.oscTitle(owner, index, prop) + "  " + shown, control: .osc(owner, index, prop))
 	}
 
 	/// redraws the row the oscillator is on
@@ -1175,6 +1199,34 @@ final class AppModel: ObservableObject {
 		setOrigin(CGPoint(x: 0.5, y: 0.5))
 	}
 
+	/// Origin Random's beats (the user's choice, 2026-12-17: one Tempo): a
+	/// jump every so many beats of the Tempo, saved with the patch
+	func setOriginBeats(_ beats: Double) {
+		let old = engine.originBeats
+		guard old != beats else { return }
+		recordUndo(key: "origin beats", title: "Origin Rate") { [weak self] in
+			self?.setOriginBeats(old)
+		}
+		engine.originBeats = beats
+		masterChanged(MasterProp.tempo.rawValue)	// its row, in Tempo's place
+		StripFeed.shared.setReadout("Origin Rate  " + Self.originBeatsText(beats), control: .master(MasterProp.tempo.rawValue))
+	}
+
+	/// Origin Rate's choices, beats: 1/4 beat to 4 bars
+	static let originBeatsChoices: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16]
+
+	static func originBeatsText(_ b: Double) -> String {
+		switch b {
+		case 0: "never"
+		case 0.25: "every ¼ beat"
+		case 0.5: "every ½ beat"
+		case 1: "every beat"
+		case 4: "every bar"
+		case let b where b > 4 && b.truncatingRemainder(dividingBy: 4) == 0: "every \(Int(b / 4)) bars"
+		default: "every \(b.formatted()) beats"
+		}
+	}
+
 	func toggleOriginDrag() { setOriginMotion(engine.originMotion == .drag ? .park : .drag) }
 	func toggleOriginRandom() { setOriginMotion(engine.originMotion == .random ? .park : .random) }
 
@@ -1246,6 +1298,14 @@ final class AppModel: ObservableObject {
 		var shown = ""
 		if t < nParams {
 			shown = adjustParam(t, WHParamProperty(rawValue: b.prop) ?? .val, d, apply: apply)
+		} else if t == nParams + MasterProp.tempo.rawValue {	// the app's Tempo (one Tempo, 2026-12-17), 20 to 300 BPM
+			let clock = WHBeatClock.shared
+			let lo = WHBeatClock.minTempo, hi = WHBeatClock.maxTempo
+			let value = min(max(((clock.tempo - lo) / (hi - lo) + d) * (hi - lo) + lo, lo), hi)
+			if apply, abs(value - clock.tempo) >= 0.05 {
+				TapTempoFeed.shared.set((value * 10).rounded() / 10)
+			}
+			return	// its readout is the Tempo's
 		} else if t < nParams + nMaster {
 			let i = t - nParams
 			let old = engine.masterValue(i)
@@ -1279,7 +1339,11 @@ final class AppModel: ObservableObject {
 			}
 		}
 		let short = t < nParams ? Self.shortParamTitle(t, WHParamProperty(rawValue: b.prop) ?? .val) : b.displayName
-		StripFeed.shared.setReadout(short + "  " + shown, full: b.displayName + "  " + shown, key: b.keyLabel)
+		let control: ReadoutControl? = t < nParams ? .param(t, WHParamProperty(rawValue: b.prop) ?? .val)
+			: t < nParams + nMaster ? .master(t - nParams)
+			: ControlCatalog.oscOwner(of: t).flatMap { x in WHParamProperty(rawValue: b.prop).map { .osc(x.owner, x.index, $0) } }
+			?? (b.target == "Hue" ? .hue : nil)
+		StripFeed.shared.setReadout(short + "  " + shown, full: b.displayName + "  " + shown, key: b.keyLabel, control: control)
 	}
 
 	/// A two-finger tap (a secondary click) over the picture while a key in
@@ -1303,6 +1367,8 @@ final class AppModel: ObservableObject {
 			let prop = WHParamProperty(rawValue: b.prop) ?? .val
 			guard prop != .wave else { return false }
 			setParam(t, prop, engine.loadedParamValue(t, property: prop))
+		} else if t == nParams + MasterProp.tempo.rawValue {
+			return true	// the app's Tempo: no patch value to go back to
 		} else if t < nParams + nMaster {
 			let i = t - nParams
 			let value = engine.loadedMasterValue(i)
@@ -1546,6 +1612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			ThemeStore.shared.start()	// the sqrl theme: light or dark, window colours
 			WhorldFolders.makeOnce()
 			WhorldFolders.installSamples()
+			RecordOptions.load(viewSize: .zero).applyAhead()	// a seamless loop's lead-in, kept from launch
 		}
 		NumberBoxSelect.install()
 		TitleBarClicks.install()
@@ -1804,5 +1871,70 @@ enum Session {
 				model.playPatch(index)
 			}
 		}
+	}
+}
+
+/// An oscillator's "medium" setting, which a double-click in its Amplitude
+/// box starts (AppModel.startOscMedium; the user's request, 2026-12-17: a
+/// fast way to start one moving at a medium-slow speed over a significant,
+/// not extreme, part of its control's range). One cycle every 10 seconds;
+/// each control's swing chosen by eye, in the engine's own units (radians
+/// for the angles, fractions for the percentages): about a tenth to a
+/// sixth of its slider each way, less where a little goes a long way
+/// (Ring Sides, Rotate Speed, Damping).
+enum OscMedium {
+	static let frequency = 0.1	// Hz
+
+	/// a parameter's own oscillator, and its Global's (in the same units)
+	static let paramAmp: [String: Double] = [
+		"RingGrowth": 1,		// of 0 to 10 pixels a tick
+		"RingSpacing": 5,		// of 1 to 51 pixels
+		"LineWidth": 5,			// of 0 to 50 pixels
+		"PolySides": 2,			// of 3 to 51 sides: 5 goes 3 to 7
+		"RotateSpeed": .pi / 180,	// 1 degree a tick, of -5 to 5
+		"AspectRatio": 0.5,		// of -3 to 3
+		"SkewRadius": 0.3,		// of 0 to 2
+		"SkewAngle": .pi / 3,	// 60 degrees, of -180 to 180
+		"StarFactor": 0.5,		// of -3 to 3
+		"Pinwheel": 0.5,
+		"ColorSpeed": 1,		// of 0 to 10 degrees a tick
+		"Lightness": 0.15,		// of 0 to 1
+		"Saturation": 0.15,
+		"Alpha": 0.15,
+		"BkHue": 60,			// degrees, of 0 to 360
+		"BkLightness": 0.15,
+		"BkSaturation": 0.15,
+		"BkAlpha": 0.15,
+		"EvenCurve": 0.5,		// of -3 to 3
+		"OddCurve": 0.5,
+		"EvenShear": 0.5,
+		"OddShear": 0.5,
+	]
+
+	/// Master's oscillators (MasterProp order), in the engine's units
+	static let masterAmp: [MasterProp: Double] = [
+		.speed: 0.3,		// 30 percentage points (100 is 1)
+		.zoom: 0.2,			// 20 points
+		.damping: 0.02,		// 2 points (95 is 0.05)
+		.trail: 0.1,		// 10 points (92 is 0.92)
+		.rings: 20,			// rings
+		.tempo: 20,			// BPM
+		.hueSpan: 60,		// degrees
+		.canvasScale: 0.5,	// 50 points (300 is 3)
+		.copies: 2,
+		.spread: 60,		// of 0 to 600
+		.fade: 20,			// rings
+	]
+
+	static let hueAmp = 60.0	// degrees
+
+	static func setting(_ owner: WHOscOwner, _ index: Int) -> (amp: Double, freq: Double) {
+		let amp: Double
+		switch owner {
+		case .param, .global: amp = paramAmp[WHMappingInfo.targetTag(index)] ?? 0.5
+		case .master: amp = MasterProp(rawValue: index).flatMap { masterAmp[$0] } ?? 0.1
+		default: amp = hueAmp
+		}
+		return (amp, frequency)
 	}
 }

@@ -240,7 +240,7 @@ struct KeyWindowObserver: NSViewRepresentable {
 
 	func updateNSView(_ view: NSView, context: Context) {}
 
-	final class ObserverView: NSView {
+	final class ObserverView: PassThroughView {
 		var onChange: ((Bool) -> Void)?
 		private var tokens: [NSObjectProtocol] = []
 

@@ -299,6 +299,19 @@ enum WhorldFolders {
 		AppModel.shared.changes.playlist.bump()
 	}
 
+	/// the kind's folder, made again (after it was deleted): nil if it can't be
+	static func remake(_ kind: Kind) -> URL? {
+		let f = folder(kind)
+		do {
+			try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+		} catch {
+			NSLog("Whorld: can't make the \(kind.rawValue) folder: \(error.localizedDescription)")
+			return nil
+		}
+		MovieBrowserStore.shared.reload()
+		return f
+	}
+
 	/// the kind's folder, if it's there (deleted: nil)
 	static func existing(_ kind: Kind) -> URL? {
 		var isDir: ObjCBool = false
@@ -629,7 +642,7 @@ struct PreferencesView: View {
 			}
 			Section {
 				Toggle(isOn: $model.trimRings) {
-					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. A movie recorded meanwhile has the rings that were shown.")
+					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. No rings are trimmed while recording a movie, so movies have them all.")
 				}
 				Picker(selection: $model.trimOrder) {
 					Text("Before lowering resolution").tag(0)
@@ -853,7 +866,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Snapshots")
 			} footer: {
-				Text("How a snapshot fits a window of another shape, and the size assumed for snapshots from older versions of Whorld, which don't record one.").font(.caption).foregroundStyle(.secondary)
+				Text("How a snapshot fits a window of another shape (exported videos and image sequences always fill their frame), and the size assumed for snapshots from older versions of Whorld, which don't record one.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}
@@ -1170,7 +1183,7 @@ private struct NoInitialFocus: NSViewRepresentable {
 		view.clearSoon()
 	}
 
-	final class Probe: NSView {
+	final class Probe: PassThroughView {
 		var tab: Int?
 		private var observer: NSObjectProtocol?
 

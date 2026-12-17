@@ -167,7 +167,8 @@ enum ControlCatalog {
 				Part(title: "Cue, Then Go", items: others(["Go", "GoNow", "CueNext", "CuePrevious", "BankUp", "BankDown"] + pads), submenu: true),
 			]),
 			// as the Audio menu
-			Group(title: "Audio", parts: [Part(items: others(["ModOn", "ModDepth", "MarkDownbeat", "ResetBars",
+			Group(title: "Audio", parts: [Part(items: others(["ModOn", "ModDepth", "TempoModOn", "TempoModDepth",
+				"TapTempo", "FollowMusic", "MarkDownbeat", "ResetBars",
 				"BeatBack", "BeatForward", "BarBack", "BarForward", "HalfBeat"]))]),
 			Group(title: "Output", parts: [Part(items: others(["Blackout", "RecordMovie"]))]),
 		]

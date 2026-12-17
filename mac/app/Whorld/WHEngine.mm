@@ -14,6 +14,7 @@
 #import "WHSyphon.h"
 #import "WHAudioInput.h"
 #import "WHLink.h"
+#import "WHBeatClock.h"
 #include "whorld/OscRemote.h"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -324,7 +325,8 @@ void WHMidiSink::PostToMain(const whorld::MidiManager::Post& post)
 		_downbeat = -1;
 		_rangeDb = 36;
 		_hitThreshold = 4;
-		_depth = 1;
+		_audioOn = _tempoOn = YES;
+		_audioDepth = _tempoDepth = 1;
 		_playlistIndex = -1;
 		_rows = @[];
 		_syncs = @[];
@@ -454,6 +456,11 @@ static std::vector<whorld::ModSync> ModSyncsFrom(NSArray<WHModSync *> *syncs)
 	return whorld::ModSources::IsTrigger(whorld::ModSources::FindTag(tag.UTF8String));
 }
 
++ (BOOL)isTempoSource:(NSString *)tag
+{
+	return whorld::ModSources::IsTempoSource(whorld::ModSources::FindTag(tag.UTF8String));
+}
+
 + (BOOL)isModulatableTarget:(NSInteger)target prop:(NSInteger)prop
 {
 	return whorld::ModRow::IsModulatable(static_cast<int>(target), static_cast<int>(prop));
@@ -503,9 +510,9 @@ public:
 	bool	_hueFromPatchChanged;
 	std::vector<whorld::ModRow>	_modRows;	// modulation, for the render thread
 	std::vector<whorld::ModSync>	_modSyncs;
-	double	_modDepth;
-	bool	_modBypass;
-	bool	_modFollowTempo;
+	// Audio and Tempo Modulation (whorld::Modulator::KIND_*; 2026-12-17)
+	bool	_modOn[2];
+	double	_modDepths[2];
 	bool	_modChanged;
 	std::vector<double>	_modLevels;	// from the render thread, for meters
 	whorld::DPoint	_cursor;
@@ -563,7 +570,16 @@ public:
 		int		nEvery = 0;	// beats between the starts it may take (1 a beat, 4 a bar; 0 now)
 		double	fTempo = 120;	// without a beat
 		double	fTarget = -1;	// the beat it starts on, once chosen
+		bool	bPreRoll = false;	// a seamless loop: the frames kept from before it first
 	} _pendingRecord;
+	// Seamless loops (2026-12-16): the last loopPreRoll seconds of frames,
+	// kept while not recording or playing, so a recording can begin with
+	// them (its lead-in, which its end fades into) and still start now
+	std::deque<std::unique_ptr<whorld::Snapshot>>	_preRoll;	// render thread
+	std::atomic<double>	_preRollSeconds;
+	int64_t	_recordPre;	// render thread: the recording's frames from before its start
+	std::atomic<int64_t>	_recordPreShown;
+	std::atomic<double>	_recordLoopSeconds;	// a recording in beats: its exact length after the lead-in (0: its frames')
 	int64_t	_recordTotal;	// render thread: the frames it was set to record (0: until stopped)
 	uint64_t	_recordSoundHost;	// render thread: where its sound starts (the downbeat), or 0 for its first frame
 	double	_recordSoundSeconds;	// render thread: its sound's exact length (bars), or 0 for its frames'
@@ -673,8 +689,8 @@ public:
 		_ringFadeChanged = false;
 		_hueFromPatch = false;
 		_hueFromPatchChanged = false;
-		_modDepth = 1;
-		_modBypass = false;
+		_modOn[0] = _modOn[1] = true;
+		_modDepths[0] = _modDepths[1] = 1;
 		_aaLength = whorld::AutoAdvance::kDefaultLength;
 		_aaUnit = whorld::AutoAdvance::UNIT_Seconds;
 		_aaRunning = NO;
@@ -684,7 +700,6 @@ public:
 		_blackout = NO;
 		_blackLevel = 0;
 		_blackHasLast = false;
-		_modFollowTempo = false;
 		_modChanged = false;
 		_modulating = false;
 		_modHasLast = false;
@@ -700,6 +715,9 @@ public:
 		_recordSoundSeconds = 0;
 		_recordLoopShown = 0;
 		_recordLeadShown = 0;
+		_recordPre = 0;
+		_recordPreShown = 0;
+		_recordLoopSeconds = 0;
 		_recordTotalShown = 0;
 		_loopIn = -1;
 		_loopOut = INT64_MAX;
@@ -1130,7 +1148,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_modified = YES;
 }
 
-- (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs depth:(double)depth bypass:(BOOL)bypass followTempo:(BOOL)followTempo
+- (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs audioOn:(BOOL)audioOn tempoOn:(BOOL)tempoOn audioDepth:(double)audioDepth tempoDepth:(double)tempoDepth
 {
 	std::vector<whorld::ModRow>	a = ModRowsFrom(rows);
 	std::vector<whorld::ModSync>	aSync = ModSyncsFrom(syncs);
@@ -1139,9 +1157,10 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	std::lock_guard<std::mutex>	lock(_mutex);
 	_modRows = std::move(a);
 	_modSyncs = std::move(aSync);
-	_modDepth = depth;
-	_modBypass = bypass;
-	_modFollowTempo = followTempo;
+	_modOn[whorld::Modulator::KIND_Audio] = audioOn;
+	_modOn[whorld::Modulator::KIND_Tempo] = tempoOn;
+	_modDepths[whorld::Modulator::KIND_Audio] = audioDepth;
+	_modDepths[whorld::Modulator::KIND_Tempo] = tempoDepth;
 	_modChanged = true;
 	_frameRequested = true;
 	_cv.notify_one();
@@ -1161,14 +1180,8 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 // the main thread.
 - (void)stepModulation
 {
-	if (_modulator.GetRows().empty() && _modulator.GetSyncs().empty() && !_modulator.GetFollowTempo()) {
-		if (_modulating) {	// rows removed: the patch's own values again
-			_engine->SetModulation(whorld::ModOutput());
-			_modulating = false;
-		}
-		_modHasLast = false;
-		return;
-	}
+	// every frame, rows or none: the beat goes to the engine for Origin
+	// Random (one Tempo, 2026-12-17)
 	auto	now = std::chrono::steady_clock::now();
 	double	dt = _modHasLast ? std::chrono::duration<double>(now - _modLast).count() : 0;
 	dt = std::min(dt, 0.25);	// after a stall, don't jump
@@ -1177,6 +1190,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	whorld::ModSources	src;
 	WHAudioInputRead(src);
 	WHLinkRead(src);	// Ableton Link, while it has peers, drives the beat instead of the tracker
+	WHBeatClockRead(src);	// and with neither, Tap Tempo's clock (2026-12-17)
 	whorld::ModOutput	out;
 	_modulator.Step(src, dt, out);
 	_engine->SetModulation(out);
@@ -1231,6 +1245,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	whorld::ModSources	src;	// the beat (its clock runs even while stopped)
 	WHAudioInputRead(src);
 	WHLinkRead(src);
+	WHBeatClockRead(src);
 	bool	bNext = _autoAdvance.Step(dt, _engine->IsPaused(), src);
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
@@ -1363,6 +1378,17 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 }
 
 - (uint32_t)drawMode { return _doc.m_main.nDrawMode; }
+
+- (double)originBeats { return _doc.GetOriginBeats(); }
+
+- (void)setOriginBeats:(double)beats
+{
+	_doc.m_fOriginBeats = beats;
+	RenderCmd	cmd(WhorldBase::RC_SET_ORIGIN_BEATS);
+	cmd.m_prop.dblVal = beats;
+	[self pushCommand:cmd];
+	_modified = YES;
+}
 
 // ported from WhorldDoc.cpp CWhorldDoc::SetZoom
 - (void)setZoom:(double)zoom damping:(BOOL)damping
@@ -1667,12 +1693,20 @@ static uint64_t SecondsToHost(double fSeconds)
 		_recordSoundSeconds = 0;
 		_recordLoopShown = 0;
 		_recordLeadShown = 0;
+		_recordPre = 0;
+		_recordPreShown = 0;
+		_recordLoopSeconds = 0;
 		_recordTotalShown = _recordTotal;
 	}];
 }
 
+- (void)setLoopPreRoll:(double)seconds { _preRollSeconds = std::max(seconds, 0.0); }
+- (double)loopPreRoll { return _preRollSeconds; }
+- (int64_t)recordPreRollFrames { return _recordPreShown; }
+- (double)recordLoopSeconds { return _recordLoopSeconds; }
+
 - (void)recordMovieToPath:(NSString *)path frames:(int64_t)frames seconds:(double)seconds
-	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo
+	beats:(double)beats leadBeats:(double)leadBeats startEvery:(int)everyBeats tempo:(double)tempo preRoll:(BOOL)preRoll
 {
 	PendingRecord	rec;
 	rec.bActive = true;
@@ -1683,6 +1717,7 @@ static uint64_t SecondsToHost(double fSeconds)
 	rec.fLeadBeats = leadBeats;
 	rec.nEvery = everyBeats;
 	rec.fTempo = tempo > 0 ? tempo : 120;
+	rec.bPreRoll = preRoll;
 	[self pushJob:[self, rec] {
 		_pendingRecord = rec;	// started by the frame nearest its downbeat
 	}];
@@ -1705,6 +1740,7 @@ static uint64_t SecondsToHost(double fSeconds)
 	whorld::ModSources	src;
 	WHAudioInputRead(src);
 	WHLinkRead(src);
+	WHBeatClockRead(src);
 	bool	bBeat = src.bBeat && src.fTempo > 0;
 	double	fTempo = bBeat ? src.fTempo : rec.fTempo;
 	double	fRate = std::max<double>(_engine->GetFrameRate(), 1);
@@ -1724,6 +1760,19 @@ static uint64_t SecondsToHost(double fSeconds)
 	std::string	sPath = rec.sPath;
 	_engine->OnMovieRecord(&sPath);	// as RC_MOVIE_RECORD
 	fRate = std::max<double>(_engine->GetFrameRate(), 1);	// the movie's
+	// a seamless loop (2026-12-16): first the frames kept from before now,
+	// its sound from as long before
+	int64_t	nPre = 0;
+	if (rec.bPreRoll && _engine->GetMovieState().nIOState == whorld::SnapMovie::IO_WRITE) {
+		size_t	nWant = size_t(std::max<int64_t>(std::llround(_preRollSeconds * fRate), 0));
+		for (size_t i = _preRoll.size() > nWant ? _preRoll.size() - nWant : 0; i < _preRoll.size(); i++) {
+			if (!_engine->WriteMovieSnapshot(*_preRoll[i]))
+				break;
+			nPre++;
+		}
+		nSoundOffset -= int64_t(SecondsToHost(double(nPre) / fRate));
+	}
+	_preRoll.clear();
 	int64_t	nLoop = 0, nLead = 0;
 	if (rec.nFrames > 0)
 		_recordLimit = rec.nFrames;
@@ -1735,11 +1784,16 @@ static uint64_t SecondsToHost(double fSeconds)
 		_recordLimit = nLead + nLoop;
 	} else
 		_recordLimit = 0;
+	if (_recordLimit > 0)
+		_recordLimit += nPre;
+	_recordPre = nPre;
 	_recordTotal = _recordLimit;
 	_recordSoundHost = uint64_t(int64_t(nDrawHost) + nSoundOffset);
-	_recordSoundSeconds = rec.fBeats > 0 ? rec.fBeats * 60 / fTempo : 0;
+	_recordSoundSeconds = rec.fBeats > 0 ? double(nPre) / fRate + rec.fBeats * 60 / fTempo : 0;
 	_recordLoopShown = nLoop;
-	_recordLeadShown = nLead;
+	_recordLeadShown = nLead + nPre;
+	_recordPreShown = nPre;
+	_recordLoopSeconds = rec.fBeats > 0 ? rec.fBeats * 60 / fTempo : 0;
 	_recordTotalShown = _recordTotal;
 	rec = PendingRecord();
 }
@@ -1812,7 +1866,11 @@ static uint64_t SecondsToHost(double fSeconds)
 				}
 				char	szName[32];
 				std::snprintf(szName, sizeof(szName), "/img%06lld.png", static_cast<long long>(iFrame));
+				// each image fills its frame, as a video does (2026-12-16): no letterbox
+				bool	bLetterbox = pEngine->GetSnapshotLetterbox();
+				pEngine->SetSnapshotLetterbox(false);
 				sErr = CaptureToPNG(*pEngine, flags, whorld::IntSize{width, height}, sFolder + szName);
+				pEngine->SetSnapshotLetterbox(bLetterbox);
 				if (!sErr.empty())
 					break;
 				int64_t	nDone = iFrame + 1;
@@ -1848,8 +1906,10 @@ static uint64_t SecondsToHost(double fSeconds)
 	opts.aSync = ModSyncsFrom(o.syncs);
 	auto	aRowSync = whorld::ModRow::SyncsFromRows(opts.aRow);	// the rows' Frequency targets
 	opts.aSync.insert(opts.aSync.end(), aRowSync.begin(), aRowSync.end());
-	opts.fDepth = o.depth;
-	opts.bFollowTempo = o.followTempo;
+	opts.abOn[whorld::Modulator::KIND_Audio] = o.audioOn;
+	opts.abOn[whorld::Modulator::KIND_Tempo] = o.tempoOn;
+	opts.afDepth[whorld::Modulator::KIND_Audio] = o.audioDepth;
+	opts.afDepth[whorld::Modulator::KIND_Tempo] = o.tempoDepth;
 	opts.aPlaylist = _playlistPatches;
 	opts.iPatch = static_cast<int>(o.playlistIndex);
 	{
@@ -1907,10 +1967,9 @@ static uint64_t SecondsToHost(double fSeconds)
 	whorld::Patch	patch = _preSnapshotPatch ? *_preSnapshotPatch : _doc;	// the document, not a snapshot's
 	patch.m_master.fZoom = 1;
 	CGSize	view = self.viewSize;
-	bool	bLetterbox, bFadeEased, bHueFromPatch;
+	bool	bFadeEased, bHueFromPatch;
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
-		bLetterbox = _letterbox;
 		bFadeEased = _ringFadeEased;
 		bHueFromPatch = _hueFromPatch;
 	}
@@ -1925,7 +1984,7 @@ static uint64_t SecondsToHost(double fSeconds)
 		{
 			whorld::WhorldEngine	eng;
 			eng.OnResize(whorld::SizeF{float(view.width > 0 ? view.width : 1280), float(view.height > 0 ? view.height : 720)});
-			eng.SetSnapshotLetterbox(bLetterbox);
+			eng.SetSnapshotLetterbox(false);	// a video fills its frame: the picture extended past the movie's edges (the user's choice, 2026-12-16)
 			eng.SetRingFadeEased(bFadeEased);
 			eng.SetHueFromPatch(bHueFromPatch);
 			eng.OnSetPatch(patch);
@@ -2194,6 +2253,15 @@ static NSString *SourceName(MIDIEndpointRef src)
 			_midiHandler(5, (uint32_t)post.iParam | (uint32_t)post.iProp << 8);
 		return;
 	case Post::MASTER_PROP_CHANGE:
+		if (post.iProp == WhorldBase::MASTER_Tempo) {	// the app's Tempo, not the patch's (one Tempo, 2026-12-17)
+			// the control's travel (MIDI's 0 to 127, OSC's 0 to 1) across
+			// the Tempo's 20 to 300 BPM, to a tenth
+			double	fNorm = std::clamp(whorld::Controls::MasterNorm01(WhorldBase::MASTER_Tempo, post.fVal), 0.0, 1.0);
+			double	fBpm = std::round((WHBeatClock.minTempo + fNorm * (WHBeatClock.maxTempo - WHBeatClock.minTempo)) * 10) / 10;
+			if (_modulationOscHandler)
+				_modulationOscHandler(13, fBpm);
+			return;
+		}
 		_doc.SetMasterProp(post.iProp, post.fVal);
 		_modified = YES;
 		if (_midiHandler)
@@ -2368,6 +2436,18 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 						WHEngine	*strong = weakSelf;
 						if (strong.modulationOscHandler)
 							strong.modulationOscHandler(nKind, 1);
+					});
+				}
+				continue;
+			}
+			// the Tempo in BPM, exactly (2026-12-17; /w/m/tp is a control's 0 to 1)
+			if (msg.path == std::string(whorld::OscRemote::PREFIX) + "/tempo/bpm") {
+				if (!msg.args.empty() && msg.args[0].IsNumber()) {
+					double	fBpm = msg.args[0].Number();
+					dispatch_async(dispatch_get_main_queue(), ^{
+						WHEngine	*strong = weakSelf;
+						if (strong.modulationOscHandler)
+							strong.modulationOscHandler(13, fBpm);
 					});
 				}
 				continue;
@@ -2564,15 +2644,18 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	[self oscSend:p + "/advance" arg:OscArg::Float(self.autoAdvancing ? 1 : 0)];
 	[self oscSend:p + "/blackout" arg:OscArg::Float(self.blackout ? 1 : 0)];
 	[self oscSend:p + "/movie/record" arg:OscArg::Float(self.movieState.io == WHMovieIOWriting ? 1 : 0)];	// Phase 10.4
-	double	fDepth;
-	bool	bBypass;
+	bool	abOn[2];
+	double	afDepth[2];
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
-		fDepth = _modDepth;
-		bBypass = _modBypass;
+		std::copy(_modOn, _modOn + 2, abOn);
+		std::copy(_modDepths, _modDepths + 2, afDepth);
 	}
-	[self oscSend:p + "/mod/on" arg:OscArg::Float(bBypass ? 0 : 1)];
-	[self oscSend:p + "/mod/depth" arg:OscArg::Float(fDepth)];
+	[self oscSend:p + "/mod/on" arg:OscArg::Float(abOn[0] ? 1 : 0)];	// Audio Modulation
+	[self oscSend:p + "/mod/depth" arg:OscArg::Float(afDepth[0])];
+	[self oscSend:p + "/tempo/modon" arg:OscArg::Float(abOn[1] ? 1 : 0)];	// Tempo Modulation (2026-12-17)
+	[self oscSend:p + "/tempo/depth" arg:OscArg::Float(afDepth[1])];
+	[self oscSend:p + "/tempo/follow" arg:OscArg::Float([WHBeatClock shared].followsMusic ? 1 : 0)];
 }
 
 - (BOOL)oscListening
@@ -2751,9 +2834,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		bool	bModChanged;
 		std::vector<whorld::ModRow>	modRows;
 		std::vector<whorld::ModSync>	modSyncs;
-		double	fModDepth;
-		bool	bModBypass;
-		bool	bModFollowTempo;
+		bool	abModOn[2];
+		double	afModDepth[2];
 		whorld::DPoint	cursor;
 		{
 			std::unique_lock<std::mutex>	lock(_mutex);
@@ -2783,9 +2865,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			if (bModChanged) {
 				modRows = _modRows;
 				modSyncs = _modSyncs;
-				fModDepth = _modDepth;
-				bModBypass = _modBypass;
-				bModFollowTempo = _modFollowTempo;
+				std::copy(_modOn, _modOn + 2, abModOn);
+				std::copy(_modDepths, _modDepths + 2, afModDepth);
 				_modChanged = false;
 			}
 		}
@@ -2810,9 +2891,10 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		if (bModChanged) {
 			_modulator.SetRows(modRows);
 			_modulator.SetSyncs(modSyncs);
-			_modulator.SetDepth(fModDepth);
-			_modulator.SetBypass(bModBypass);
-			_modulator.SetFollowTempo(bModFollowTempo);
+			for (int k = 0; k < whorld::Modulator::KINDS; k++) {
+				_modulator.SetKindOn(k, abModOn[k]);
+				_modulator.SetKindDepth(k, afModDepth[k]);
+			}
 		}
 		if (w <= 0 || h <= 0)
 			continue;
@@ -2885,7 +2967,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			// frame; a longer stall is repeated below, keeping real time.
 			whorld::WhorldEngine::MovieState	ms = _engine->GetMovieState();
 			if (ms.nIOState == whorld::SnapMovie::IO_WRITE && !ms.bPaused) {
-				int64_t	nDue = int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
+				int64_t	nDue = _recordPre + int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
 				int64_t	nCatch = nDue - ms.iFrame - 1;	// this frame's Draw writes one more
 				if (_recordLimit > 0)
 					nCatch = std::min(nCatch, _recordLimit - ms.iFrame - 1);
@@ -2991,6 +3073,15 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			fModHue = _engine->GetHueModulation();
 		}
 		whorld::WhorldEngine::MovieState	movieState = _engine->GetMovieState();
+		if (double fPre = _preRollSeconds; fPre > 0 && movieState.nIOState == whorld::SnapMovie::IO_CLOSED
+			&& !_engine->IsSnapshotMode()) {	// a seamless loop's frames before its start (2026-12-16)
+			_preRoll.push_back(_engine->OnCaptureSnapshot());
+			size_t	nKeep = size_t(std::llround(fPre * std::max<double>(_engine->GetFrameRate(), 1))) + 1;
+			while (_preRoll.size() > nKeep)
+				_preRoll.pop_front();
+		} else if (!_preRoll.empty() && (fPre <= 0 || movieState.nIOState == whorld::SnapMovie::IO_READ || _engine->IsSnapshotMode())) {
+			_preRoll.clear();	// not wanted, or not the patch
+		}
 		if (movieState.nIOState == whorld::SnapMovie::IO_WRITE) {	// Phase 10.3: real time
 			if (!_recordStartHost) {	// its first frame, just written: the sound starts here
 				_recordStartHost = nDrawHost;
@@ -3001,7 +3092,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			} else if (_recordRate > 0) {
 				// frames due by this one's time; missed ones are this frame
 				// again, so the movie lasts as long as it was recorded
-				int64_t	nDue = int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
+				int64_t	nDue = _recordPre + int64_t(std::floor(HostSeconds(nDrawHost - _recordStartHost) * _recordRate + 0.5)) + 1;
 				int64_t	nBehind = nDue - movieState.iFrame;
 				if (_recordLimit > 0)
 					nBehind = std::min(nBehind, _recordLimit - movieState.iFrame);

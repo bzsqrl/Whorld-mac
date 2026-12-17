@@ -162,12 +162,26 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 
 enum Region: String, Codable, CaseIterable {
 	case left, right, bottom
+	/// a column the window's whole height at its outer left or right edge,
+	/// outside the picture and every other area (the user's request,
+	/// 2026-12-16: the Playlist the whole height at the left, Parameters
+	/// staying above the bottom row; Left Full Height takes all of Left)
+	case edgeLeft, edgeRight
 
-	var title: String { rawValue.capitalized }
+	var title: String {
+		switch self {
+		case .edgeLeft: "Left Edge"
+		case .edgeRight: "Right Edge"
+		default: rawValue.capitalized
+		}
+	}
 
 	/// how a region lines up panels added to it: the sides top to bottom,
 	/// the bottom side by side
 	var axis: SplitAxis { self == .bottom ? .row : .column }
+
+	/// the window's edge column on that side
+	var isEdge: Bool { self == .edgeLeft || self == .edgeRight }
 }
 
 /// A split's direction: panes one above another, or side by side.
@@ -419,6 +433,9 @@ struct Layout: Codable, Equatable {
 	var left: DockNode?
 	var right: DockNode?
 	var bottom: DockNode?
+	/// the edge columns (Region.edgeLeft, .edgeRight; 2026-12-16)
+	var edgeLeft: DockNode?
+	var edgeRight: DockNode?
 	var floating: [PanelID] = []
 	var detached = false
 	/// where a hidden or floating panel goes back to
@@ -431,10 +448,10 @@ struct Layout: Codable, Equatable {
 	/// than under it (the user's request, 2026-11-25); neither at first
 	var fullHeight: Set<Region> = []
 
-	enum CodingKeys: String, CodingKey { case left, right, bottom, floating, detached, lastRegion, lastFloating, lastPlace, fullHeight }
+	enum CodingKeys: String, CodingKey { case left, right, bottom, edgeLeft, edgeRight, floating, detached, lastRegion, lastFloating, lastPlace, fullHeight }
 
 	/// a side that's full height and has panels
-	func isFullHeight(_ r: Region) -> Bool { r != .bottom && fullHeight.contains(r) && root(r) != nil }
+	func isFullHeight(_ r: Region) -> Bool { (r == .left || r == .right) && fullHeight.contains(r) && root(r) != nil }
 
 	/// Fields missing (a layout from before one was added) read as their
 	/// defaults; see also LayoutFile.sanitized, for panels this Whorld lacks.
@@ -443,9 +460,11 @@ struct Layout: Codable, Equatable {
 		left = try c.decodeIfPresent(DockNode.self, forKey: .left)
 		right = try c.decodeIfPresent(DockNode.self, forKey: .right)
 		bottom = try c.decodeIfPresent(DockNode.self, forKey: .bottom)
+		edgeLeft = try c.decodeIfPresent(DockNode.self, forKey: .edgeLeft)	// added 2026-12-16
+		edgeRight = try c.decodeIfPresent(DockNode.self, forKey: .edgeRight)
 		floating = try c.decodeIfPresent([PanelID].self, forKey: .floating) ?? []
 		detached = try c.decodeIfPresent(Bool.self, forKey: .detached) ?? false
-		lastRegion = try c.decodeIfPresent([PanelID: Region].self, forKey: .lastRegion) ?? [:]
+		lastRegion = (try? c.decodeIfPresent([PanelID: Region].self, forKey: .lastRegion)) ?? [:]	// (only a convenience: an area a newer Whorld added doesn't lose the layout)
 		lastFloating = try c.decodeIfPresent([PanelID].self, forKey: .lastFloating) ?? []
 		lastPlace = (try? c.decodeIfPresent([PanelID: DockPlace].self, forKey: .lastPlace)) ?? [:]	// (only a convenience)
 		fullHeight = (try? c.decodeIfPresent(Set<Region>.self, forKey: .fullHeight)) ?? []	// added 2026-11-25
@@ -480,6 +499,8 @@ struct Layout: Codable, Equatable {
 		case .left: left
 		case .right: right
 		case .bottom: bottom
+		case .edgeLeft: edgeLeft
+		case .edgeRight: edgeRight
 		}
 	}
 
@@ -488,6 +509,8 @@ struct Layout: Codable, Equatable {
 		case .left: left = node
 		case .right: right = node
 		case .bottom: bottom = node
+		case .edgeLeft: edgeLeft = node
+		case .edgeRight: edgeRight = node
 		}
 	}
 
@@ -598,7 +621,7 @@ struct LayoutFile: Codable {
 	/// Whorld doesn't have (from a newer one), so the rest of it still
 	/// opens: they're taken out of the regions, tabs and lists, as if hidden.
 	/// A panel in more than one place (a damaged or hand-edited file) stays
-	/// in the first: left, right, bottom, then floating (2026-11-27).
+	/// in the first: left, right, bottom, the edge columns, then floating (2026-11-27).
 	static func sanitized(_ data: Data) -> Data {
 		guard let root = try? JSONSerialization.jsonObject(with: data) else { return data }
 		func known(_ v: Any) -> Bool { (v as? String).flatMap(PanelID.init(rawValue:)) != nil }
@@ -639,7 +662,7 @@ struct LayoutFile: Codable {
 		}
 		func layout(_ l: [String: Any]) -> [String: Any] {
 			var l = l
-			for k in ["left", "right", "bottom"] {
+			for k in ["left", "right", "bottom", "edgeLeft", "edgeRight"] {
 				if let v = l[k] { l[k] = node(v, once: true) }	// (nil removes it)
 			}
 			if let a = l["floating"] as? [Any] { l["floating"] = a.filter(first) }
@@ -736,7 +759,7 @@ final class LayoutModel: ObservableObject {
 	var outputView: WeakView?
 
 	/// a probe's frame in the Whorld window's coordinates (y up)
-	private func frame(_ w: WeakView?, in main: NSWindow) -> CGRect? {
+	func frame(_ w: WeakView?, in main: NSWindow) -> CGRect? {
 		guard let v = w?.view, v.window === main else { return nil }
 		return v.convert(v.bounds, to: nil)
 	}
@@ -752,15 +775,32 @@ final class LayoutModel: ObservableObject {
 	/// the span a highlight shows on a region now, from either kind of drag
 	func spanShown(on r: Region) -> DockEdge? {
 		if case .span(let sr, let e)? = windowDragHover, sr == r { return e }
-		if case .fullHeight(let side)? = windowDragHover, r == .bottom { return side == .left ? .leading : .trailing }
-		if let h = titleDragSpan, h.region == r { return h.edge }
+		if let h = titleDragSpan, h.region == r, !h.region.isEdge { return h.edge }
+		return nil
+	}
+	/// the edge column a drop now would make (its highlight, the window's whole height)
+	var edgeShown: Region? {
+		if case .edge(let r)? = windowDragHover { return r }
+		if let h = titleDragSpan, h.region.isEdge { return h.region }
 		return nil
 	}
 	func showSpan(_ t: DragTarget?, owner: String) {
 		var new: SpanHover? = nil
 		if case .span(let r, let e)? = t { new = SpanHover(owner: owner, region: r, edge: e) }
-		if case .fullHeight(let side)? = t { new = SpanHover(owner: owner, region: .bottom, edge: side == .left ? .leading : .trailing) }
+		if case .edge(let r)? = t { new = SpanHover(owner: owner, region: r, edge: r == .edgeLeft ? .leading : .trailing) }
 		if new != nil || titleDragSpan?.owner == owner, titleDragSpan != new { titleDragSpan = new }
+	}
+
+	/// By the window's outer left or right edge, top to bottom (within
+	/// spanBand), with no edge column there yet: a new edge column (the
+	/// user's choice, 2026-12-16). `f`: the view under the pointer, in the
+	/// window; `p`: the point, in the window.
+	func edgeTarget(at p: CGPoint, over f: CGRect, in main: NSWindow) -> DragTarget? {
+		guard let content = main.contentView else { return nil }
+		let b = Self.spanBand, cw = content.bounds.width
+		if layout.edgeLeft == nil, f.minX < 2, p.x < b { return .edge(.edgeLeft) }
+		if layout.edgeRight == nil, f.maxX > cw - 2, p.x > cw - b { return .edge(.edgeRight) }
+		return nil
 	}
 
 	/// how near a region's outer side (in points) a panel goes along it all
@@ -771,18 +811,13 @@ final class LayoutModel: ObservableObject {
 	/// under the title bar, which takes tabs), when the region has more than
 	/// the one pane.
 	func span(onPane pane: PanelID, at p: CGPoint, size: CGSize) -> DragTarget? {
-		guard let r = layout.region(of: pane), let root = layout.root(r), !root.isPane || r == .bottom,
+		guard let r = layout.region(of: pane), let root = layout.root(r),
 			let v = paneViews[pane]?.view, let main = v.window,
 			let pf = frame(paneViews[pane], in: main), let rf = frame(regionViews[r], in: main) else { return nil }
 		let b = Self.spanBand, h = DockedPanel.headerHeight
-		// beside the bottom, by the window's own edge: that side, the whole
-		// height (the user's request, 2026-11-25; the bottom's own span along
-		// that side gives way, its first or last pane's edge does the same)
-		if r == .bottom, let content = main.contentView {
-			let cw = content.bounds.width
-			if pf.minX < 2, p.x < b, p.y >= h { return .fullHeight(.left) }
-			if pf.maxX > cw - 2, p.x > size.width - b, p.y >= h { return .fullHeight(.right) }
-		}
+		// by the window's own edge, below the title bar: a new edge column
+		// (2026-12-16; until then, beside the bottom, Left or Right full height)
+		if p.y >= h, let t = edgeTarget(at: CGPoint(x: pf.minX + p.x, y: pf.maxY - p.y), over: pf, in: main) { return t }
 		guard !root.isPane else { return nil }	// spans need more than the one pane
 		if abs(pf.maxY - rf.maxY) < 2, p.y >= h, p.y < h + b { return .span(r, .top) }
 		if abs(pf.minY - rf.minY) < 2, p.y > size.height - b { return .span(r, .bottom) }
@@ -815,16 +850,14 @@ final class LayoutModel: ObservableObject {
 		case .pane(let other, .edge(let e)): move(id, to: e, of: other)
 		case .region(let r): move(id, to: r)
 		case .span(let r, let e): span(id, along: e, of: r)
-		case .fullHeight(let side):	// into that side, at its foot, and the side the whole height
-			span(id, along: .bottom, of: side)
-			setFullHeight(side, true)
+		case .edge(let r): move(id, to: r)	// a new edge column (or the foot of the one there)
 		}
 	}
 
 	/// Left or Right the window's whole height, or back above the bottom
-	/// (a panel's ⋯ menu, or a drop by the window's edge beside the bottom)
+	/// (a panel's ⋯ menu)
 	func setFullHeight(_ r: Region, _ on: Bool) {
-		guard r != .bottom, layout.fullHeight.contains(r) != on else { return }
+		guard r == .left || r == .right, layout.fullHeight.contains(r) != on else { return }
 		var l = layout
 		if on { l.fullHeight.insert(r) } else { l.fullHeight.remove(r) }
 		layout = l
@@ -917,7 +950,14 @@ final class LayoutModel: ObservableObject {
 				let b = frame(regionViews[.bottom], in: main) else { return false }
 			return f.minY < b.maxY - 4	// window coordinates: y up
 		}()
+		let edgeL = layout.edgeLeft != nil, edgeR = layout.edgeRight != nil
 		switch (r, d) {
+		// the edge columns (2026-12-16): out of one, into the area beside
+		// it; from any area at the window's side, into it
+		case (.edgeLeft, .trailing): move(id, to: layout.left != nil || layout.bottom == nil ? .left : .bottom)
+		case (.edgeRight, .leading): move(id, to: layout.right != nil || layout.bottom == nil ? .right : .bottom)
+		case (.left, .leading) where edgeL, (.bottom, .leading) where edgeL && !full(.left): move(id, to: .edgeLeft)
+		case (.right, .trailing) where edgeR, (.bottom, .trailing) where edgeR && !full(.right): move(id, to: .edgeRight)
 		case (.bottom, .leading) where full(.left): span(id, along: .bottom, of: .left)
 		case (.bottom, .trailing) where full(.right): span(id, along: .bottom, of: .right)
 		case (.bottom, .top):	// up into the side column on its half of the window, if it's above

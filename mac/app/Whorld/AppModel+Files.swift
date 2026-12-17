@@ -28,7 +28,10 @@ extension AppModel {
 
 	var windowTitle: String {
 		_ = changes.document.n	// the name is @Published; edited comes from the engine
-		return engine.modified ? title + " — Edited" : title
+		let patch = engine.modified ? title + " — Edited" : title
+		// the layout's name (the user's request, 2026-12-17; the subtitle
+		// doesn't show in this window's title bar)
+		return NamedLayouts.shared.current.map { patch + "  ·  Layout: " + $0.name } ?? patch
 	}
 
 	/// Under the title: the patch's author, if the patch names one

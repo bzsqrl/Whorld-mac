@@ -50,10 +50,14 @@ final class NamedLayouts: ObservableObject {
 	private struct Stored: Codable {
 		var active: String
 		var items: [NamedLayout]
+		var recent: [String]?	// added 2026-12-17
 	}
 
 	@Published private(set) var items: [NamedLayout]
 	@Published private(set) var active: String
+	/// the user's own layouts, the last used first (the Perform Bar's
+	/// layout menu; the user's request, 2026-12-17)
+	@Published private(set) var recent: [String] = []
 
 	private init() {
 		let builtIn = [NamedLayout(id: Self.editID, name: "Edit"), NamedLayout(id: Self.performID, name: "Perform")]
@@ -64,6 +68,7 @@ final class NamedLayouts: ObservableObject {
 			let all = builtIn.map { b in s.items.first { $0.id == b.id } ?? b } + own
 			items = all
 			active = all.contains { $0.id == s.active } ? s.active : Self.editID
+			recent = (s.recent ?? []).filter { id in own.contains { $0.id == id } }
 		} else {
 			items = builtIn
 			active = Self.editID	// the arrangement Whorld has now is Edit's
@@ -71,13 +76,26 @@ final class NamedLayouts: ObservableObject {
 	}
 
 	private func save() {
-		if let data = try? JSONEncoder().encode(Stored(active: active, items: items)) {
+		if let i = items.first(where: { $0.id == active }), !i.isBuiltIn {	// the current one, if it's the user's, first
+			recent.removeAll { $0 == active }
+			recent.insert(active, at: 0)
+		}
+		recent = Array(recent.filter { id in items.contains { $0.id == id && !$0.isBuiltIn } }.prefix(8))
+		if let data = try? JSONEncoder().encode(Stored(active: active, items: items, recent: recent)) {
 			UserDefaults.standard.set(data, forKey: Self.key)
 		}
 		AppModel.shared.changes.menus.bump()
 	}
 
 	var current: NamedLayout? { items.first { $0.id == active } }
+
+	/// up to three of the user's own, the last used first (before any is
+	/// used, the last saved)
+	var recentOwn: [NamedLayout] {
+		let own = items.filter { !$0.isBuiltIn }
+		let ids = recent.isEmpty ? own.reversed().map(\.id) : recent
+		return Array(ids.compactMap { id in own.first { $0.id == id } }.prefix(3))
+	}
 
 	/// Control-Command and its place, 1 to 9
 	static func shortcut(_ index: Int) -> KeyEquivalent? {

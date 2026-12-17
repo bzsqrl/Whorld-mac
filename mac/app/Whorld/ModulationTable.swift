@@ -54,24 +54,29 @@ struct ModTablesSection: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			rowsTable
-			Divider()
+			// Add and Remove above the rows (the user's request, 2026-12-16:
+			// they were under the table, out of sight in a short window)
 			HStack(spacing: 12) {
 				Button { add() } label: { Image(systemName: "plus") }
-					.hoverTip("Add a row (a copy of the selected one, if any)")
+					.hoverTip("Add a row at the top (a copy of the selected one, if any)")
 				Button { remove() } label: { Image(systemName: "minus") }
-					.hoverTip("Remove the selected rows")
+					.hoverTip("Remove the selected rows (select one or more first)")
 					.disabled(selection.isEmpty)
 				if let notice = map.notice {
 					Text(notice).font(.caption).foregroundStyle(palette.color("warning"))
 				}
 				Spacer()
 			}
-			.padding(10)
+			.padding(.horizontal, 10)
+			.padding(.vertical, 6)
+			Divider()
+			rowsTable
 		}
 		.onAppear { levels.start() }
 		.onDisappear { levels.stop() }
 	}
+
+	@State private var adds = 0	// rows added: the table scrolls to the top for each
 
 	private func add() {
 		var r = ModRowSetting()
@@ -79,11 +84,13 @@ struct ModTablesSection: View {
 			r = sel
 			r.id = UUID()
 		}
-		map.rows.append(r)
+		map.rows.insert(r, at: 0)	// at the top, where it's seen (2026-12-16)
 		selection = [r.id]
+		adds += 1	// and the table scrolls up to it
 	}
 
 	private func remove() {
+		guard !selection.isEmpty else { return }	// only the selected rows, never a guess
 		map.rows.removeAll { selection.contains($0.id) }
 		selection = []
 	}
@@ -102,7 +109,9 @@ struct ModTablesSection: View {
 	}
 
 	/// how a row's cells are dimmed while the row is off
-	static func rowOpacity(_ r: ModRowSetting) -> Double { r.on ? 1 : 0.45 }
+	/// (and while its kind, Audio or Tempo Modulation, is off: it acts on
+	/// nothing; 2026-12-17, the whole table while modulation was off before)
+	@MainActor static func rowOpacity(_ r: ModRowSetting) -> Double { r.on && ModMap.shared.kindOn(r) ? 1 : 0.45 }
 
 	private var rowsTable: some View {
 			Table($map.rows, selection: $selection) {
@@ -138,7 +147,7 @@ struct ModTablesSection: View {
 						}
 					}
 				}
-				.width(min: 100, ideal: 250)	// a Beat LFO row: the source, length, unit, shape and phase
+				.width(min: 215, ideal: 250)	// a Beat LFO row: the source, length, unit, shape and phase (min 100 until 2026-12-16: narrower, they ran into Target; now the table scrolls sideways first)
 				TableColumn("Live") { $r in
 					RowLevel(index: map.rows.firstIndex(where: { $0.id == r.id }) ?? -1)
 						.opacity(Self.rowOpacity(r))
@@ -237,11 +246,8 @@ struct ModTablesSection: View {
 				}
 				.width(min: 70, ideal: 92, max: 92)
 			}
-			.background(ColumnTips())
+			.background(ColumnTips(adds: adds))
 			.background(FitColumns())	// columns to the pane's width, scrolling sideways only when they can't fit (2026-11-27)
-			// Modulation off: the rows act on nothing, so they're dimmed (still
-			// editable; the design audit, 2026-11-24)
-			.opacity(map.bypass ? 0.5 : 1)
 			.frame(minHeight: Self.oneRowHeight)	// the window can shrink to one row (the user's request, 2026-11-18)
 	}
 
@@ -281,6 +287,7 @@ enum ModColumns {
 }
 
 private struct ColumnTips: NSViewRepresentable {
+	var adds = 0	// rows added: on a change, the table scrolls to the top, where the new row is
 	@AppStorage(HoverTips.key) private var tipsOn = true	// Show tips on hover: updated when it changes
 	static let tips: [(title: String, tip: String)] = [
 		("On", "Turn the row on or off."),
@@ -298,13 +305,20 @@ private struct ColumnTips: NSViewRepresentable {
 	/// every column's tip, for the ⓘ under the table
 	static var all: String { tips.map { "\($0.title): \($0.tip)" }.joined(separator: "\n\n") }
 
-	func makeNSView(context: Context) -> NSView { NSView() }
+	func makeNSView(context: Context) -> NSView { PassThroughView() }
+
+	final class Coordinator { var adds = 0 }
+	func makeCoordinator() -> Coordinator { let c = Coordinator(); c.adds = adds; return c }
 
 	/// Each header's tip on hover (the design audit, 2026-11-24: an ⓘ on
 	/// every header was clutter; one ⓘ under the table lists them all)
 	func updateNSView(_ view: NSView, context: Context) {
 		DispatchQueue.main.async {	// once the table is in the window
 			guard let root = view.window?.contentView, let table = Self.table(in: root) else { return }
+			if context.coordinator.adds != adds {
+				context.coordinator.adds = adds
+				if table.numberOfRows > 0 { table.scrollRowToVisible(0) }
+			}
 			for column in table.tableColumns {
 				let tip = tipsOn ? Self.tips.first { $0.title == column.title }?.tip : nil
 				if column.headerToolTip != tip { column.headerToolTip = tip }
