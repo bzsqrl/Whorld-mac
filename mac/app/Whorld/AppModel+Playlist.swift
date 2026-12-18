@@ -198,6 +198,7 @@ extension AppModel {
 		guard index >= 0, index < paths.count, let url = resolvePatchPath(paths[index]) else { return false }
 		let before = automatic ? nil : playState()
 		guard engine.playPatch(atPath: url.path) else { return false }
+		clearForNewPatch()
 		if !automatic {	// played by hand: auto-advance counts from now
 			engine.restartAutoAdvance()
 		}
@@ -223,6 +224,7 @@ extension AppModel {
 	func playPatchFile(_ url: URL) -> Bool {
 		let before = playState()
 		guard engine.playPatch(atPath: url.path) else { return false }
+		clearForNewPatch()
 		engine.restartAutoAdvance()
 		let target = url.standardizedFileURL
 		playingPatch = engine.playlistPatches.firstIndex { resolvePatchPath($0)?.standardizedFileURL == target } ?? -1

@@ -184,6 +184,14 @@ final class AppModel: ObservableObject {
 			engine.curveTolerance = Self.curveTolerance(curveQuality)
 		}
 	}
+	/// Clear on Patch Change (Image menu, the Playlist's Go menu, a Key Map
+	/// action; the user's request, 2026-12-18): every patch played starts
+	/// on an empty screen, as if Clear were pressed with it. An app setting,
+	/// as the Go timing; not in patches or playlists.
+	@Published var clearOnPatchChange: Bool = UserDefaults.standard.bool(forKey: AppModel.clearOnPatchChangeKey) {
+		didSet { UserDefaults.standard.set(clearOnPatchChange, forKey: Self.clearOnPatchChangeKey) }
+	}
+	static let clearOnPatchChangeKey = "Playlist_bClearOnPatchChange"
 	/// Settings > Performance > Automatic quality (the user's request,
 	/// 2026-12-08): trim rings when a patch is still too heavy, where among
 	/// the steps (0 before lowering resolution, 1 between 75% and 50%, 2 after
@@ -1133,6 +1141,14 @@ final class AppModel: ObservableObject {
 	func clear() {
 		engine.clear()
 		ActionFlash.shared.fire(.clear)
+	}
+
+	/// A patch just played (however: the playlist, Go on its beat, Auto
+	/// Advance, the Patches panel, MIDI, OSC, File > Open): with Clear on
+	/// Patch Change, the screen clears, so it starts fresh. Not Undo Play
+	/// Patch, which puts the last one back.
+	func clearForNewPatch() {
+		if clearOnPatchChange { clear() }
 	}
 
 	func setOriginMotion(_ motion: WHOriginMotion) {

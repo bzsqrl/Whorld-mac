@@ -71,6 +71,7 @@ extension AppModel {
 		guard confirmDiscard() else { return }
 		do {
 			try engine.openPatch(atPath: url.path)
+			clearForNewPatch()
 			playedName = nil
 			playingFile = url
 			originFromPatch()

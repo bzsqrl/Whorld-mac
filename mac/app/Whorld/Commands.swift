@@ -251,6 +251,10 @@ struct WhorldCommands: Commands {
 			// Ctrl+Delete) works too.
 			Button("Clear") { model.clear() }
 				.keyboardShortcut(.delete, modifiers: .shift)
+			// each patch played starts on an empty screen (the user's
+			// request, 2026-12-18; also in the Playlist's Go menu)
+			Toggle("Clear on Patch Change", isOn: Binding(get: { model.clearOnPatchChange },
+				set: { model.clearOnPatchChange = $0 }))
 			Divider()
 			// the playlist's next and previous patch, wrapping at the ends
 			// (were Command-Down and Command-Up over the picture only);

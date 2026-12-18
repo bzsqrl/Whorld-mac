@@ -510,7 +510,7 @@ enum KeyAction: String, CaseIterable {
 	// the playlist and the show (the user's choice, 2026-12-10): none in
 	// the standard map, for the user to place (Blackout on one key is
 	// easily pressed by accident in front of an audience)
-	case go, nextPatch, previousPatch, randomPatch, autoAdvance, geometryOnly, blackout, step
+	case go, nextPatch, previousPatch, randomPatch, autoAdvance, clearOnPatchChange, geometryOnly, blackout, step
 	// the cue (← → over the picture, Shift ten) and the beat (Image >
 	// Audio's Beat Back and Forward, Shift a bar)
 	case cueNext, cuePrevious, cueNextTen, cuePreviousTen, beatForward, beatBack, barForward, barBack
@@ -559,6 +559,7 @@ enum KeyAction: String, CaseIterable {
 		case .previousPatch: "Previous Patch"
 		case .randomPatch: "Random Patch"
 		case .autoAdvance: "Auto Advance"
+		case .clearOnPatchChange: "Clear on Patch Change"
 		case .geometryOnly: "Geometry Only"
 		case .blackout: "Blackout"
 		case .step: "Step"
@@ -597,6 +598,7 @@ enum KeyAction: String, CaseIterable {
 		case .previousPatch: "Prev Patch"
 		case .randomPatch: "Random Patch"
 		case .autoAdvance: "Auto Adv"
+		case .clearOnPatchChange: "Clear on Change"
 		case .geometryOnly: "Geometry"
 		case .cueNext: "Cue Next ⇧10"
 		case .cuePrevious: "Cue Prev ⇧10"
@@ -674,6 +676,9 @@ enum KeyAction: String, CaseIterable {
 		case .autoAdvance:
 			m.setAutoAdvance(!m.engine.autoAdvancing)
 			StripFeed.shared.setReadout("Auto Advance  " + (m.engine.autoAdvancing ? "On" : "Off"))
+		case .clearOnPatchChange:
+			m.clearOnPatchChange.toggle()
+			StripFeed.shared.setReadout("Clear on Patch Change  " + (m.clearOnPatchChange ? "On" : "Off"))
 		case .geometryOnly:
 			m.setGeometryMode(!m.engine.geometryMode)
 			StripFeed.shared.setReadout("Geometry Only  " + (m.engine.geometryMode ? "On" : "Off"))

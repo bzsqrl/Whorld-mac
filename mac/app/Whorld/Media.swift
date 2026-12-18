@@ -2010,6 +2010,7 @@ struct InOutMarks: View {
 /// When Go plays the cued patch (LaunchTiming; an app setting): a small
 /// menu in the Playlist's bottom bar
 struct LaunchTimingMenu: View {
+	@EnvironmentObject private var model: AppModel
 	@AppStorage(LaunchTiming.key) private var timing = 0
 	@AppStorage(PadSettings.sizeKey) private var bankSize = 16
 	@AppStorage(PadSettings.cuesKey) private var padsCue = false
@@ -2020,6 +2021,10 @@ struct LaunchTimingMenu: View {
 				ForEach(LaunchTiming.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
 			}
 			.pickerStyle(.inline)
+			// each patch played starts on an empty screen (the user's
+			// request, 2026-12-18; also Image > Clear on Patch Change)
+			Toggle("Clear When a Patch Plays", isOn: $model.clearOnPatchChange)
+			Divider()
 			// MIDI pads (part 2 of cue, then go; 2026-11-25)
 			Picker("MIDI Pads: Bank Size", selection: $bankSize) {
 				ForEach(PadSettings.sizes, id: \.self) { Text("\($0) Pads").tag($0) }
@@ -2031,12 +2036,12 @@ struct LaunchTimingMenu: View {
 			}
 			.pickerStyle(.inline)
 		} label: {
-			Text("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title)
+			Text("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? " · Clear" : ""))
 				.font(.caption)
 		}
 		.menuStyle(.borderlessButton)
 		.fixedSize()
-		.hoverTip("When Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now.")
+		.hoverTip("When Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear When a Patch Plays (Image > Clear on Patch Change) starts each patch on an empty screen; the menu shows · Clear while it's on.")
 	}
 }
 
