@@ -50,6 +50,7 @@ typedef struct {
 	BOOL	beatLocked;	// the tracker has the beat
 	int		beatInBar;	// 0 to 3 (-1 before the first beat)
 	int		barInPhrase;	// 0 to 31
+	double	beatPos;	// the tracker's beats since the one, as of now (while beatLocked)
 } WHAudioReading;
 
 @interface WHAudioInput : NSObject

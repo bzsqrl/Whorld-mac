@@ -83,23 +83,43 @@ enum PadSettings {
 }
 
 /// The beat as Go waits on it: a count that rises each beat, and the
-/// place within 4 bars (0 to 15)
+/// place within 4 bars (0 to 15); moved by Beat Offset (2026-12-18), as the
+/// picture's beat is
 enum CueBeat {
 	static func now() -> (count: Int, place: Int)? {
+		guard let b = ShownBeat.now()?.beat else { return nil }
+		return (b, ((b % 16) + 16) % 16)
+	}
+}
+
+/// The beat as the picture has it (Beat Offset, 2026-12-18): Ableton Link's
+/// while it drives the beat, the Tempo's own clock while it does, else the
+/// tracker's; moved by Beat Offset. `beat`: the beats counted since the one
+/// (nil: none, as Link stopped or the tracker before its first beat).
+/// Main thread: Go on the beat, the Perform Bar, the Modulation meter.
+enum ShownBeat {
+	enum Source { case link, clock, heard }
+	static func now() -> (source: Source, beat: Int?, tempo: Double)? {
 		let link = WHLink.shared
+		let clock = WHBeatClock.shared
 		if link.drivesBeat {
 			var pos = 0.0
-			guard link.beatPosition(&pos) else { return nil }	// stopped
-			let b = Int(pos.rounded(.down))
-			return (b, ((b % 16) + 16) % 16)
+			guard link.beatPosition(&pos) else { return (.link, nil, link.tempo) }	// stopped
+			return (.link, Int(clock.shifted(pos, tempo: link.tempo).rounded(.down)), link.tempo)
 		}
-		if WHBeatClock.shared.drivesBeat {	// Tap Tempo's clock (2026-12-17)
-			let b = Int(WHBeatClock.shared.beatPosition().rounded(.down))
-			return (b, ((b % 16) + 16) % 16)
+		if clock.drivesBeat {	// Tap Tempo's clock (2026-12-17)
+			return (.clock, Int(clock.shifted(clock.beatPosition(), tempo: clock.tempo).rounded(.down)), clock.tempo)
 		}
 		let r = WHAudioInput.shared.reading()
-		guard r.beatLocked.boolValue, r.beatInBar >= 0 else { return nil }
-		return (Int(r.beats), Int(r.barInPhrase % 4) * 4 + Int(r.beatInBar))
+		guard r.beatLocked.boolValue, r.tempo > 0 else { return nil }
+		let b = r.beatInBar >= 0 ? Int(clock.shifted(r.beatPos, tempo: Double(r.tempo)).rounded(.down)) : -1
+		return (.heard, b >= 0 ? b : nil, Double(r.tempo))
+	}
+
+	/// " · −80 ms" while Beat Offset isn't 0, for the beat's text
+	static var offsetText: String {
+		let ms = WHBeatClock.shared.offsetMs
+		return ms == 0 ? "" : String(format: " · %@%.0f ms", ms < 0 ? "−" : "+", abs(ms))
 	}
 }
 

@@ -1192,6 +1192,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	WHLinkRead(src);	// Ableton Link, while it has peers, drives the beat instead of the tracker
 	WHBeatClockRead(src);	// and with neither, Tap Tempo's clock (2026-12-17)
 	whorld::ModOutput	out;
+	_modulator.SetBeatOffset(WHBeatClockOffset());	// Beat Offset: the rows and Origin Random
 	_modulator.Step(src, dt, out);
 	_engine->SetModulation(out);
 	_modulating = true;
@@ -1246,6 +1247,8 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	WHAudioInputRead(src);
 	WHLinkRead(src);
 	WHBeatClockRead(src);
+	if (src.bBeat && src.fTempo > 0)	// Beat Offset (2026-12-18), as the rows
+		src.fBeatPos -= WHBeatClockOffset() * src.fTempo / 60;
 	bool	bNext = _autoAdvance.Step(dt, _engine->IsPaused(), src);
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);

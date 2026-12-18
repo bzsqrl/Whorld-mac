@@ -688,32 +688,24 @@ final class StripFeed {
 		let now = Date()
 		var state = 0, tempo = "", place = "", count: Int?
 		do {	// the Tempo always runs (2026-12-17; only with modulation on before)
-			let link = WHLink.shared
-			var pos = 0.0
-			if link.drivesBeat, link.beatPosition(&pos) {
-				state = 2
-				let b = Int(pos.rounded(.down))
-				count = b
-				tempo = String(format: "%.0f", link.tempo)
-				// as the Modulation panel's meter counts Link's beat (pos may be just below 0)
-				place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
-			} else if !link.drivesBeat, WHBeatClock.shared.drivesBeat {	// the Tempo's own clock (2026-12-17)
-				let clock = WHBeatClock.shared
-				state = 2
-				let b = Int(clock.beatPosition().rounded(.down))
-				count = b
-				tempo = String(format: "%.0f", clock.tempo)
-				place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
-			} else if !link.drivesBeat {
-				let r = WHAudioInput.shared.reading()
-				state = r.beatLocked.boolValue ? 2 : 1
-				count = Int(r.beats)
-				if state == 2 {
-					tempo = String(format: "%.0f", r.tempo)
-					if r.beatInBar >= 0 { place = "\(r.barInPhrase + 1).\(r.beatInBar + 1)" }
+			// the beat as the picture has it, moved by Beat Offset (2026-12-18)
+			if let shown = ShownBeat.now() {
+				if let b = shown.beat {
+					state = 2
+					count = b
+					tempo = String(format: "%.0f", shown.tempo)
+					// as the Modulation panel's meter counts the beat (pos may be just below 0)
+					place = "\(((b / 4) % 32 + 32) % 32 + 1).\((b % 4 + 4) % 4 + 1)"
+				} else if shown.source == .heard {	// locked, no beat counted yet
+					state = 2
+					tempo = String(format: "%.0f", shown.tempo)
+				} else {
+					state = 1	// Link drives the beat, stopped
 				}
-			} else {
-				state = 1	// Link drives the beat, stopped
+			} else {	// the tracker, finding the beat
+				let r = WHAudioInput.shared.reading()
+				state = 1
+				count = Int(r.beats)
 			}
 		}
 		if !ModMap.shared.tempoOn {	// the dot faint, not flashing, while Tempo Modulation is off

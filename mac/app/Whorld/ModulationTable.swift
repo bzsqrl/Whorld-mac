@@ -674,7 +674,7 @@ private struct MsField: View {
 /// to either end with Command-Shift);
 /// right-click for `defaultValue`. Kept within lo to hi, on the fine step's
 /// grid when stepped (250 steps to 260, then with Shift to 290).
-private struct RowNumber: View {
+struct RowNumber: View {	// (and the Tempo row's Offset, Modulation.swift)
 	@Binding var value: Double
 	let lo: Double
 	let hi: Double

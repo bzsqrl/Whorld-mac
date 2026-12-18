@@ -236,6 +236,7 @@ private struct TempoRow: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
 	@AppStorage(TapTempoFeed.stepKey) private var step = 1.0
 	@AppStorage(TapTempoFeed.bendKey) private var bend = 4.0
+	@AppStorage("Beat_fOffsetMs") private var offsetMs = 0.0	// Beat Offset (WHBeatClock.offsetMs)
 	@State private var text = ""
 	@FocusState private var focused: Bool
 
@@ -273,6 +274,14 @@ private struct TempoRow: View {
 			}
 			.fixedSize()
 			.hoverTip("How much faster or slower the beat runs while a Pitch Bend key is held (Key Map actions: , and . over the picture at first), to line Whorld's beat up with music it isn't following. Letting go leaves the Tempo as it was, and the beat earlier or later. Only with a Manual Tempo, or Follow the Music hearing no beat.")
+			// Beat Offset (the user's request, 2026-12-18): everything on the
+			// beat early or late, added to each row's Offset
+			Text("Offset")
+			RowNumber(value: Binding(get: { offsetMs }, set: { WHBeatClock.shared.offsetMs = $0; offsetMs = WHBeatClock.shared.offsetMs }),
+				lo: -300, hi: 300, fine: 1, defaultValue: 0, width: 52)
+				.accessibilityLabel("Beat Offset, milliseconds")
+				.hoverTip("Beat Offset: milliseconds everything on the beat comes early (negative) or late, −300 to 300, added to each row's own Offset: Tempo Modulation's rows, Origin Random, Auto Advance, Go on the beat, and the beat lights. For the picture's delay on its way to the screen (a projector, a TV): −80 makes pulses land on the kick as the audience sees them. Hits can only be late. Not recordings. Right-click for 0.")
+			Text("ms").foregroundStyle(.secondary)
 		}
 	}
 
@@ -748,8 +757,9 @@ private final class MeterFeed {
 	static let textHeight: CGFloat = ceil(font.ascender - font.descender + font.leading)
 	/// the phrase's readout's widest text (70 points until 2026-12-16)
 	static let phraseTextWidth: CGFloat = ceil(("bar 8 of 8" as NSString).size(withAttributes: [.font: font]).width) + 2
-	/// the Beat readout's widest text (230 points until 2026-12-16)
-	static let beatWidth: CGFloat = ceil(("Manual · 188.8 BPM · bar 32 · beat 4" as NSString).size(withAttributes: [.font: font]).width) + 2
+	/// the Beat readout's widest text (230 points until 2026-12-16; with
+	/// Beat Offset's milliseconds from 2026-12-18)
+	static let beatWidth: CGFloat = ceil(("Manual · 188.8 BPM · bar 32 · beat 4 · −300 ms" as NSString).size(withAttributes: [.font: font]).width) + 2
 	static let detailWidth: CGFloat = ceil(("-150 dB" as NSString).size(withAttributes: [.font: font]).width) + 2
 
 	struct Shown: Equatable {
@@ -796,8 +806,10 @@ private final class MeterFeed {
 		let r = WHAudioInput.shared.reading()
 		let now = Date()
 		let link = Self.linkBeat()
-		// a light flashes on each new hit, and on Ableton Link's beats
-		let counts = [r.hits, r.kicks, r.hats, r.beats]
+		// the tracker's beat as the picture has it (Beat Offset, 2026-12-18)
+		let heard = link == nil ? ShownBeat.now().flatMap { $0.source == .heard ? $0.beat : nil } : nil
+		// a light flashes on each new hit, and on the beat (shifted)
+		let counts = [r.hits, r.kicks, r.hats, heard.map { UInt32(truncatingIfNeeded: $0) } ?? r.beats]
 		if let last = lastCounts {
 			for i in 0..<4 where counts[i] != last[i] {
 				flashUntil[i] = now.addingTimeInterval(0.12)
@@ -820,19 +832,19 @@ private final class MeterFeed {
 		s.levelDb = r.levelDb > -150 ? String(format: "%.0f dB", r.levelDb) : ""
 		s.lit = flashUntil.map { now < $0 }
 		s.rates = (0..<3).map { i in rate(i).map { String(format: "%.1f/s", $0) } ?? "" }
-		let place = r.beatInBar >= 0 ? String(format: " · bar %d · beat %d", r.barInPhrase + 1, r.beatInBar + 1) : ""
-		let heard: String = r.beatLocked.boolValue ? String(format: "%.1f BPM", r.tempo) + place
+		let place = heard.map { b in String(format: " · bar %d · beat %d", (b / 4) % 32 + 1, b % 4 + 1) } ?? ""
+		let heardText: String = r.beatLocked.boolValue ? String(format: "%.1f BPM", r.tempo) + place + ShownBeat.offsetText
 			: (r.level > 0 ? "finding the beat…" : "")
-		s.beatText = link?.text ?? heard
+		s.beatText = link?.text ?? heardText
 		var bar = -1, beat = -1	// 0 to 31, 0 to 3; -1: no count
 		if let link {
 			if let b = link.beat {
 				bar = ((b / 4) % 32 + 32) % 32
 				beat = (b % 4 + 4) % 4
 			}
-		} else if r.beatInBar >= 0 {
-			bar = Int(r.barInPhrase)
-			beat = Int(r.beatInBar)
+		} else if let b = heard {
+			bar = (b / 4) % 32
+			beat = b % 4
 		}
 		s.phraseBox = bar >= 0 ? bar % 8 : -1
 		s.phraseOne = s.phraseBox == 0 && beat == 0
@@ -857,18 +869,19 @@ private final class MeterFeed {
 	/// clock's, while it does (nil otherwise; a nil beat while Link is stopped)
 	private static func linkBeat() -> (beat: Int?, text: String)? {
 		let link = WHLink.shared
+		// moved by Beat Offset (2026-12-18), as the picture's beat, and saying so
 		if !link.drivesBeat, WHBeatClock.shared.drivesBeat {	// Tap Tempo's clock, with no beat heard (2026-12-17)
 			let clock = WHBeatClock.shared
-			let beat = Int(clock.beatPosition().rounded(.down))
+			let beat = Int(clock.shifted(clock.beatPosition(), tempo: clock.tempo).rounded(.down))
 			let inBar = ((beat % 4) + 4) % 4, bar = (((beat / 4) % 32) + 32) % 32
-			return (beat, String(format: "%@ · %.1f BPM · bar %d · beat %d", clock.followsMusic ? "Tempo" : "Manual", clock.tempo, bar + 1, inBar + 1))
+			return (beat, String(format: "%@ · %.1f BPM · bar %d · beat %d", clock.followsMusic ? "Tempo" : "Manual", clock.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
 		}
 		guard link.drivesBeat else { return nil }
 		var pos = 0.0
 		guard link.beatPosition(&pos) else { return (nil, "Ableton Link · stopped") }
-		let beat = Int(pos.rounded(.down))
+		let beat = Int(WHBeatClock.shared.shifted(pos, tempo: link.tempo).rounded(.down))
 		let inBar = ((beat % 4) + 4) % 4, bar = (((beat / 4) % 32) + 32) % 32	// (pos may be just below 0)
-		return (beat, String(format: "Link · %.1f BPM · bar %d · beat %d", link.tempo, bar + 1, inBar + 1))
+		return (beat, String(format: "Link · %.1f BPM · bar %d · beat %d", link.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
 	}
 }
 

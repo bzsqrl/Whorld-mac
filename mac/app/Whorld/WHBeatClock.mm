@@ -19,6 +19,8 @@
 
 static NSString *const kTempoKey = @"Beat_fTapTempo";
 static NSString *const kFollowKey = @"Beat_bFollowMusic";
+static NSString *const kOffsetKey = @"Beat_fOffsetMs";
+static const double kMaxOffsetMs = 300;
 static const double kDefaultTempo = 120, kMinTempo = 20, kMaxTempo = 300;
 static const double kTapGap = 2.0;	// seconds: a longer pause starts a new run of taps
 static const size_t kTapsKept = 8;
@@ -35,6 +37,7 @@ static const size_t kTapsKept = 8;
 	std::atomic<bool>	_driving;
 	std::atomic<bool>	_following;
 	std::atomic<bool>	_followsMusic;
+	std::atomic<double>	_offsetMs;	// Beat Offset
 	// the beat found again after the Tempo carried on (2026-12-18): the
 	// tracker's count is moved on by _align beats to go on from the Tempo's;
 	// until it has (its moves count past _alignMoves), the beat read here is
@@ -68,6 +71,8 @@ static const size_t kTapsKept = 8;
 		_following = false;
 		id	f = [NSUserDefaults.standardUserDefaults objectForKey:kFollowKey];
 		_followsMusic = f ? [f boolValue] : true;
+		double	o = [NSUserDefaults.standardUserDefaults doubleForKey:kOffsetKey];
+		_offsetMs = std::isfinite(o) ? std::min(std::max(o, -kMaxOffsetMs), kMaxOffsetMs) : 0;
 		_align = 0;
 		_alignMoves = 0;
 	}
@@ -76,6 +81,23 @@ static const size_t kTapsKept = 8;
 
 // the running beat at time t (mutex held)
 - (double)beatAt:(double)t { return _baseBeat + (t - _baseTime) * _tempo * _bend / 60; }
+
+- (double)offsetMs { return _offsetMs; }
+
+- (void)setOffsetMs:(double)ms
+{
+	double	v = std::isfinite(ms) ? std::min(std::max(std::round(ms), -kMaxOffsetMs), kMaxOffsetMs) : 0;
+	if (v == _offsetMs)
+		return;
+	_offsetMs = v;
+	[NSUserDefaults.standardUserDefaults setDouble:v forKey:kOffsetKey];
+	[self changed];
+}
+
+- (double)shifted:(double)position tempo:(double)tempo
+{
+	return position - _offsetMs / 1000 * tempo / 60;
+}
 
 - (double)bend
 {
@@ -282,4 +304,9 @@ static const size_t kTapsKept = 8;
 bool WHBeatClockRead(whorld::ModSources& sources)
 {
 	return [[WHBeatClock shared] read:sources];
+}
+
+double WHBeatClockOffset()
+{
+	return [WHBeatClock shared].offsetMs / 1000;
 }

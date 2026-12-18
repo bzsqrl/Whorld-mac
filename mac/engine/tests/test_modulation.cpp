@@ -363,6 +363,70 @@ TEST(OffsetsFireEarlyOrLate) {
 	}
 }
 
+TEST(BeatOffsetAddsToEachRowsOffset) {
+	// Beat Offset (2026-12-18) adds to a row's own: -60 ms and -40 ms fire
+	// 100 ms (0.2 beat at 120 BPM) before each beat; +100 ms and 0 after
+	for (auto [fRow, fBeat] : {std::pair{-0.04, -0.06}, std::pair{0.0, 0.1}}) {
+		Modulator	m;
+		m.SetBeatOffset(fBeat);
+		m.SetRows({BeatRow(ModSources::SRC_Beat, fRow)});
+		std::vector<double>	f = FirePositions(m, 120, 0.5, 8.5, 1.0 / 1000);
+		CHECK(f.size() >= 7);
+		for (double pos : f)
+			CHECK_NEAR(pos - std::round(pos), (fRow + fBeat) * 2, 0.005);
+	}
+	// and the beat passed on (Origin Random's) is shifted as much
+	Modulator	m;
+	m.SetBeatOffset(-0.1);
+	ModSources	src;
+	src.bBeat = true;
+	src.fTempo = 120;
+	src.fBeatPos = 3;
+	ModOutput	out;
+	m.Step(src, 0.01, out);
+	CHECK_NEAR(out.fBeatPos, 3.2, 1e-9);
+}
+
+TEST(BeatOffsetDelaysHitsOnlyLate) {
+	// a kick row: +100 ms of Beat Offset holds it back 100 ms; -100 ms can't advance it
+	for (double fBeat : {0.1, -0.1}) {
+		Modulator	m;
+		m.SetBeatOffset(fBeat);
+		m.SetRows({BeatRow(ModSources::SRC_Kick, 0)});
+		ModSources	src;
+		ModOutput	out;
+		m.Step(src, 0.01, out);	// primes the count
+		src.aCount[ModSources::SRC_Kick] = 1;
+		double	fAt = -1;
+		for (int i = 1; i <= 40 && fAt < 0; i++) {
+			m.Step(src, 0.01, out);
+			if (m.GetRowLevel(0) > 0.999)
+				fAt = i * 0.01;
+		}
+		CHECK_NEAR(fAt, fBeat > 0 ? 0.01 + fBeat : 0.01, 0.011);
+	}
+}
+
+TEST(ChangingBeatOffsetDoesNotFire) {
+	// moved early past a beat (the setting changed mid-beat): taken as a move
+	Modulator	m;
+	m.SetRows({BeatRow(ModSources::SRC_Beat, 0)});
+	ModSources	src;
+	src.bBeat = true;
+	src.fTempo = 120;
+	ModOutput	out;
+	src.fBeatPos = 0.5;
+	m.Step(src, 1.0 / 60, out);
+	src.fBeatPos = 0.95;
+	m.Step(src, 1.0 / 60, out);
+	m.SetBeatOffset(-0.1);	// 0.2 beat early: the position is 1.15 now
+	m.Step(src, 1.0 / 60, out);
+	CHECK(m.GetRowLevel(0) < 0.999);
+	src.fBeatPos = 1.85;	// and the next beat, early, does
+	m.Step(src, 1.0 / 60, out);
+	CHECK(m.GetRowLevel(0) > 0.999);
+}
+
 TEST(BarRowsFireOnTheirSpans) {
 	Modulator	m;
 	m.SetRows({BeatRow(ModSources::SRC_Bar, 0)});

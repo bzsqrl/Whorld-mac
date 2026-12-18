@@ -924,6 +924,9 @@ NSString *RateText(double fRate)
 	r.beatLocked = p.beatLocked;
 	r.beatInBar = p.beatInBar;
 	r.barInPhrase = p.barInPhrase;
+	r.beatPos = p.src.fBeatPos;	// as of now (as readSources)
+	if (p.src.bBeat && p.src.fTempo > 0)
+		r.beatPos += std::max(0.0, SteadySeconds() - p.fTime) * p.src.fTempo / 60;
 	return r;
 }
 

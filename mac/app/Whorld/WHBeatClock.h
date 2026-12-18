@@ -33,6 +33,17 @@ NS_ASSUME_NONNULL_BEGIN
 /// so letting go leaves the beat earlier or later. Only while the clock
 /// drives the beat (the Key Map's Pitch Bend keys check drivesBeat).
 @property (nonatomic) double bend;
+/// Beat Offset (the user's request, 2026-12-18): milliseconds, -300 to 300,
+/// kept in the settings (Beat_fOffsetMs). Everything on the beat in the
+/// picture comes this much early (negative) or late: Tempo Modulation's
+/// rows (added to their own Offset), Origin Random, Auto Advance, Go on the
+/// beat, and the beat as the Perform Bar and the meter show it. For the
+/// picture's delay to the screen (a projector, say). Not recordings, nor
+/// taps and Reset to 1.1, which go by the beat as it's heard.
+@property (nonatomic) double offsetMs;
+/// A beat position (beats since the one) at `tempo` moved by Beat Offset,
+/// as the picture has it: ahead for a negative offset (main thread)
+- (double)shifted:(double)position tempo:(double)tempo;
 /// The music or Link sets the Tempo now (on the last frame)
 @property (readonly) BOOL following;
 @property (class, readonly) double minTempo, maxTempo;
@@ -67,4 +78,6 @@ NS_ASSUME_NONNULL_END
 // clock's (as of now), the tracker's ignored, and returns true. Any thread.
 // Notes which, for drivesBeat. Any thread.
 bool WHBeatClockRead(whorld::ModSources& sources);
+// Beat Offset in seconds (any thread)
+double WHBeatClockOffset();
 #endif

@@ -198,6 +198,14 @@ public:
 	// Oscillators locked to the beat; resets their state
 	void	SetSyncs(const std::vector<ModSync>& aSync);
 	const std::vector<ModSync>&	GetSyncs() const { return m_aSync; }
+	// Beat Offset (Mac, the user's request, 2026-12-18): seconds, -0.3 to
+	// 0.3, added to every row's Offset (beat-based rows, the Beat LFO, the
+	// oscillators locked to the beat; hits only late), and the beat
+	// ModOutput passes on (Origin Random) shifted as much: everything on the
+	// beat early (negative) or late, for the picture's delay on its way to
+	// the screen. A change is a move (rows don't fire on it). 0: as before.
+	void	SetBeatOffset(double fSeconds) { m_fBeatOffset = fSeconds; }
+	double	GetBeatOffset() const { return m_fBeatOffset; }
 	// One frame: dt is the time since the last step, in seconds.
 	void	Step(const ModSources& src, double dt, ModOutput& out);
 	// A row's value after smoothing and its curve, 0 to 1 (for meters)
@@ -240,6 +248,8 @@ private:
 		Glide	glide;
 	};
 	double	m_fTime = 0;	// seconds stepped, for delayed hits
+	double	m_fBeatOffset = 0;	// SetBeatOffset
+	double	m_fBeatOffsetSeen = 0;	// on the last step (a change is a move)
 	std::vector<ModSync>	m_aSync;
 	std::vector<SyncState>	m_aSyncState;
 	std::vector<ModRow>	m_aRow;
