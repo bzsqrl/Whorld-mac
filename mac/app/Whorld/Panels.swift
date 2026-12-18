@@ -1305,7 +1305,7 @@ enum ControlTips {
 	static let zoomCenter = "Zooms about the window's center instead of the origin. It shows only when Zoom changes."
 	static let antialiasing = "Smooths jagged edges; off is faster, with a crisper, pixelated look."
 	static let invertColor = "Shows the rings as a color negative (hue and lightness flip); the background is unchanged."
-	static let originMotion = "How the origin (the rings' center) moves: Center, Drag (follows the mouse), Random (jumps on the beat, at Master > Origin Rate), or Park (stays put)."
+	static let originMotion = "How the origin (the rings' center) moves: Center, Drag (follows the mouse), Random (jumps on the beat, as often as the Origin Rate menu beside the switch says), or Park (stays put)."
 }
 
 /// A control name's tip, while Settings > General > Show tips on control
@@ -2203,8 +2203,10 @@ struct MasterPanel: View {
 				OscColumnHeader(fit: fit, name: Self.name)
 			}
 			ForEach(0..<WHControls.masterCount, id: \.self) { i in
+				// the patch's Tempo's place: no row (Origin Rate, there from
+				// 2026-12-17, is in the Properties' Origin group, 2026-12-18)
 				if i == MasterProp.tempo.rawValue {
-					OriginRateRow(fit: fit)	// in the patch's Tempo's place (one Tempo, 2026-12-17)
+					EmptyView()
 				} else {
 					MasterRow(i: i, fit: fit)
 						.revealRow(.master(i))
@@ -2266,42 +2268,6 @@ struct MasterRow: View {
 					.midiLearnable(WHMappingInfo.targetTag(WHMappingInfo.paramTargetCount + i))
 			}
 			OscColumns(owner: .master, index: i, fit: fit, inert: why != nil)
-		}
-	}
-}
-
-/// Origin Rate (the user's choice, 2026-12-17: one Tempo for the app):
-/// Origin Random jumps every so many beats of the Tempo, a patch setting
-/// (Patch::m_fOriginBeats) in the patch's own Tempo's place, which the
-/// app's Tempo replaced. Dimmed unless Origin is Random.
-struct OriginRateRow: View {
-	@EnvironmentObject private var model: AppModel
-	let fit: FormFit
-
-	var body: some View {
-		let _ = model.changes.master[MasterProp.tempo.rawValue].n
-		let _ = model.changes.main.n	// Origin's motion, for the dimming
-		let beats = model.engine.originBeats
-		let why = ControlDependencies(model: model).master(MasterProp.tempo.rawValue)
-		let choices = AppModel.originBeatsChoices + (AppModel.originBeatsChoices.contains(beats) ? [] : [beats])
-		HStack(spacing: SliderRowFit.spacing) {
-			Text("Origin Rate")
-				.lineLimit(1)
-				.foregroundStyle(why == nil ? .primary : .tertiary)
-				.frame(width: MasterPanel.name, alignment: .leading)
-				.controlTip("How often Origin Random moves the origin: a jump every so many beats of the Tempo, on the beat. Saved with the patch; a patch from before takes it from its old Tempo.".withReason(why))
-			Picker("", selection: Binding(get: { beats }, set: { model.setOriginBeats($0) })) {
-				ForEach(choices, id: \.self) { b in
-					Text(AppModel.originBeatsText(b).prefix(1).uppercased() + AppModel.originBeatsText(b).dropFirst()).tag(b)
-				}
-			}
-			.labelsHidden()
-			.pickerStyle(.menu)
-			.controlSize(.small)
-			.fixedSize()
-			.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
-			.accessibilityLabel("Origin Rate")
-			Spacer(minLength: 0)
 		}
 	}
 }

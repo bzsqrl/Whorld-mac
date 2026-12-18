@@ -1224,8 +1224,8 @@ final class AppModel: ObservableObject {
 			self?.setOriginBeats(old)
 		}
 		engine.originBeats = beats
-		masterChanged(MasterProp.tempo.rawValue)	// its row, in Tempo's place
-		StripFeed.shared.setReadout("Origin Rate  " + Self.originBeatsText(beats), control: .master(MasterProp.tempo.rawValue))
+		masterChanged(MasterProp.tempo.rawValue)	// its menu (OriginRateMenu) watches Tempo's slot
+		StripFeed.shared.setReadout("Origin Rate  " + Self.originBeatsText(beats))	// no Master row to show now
 	}
 
 	/// Origin Rate's choices, beats: 1/4 beat to 4 bars

@@ -175,7 +175,7 @@ enum OriginChoice: CaseIterable {
 		case .center: "Origin Center (⌘−): the rings' center in the middle of the picture"
 		case .park: "Origin Park (⇧⌘−): the origin stays where it is"
 		case .drag: "Origin Drag (⌘=): the origin follows the mouse"
-		case .random: "Origin Random (⇧⌘=): the origin jumps on the beat, at Master > Origin Rate"
+		case .random: "Origin Random (⇧⌘=): the origin jumps on the beat, as often as the Origin Rate menu beside it says"
 		}
 	}
 
@@ -472,6 +472,63 @@ struct OriginSwitch: View {
 	}
 }
 
+/// Origin Rate (the user's choice, 2026-12-18: in the Properties' Origin
+/// group, after the switch; a pop-up row in Master's sliders, in the
+/// patch's old Tempo's place, from 2026-12-17): how often Origin Random
+/// jumps, every so many beats of the Tempo, saved with the patch
+/// (Patch::m_fOriginBeats). A menu shaped as a chip; dimmed unless Origin
+/// is Random. `compact`: its short name ("Bar"), for the narrower
+/// arrangements.
+struct OriginRateMenu: View {
+	@EnvironmentObject private var model: AppModel
+	var compact = false
+	var height: CGFloat = 24
+
+	/// a short name for a rate: "¼ beat", "Beat", "Bar", "4 bars"
+	static func shortText(_ b: Double) -> String {
+		switch b {
+		case 1: "Beat"
+		case 4: "Bar"
+		case let b where b > 4 && b.truncatingRemainder(dividingBy: 4) == 0: "\(Int(b / 4)) bars"
+		default: AppModel.originBeatsText(b).replacingOccurrences(of: "every ", with: "")
+		}
+	}
+
+	static func fullText(_ b: Double) -> String {
+		let t = AppModel.originBeatsText(b)
+		return t.prefix(1).uppercased() + t.dropFirst()
+	}
+
+	var body: some View {
+		let _ = model.changes.master[MasterProp.tempo.rawValue].n	// the rate (AppModel.setOriginBeats)
+		let _ = model.changes.main.n	// Origin's motion, for the dimming
+		let beats = model.engine.originBeats
+		let why = ControlDependencies(model: model).master(MasterProp.tempo.rawValue)
+		let choices = AppModel.originBeatsChoices + (AppModel.originBeatsChoices.contains(beats) ? [] : [beats])
+		Menu {
+			Picker("Origin Rate", selection: Binding(get: { beats }, set: { model.setOriginBeats($0) })) {
+				ForEach(choices, id: \.self) { Text(Self.fullText($0)).tag($0) }
+			}
+			.pickerStyle(.inline)
+		} label: {
+			Text(compact ? Self.shortText(beats) : Self.fullText(beats))
+				.font(.system(size: height < 24 ? 11 : 12, weight: .medium))
+		}
+		.menuStyle(.borderlessButton)
+		.menuIndicator(.visible)
+		.tint(.primary)	// plain text, as the chips' (a menu's label is the accent's)
+		.fixedSize()
+		.padding(.horizontal, 8)
+		.frame(height: height)
+		.background(Capsule().fill(Color.primary.opacity(0.09)))
+		.opacity(why == nil ? 1 : ControlDependencies.dimmedOpacity)
+		.focusable(false)
+		.hoverTip("Origin Rate: \(Self.fullText(beats).lowercased()). How often Origin Random moves the origin: a jump every so many beats of the Tempo, on the beat. Saved with the patch; a patch from before takes it from its old Tempo.".withReason(why))
+		.accessibilityLabel("Origin Rate")
+		.accessibilityValue(Self.fullText(beats))
+	}
+}
+
 // MARK: The panel
 
 /// The Properties panel (study A, the user's choice, 2026-11-24): the
@@ -604,8 +661,12 @@ struct PropertiesPanel: View {
 	/// a group's chips across
 	@ViewBuilder private func row(_ g: Group, _ label: ChipLabel) -> some View {
 		if g == .origin {
-			OriginSwitch(labels: label == .iconAndName)
-				.controlTip(ControlTips.originMotion)
+			HStack(spacing: 5) {
+				OriginSwitch(labels: label == .iconAndName)
+					.controlTip(ControlTips.originMotion)
+				OriginRateMenu(compact: label != .iconAndName)
+			}
+			.fixedSize()
 		} else {
 			HStack(spacing: 5) {
 				ForEach(g.items, id: \.self) { PropChip(item: $0, label: label, height: g.height) }
@@ -617,8 +678,12 @@ struct PropertiesPanel: View {
 	/// a group's chips down
 	@ViewBuilder private func column(_ g: Group, _ label: ChipLabel) -> some View {
 		if g == .origin {
-			OriginSwitch(labels: label != .icon, vertical: true)
-				.controlTip(ControlTips.originMotion)
+			VStack(alignment: .leading, spacing: 5) {
+				OriginSwitch(labels: label != .icon, vertical: true)
+					.controlTip(ControlTips.originMotion)
+				OriginRateMenu(compact: true)
+			}
+			.fixedSize()
 		} else {
 			VStack(alignment: .leading, spacing: 5) {
 				ForEach(g.items, id: \.self) { PropChip(item: $0, label: label, height: g.height) }
