@@ -1273,8 +1273,12 @@ final class AppModel: ObservableObject {
 		}
 		let iProp = MasterProp.zoom.rawValue
 		let old = engine.masterValue(iProp)
-		// finer or coarser with the modifiers, as a key's control (ModifierLadder)
-		var norm = WHControls.masterNorm01(iProp, value: old) + delta * ModifierLadder.factor(NSEvent.modifierFlags)
+		// finer or coarser with the modifiers, as a key's control (ModifierLadder);
+		// fingers or wheel up: more, as with a key held (the user's request,
+		// 2026-12-18: Zoom went the other way with natural scrolling, the
+		// opposite of Zoom's key)
+		let d = delta * ModifierLadder.factor(NSEvent.modifierFlags)
+		var norm = WHControls.masterNorm01(iProp, value: old) + (inverted ? -d : d)
 		norm = min(max(norm, 0), 1)
 		let value = WHControls.masterDenorm01(iProp, value: norm)
 		guard value != old else { return }
