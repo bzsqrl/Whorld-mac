@@ -235,7 +235,7 @@ struct KeyCheatSheetView: View {
 					.lineLimit(2).minimumScaleFactor(0.7)
 					.multilineTextAlignment(.leading)
 			} else if isSheetKey {
-				Text("Sheet").font(.system(size: 10.5 * s)).foregroundStyle(.secondary)
+				Text("Sheet ⇧Info").font(.system(size: 10.5 * s)).foregroundStyle(.secondary)
 			}
 			Spacer(minLength: 0)
 		}

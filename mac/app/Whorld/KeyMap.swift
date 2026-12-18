@@ -170,32 +170,41 @@ final class KeyMap: ObservableObject {
 		notice = nil
 	}
 
-	/// The starting map (approved 2026-11-12): the trial keys kept, the top
-	/// letter row ring shape, the home row color (with mnemonic Master keys),
-	/// the bottom row Master then background. Since 2026-12-09 (the user's
-	/// design) the digits, Minus and Equals are actions, each what the same
-	/// key does with Command (Image menu); the curves and shears moved to
-	/// ; ' ] \, and Origin X and Y have no key (pressing and dragging on the
-	/// picture moves the origin). A saved map keeps its keys: only a new one,
-	/// or Restore Defaults, starts with these.
+	/// The starting map (approved 2026-11-12; redrawn 2026-12-17, the
+	/// user's design): letters are held and swiped, other keys pressed.
+	/// The letters follow the Parameters list's order where they can, the
+	/// most used on their first letters (Rings, Aspect Ratio, Speed,
+	/// Damping, Hue, Zoom, Copies), and controls that work together side
+	/// by side: the top row ring shape (Skew Radius and Angle, Star Factor
+	/// and Pinwheel), the home row motion and color (Damping, Trail, Fade),
+	/// the bottom row Zoom, Spread and Copies, then the curves and shears.
+	/// No key at first: the Bk colors, Lightness, Canvas, Hue Span, the
+	/// Tempo (its own keys below) and Origin X and Y (dragging on the
+	/// picture). The digits, Minus and Equals do what the same key does
+	/// with Command (Image menu); the brackets move the beat, as with
+	/// Command; Backslash taps the Tempo; comma and period bend the beat
+	/// (with Shift, step the Tempo); slash is Tempo Modulation (with
+	/// Shift, Audio); semicolon Follow the Music. A saved map keeps its
+	/// keys: only a new one, or Restore Defaults, starts with these.
 	static let standard: [KeyBinding] = [
-		KeyBinding("q", "RingSpacing"), KeyBinding("w", "LineWidth"), KeyBinding("e", "RingGrowth"),
-		KeyBinding("r", "Rings"), KeyBinding("t", "PolySides"), KeyBinding("y", "StarFactor"),
-		KeyBinding("u", "Pinwheel"), KeyBinding("i", "RotateSpeed"), KeyBinding("o", "AspectRatio"),
-		KeyBinding("p", "SkewRadius"), KeyBinding("[", "SkewAngle"),
-		KeyBinding("a", "ColorSpeed"), KeyBinding("s", "Speed"), KeyBinding("d", "Damping"),
-		KeyBinding("f", "Fade"), KeyBinding("g", "Saturation"), KeyBinding("h", "Hue"),
-		KeyBinding("j", "Lightness"), KeyBinding("k", "Alpha"), KeyBinding("l", "HueSpan"),
-		KeyBinding("z", "Zoom"), KeyBinding("x", "Trail"), KeyBinding("c", "CanvasScale"),
-		KeyBinding("v", "Copies"), KeyBinding("b", "Tempo"), KeyBinding("n", "Spread"),
-		KeyBinding("m", "BkHue"), KeyBinding(",", "BkLightness"), KeyBinding(".", "BkSaturation"),
-		KeyBinding("/", "BkAlpha"),
-		KeyBinding(";", "EvenCurve"), KeyBinding("'", "OddCurve"), KeyBinding("]", "EvenShear"),
-		KeyBinding("\\", "OddShear"), KeyBinding("", "OriginX"), KeyBinding("", "OriginY"),
+		KeyBinding("q", "RingGrowth"), KeyBinding("w", "RingSpacing"), KeyBinding("e", "LineWidth"),
+		KeyBinding("r", "Rings"), KeyBinding("t", "PolySides"), KeyBinding("y", "RotateSpeed"),
+		KeyBinding("u", "SkewRadius"), KeyBinding("i", "SkewAngle"), KeyBinding("o", "StarFactor"),
+		KeyBinding("p", "Pinwheel"),
+		KeyBinding("a", "AspectRatio"), KeyBinding("s", "Speed"), KeyBinding("d", "Damping"),
+		KeyBinding("f", "Trail"), KeyBinding("g", "Fade"), KeyBinding("h", "Hue"),
+		KeyBinding("j", "ColorSpeed"), KeyBinding("k", "Saturation"), KeyBinding("l", "Alpha"),
+		KeyBinding("z", "Zoom"), KeyBinding("x", "Spread"), KeyBinding("c", "Copies"),
+		KeyBinding("v", "EvenCurve"), KeyBinding("b", "OddCurve"), KeyBinding("n", "EvenShear"),
+		KeyBinding("m", "OddShear"),
+		KeyBinding("", "OriginX"), KeyBinding("", "OriginY"),
 		KeyBinding("1", action: .fill), KeyBinding("2", action: .outline), KeyBinding("3", action: .xray),
 		KeyBinding("4", action: .mirror), KeyBinding("5", action: .convex), KeyBinding("6", action: .reverse),
 		KeyBinding("7", action: .invertColor), KeyBinding("8", action: .rotateHue), KeyBinding("9", action: .loopHue),
 		KeyBinding("0", action: .randomPhase), KeyBinding("-", action: .originCenter), KeyBinding("=", action: .originDrag),
+		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .tapTempo),
+		KeyBinding(",", action: .pitchBendDown), KeyBinding(".", action: .pitchBendUp),
+		KeyBinding("/", action: .tempoModulation), KeyBinding(";", action: .followMusic),
 	]
 
 	// MARK: Targets
@@ -490,6 +499,9 @@ enum KeyAction: String, CaseIterable {
 	case fill, outline, xray, mirror, convex, reverse, invertColor, rotateHue, loopHue, randomPhase
 	case originCenter, originDrag, originPark, originRandom
 	case clear, pause, zoomCenter, antialiasing, audioModulation, snapshotPrevious, snapshotNext
+	// the Tempo (the user's design, 2026-12-17): Pitch Bend acts while its
+	// key is held; Tempo Up and Down repeat while held
+	case tempoModulation, followMusic, tapTempo, resetToOne, pitchBendDown, pitchBendUp, tempoDown, tempoUp
 	// the playlist and the show (the user's choice, 2026-12-10): none in
 	// the standard map, for the user to place (Blackout on one key is
 	// easily pressed by accident in front of an audience)
@@ -526,7 +538,15 @@ enum KeyAction: String, CaseIterable {
 		case .originDrag: "Origin Drag (⇧ Random)"
 		case .originPark: "Origin Park"
 		case .originRandom: "Origin Random"
-		case .audioModulation: "Audio Modulation"
+		case .audioModulation: "Audio Modulation (⇧ Tempo)"
+		case .tempoModulation: "Tempo Modulation (⇧ Audio)"
+		case .followMusic: "Follow the Music"
+		case .tapTempo: "Tap Tempo (⇧ Reset to 1.1)"
+		case .resetToOne: "Reset to 1.1"
+		case .pitchBendDown: "Pitch Bend Down (⇧ Tempo Down)"
+		case .pitchBendUp: "Pitch Bend Up (⇧ Tempo Up)"
+		case .tempoDown: "Tempo Down"
+		case .tempoUp: "Tempo Up"
 		case .snapshotPrevious: "Previous Snapshot"
 		case .snapshotNext: "Next Snapshot"
 		case .go: "Go (the Cue)"
@@ -556,7 +576,15 @@ enum KeyAction: String, CaseIterable {
 		case .originDrag: "Drag ⇧Random"
 		case .originPark: "Park"
 		case .originRandom: "Random"
-		case .audioModulation: "Audio Mod"
+		case .audioModulation: "Audio Mod ⇧Tempo"
+		case .tempoModulation: "Tempo Mod ⇧Audio"
+		case .followMusic: "Follow Music"
+		case .tapTempo: "Tap ⇧Reset 1.1"
+		case .resetToOne: "Reset 1.1"
+		case .pitchBendDown: "Bend − ⇧Tempo −"
+		case .pitchBendUp: "Bend + ⇧Tempo +"
+		case .tempoDown: "Tempo −"
+		case .tempoUp: "Tempo +"
 		case .snapshotPrevious: "Prev Snap"
 		case .snapshotNext: "Next Snap"
 		case .go: "Go"
@@ -587,9 +615,20 @@ enum KeyAction: String, CaseIterable {
 		case .cuePrevious: .cuePreviousTen
 		case .beatForward: .barForward
 		case .beatBack: .barBack
+		case .audioModulation: .tempoModulation
+		case .tempoModulation: .audioModulation
+		case .tapTempo: .resetToOne
+		case .pitchBendDown: .tempoDown
+		case .pitchBendUp: .tempoUp
 		default: nil
 		}
 	}
+
+	/// it acts while its key is held, and stops on the key's release
+	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp }
+
+	/// held, its key repeats it (as Step's Option-Space does)
+	var repeats: Bool { self == .tempoDown || self == .tempoUp }
 
 	/// as its menu item does it, named in the Perform Bar's readout
 	@MainActor func perform(_ m: AppModel) {
@@ -602,6 +641,19 @@ enum KeyAction: String, CaseIterable {
 			let map = ModMap.shared
 			map.switchAudio(!map.audioOn)
 			StripFeed.shared.setReadout("Audio Modulation  " + (map.audioOn ? "On" : "Off"))
+		case .tempoModulation:
+			let map = ModMap.shared
+			map.switchTempo(!map.tempoOn)
+			StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off"))
+		case .followMusic: TapTempoFeed.shared.setFollow(!WHBeatClock.shared.followsMusic)
+		case .tapTempo: TapTempoFeed.shared.tap()
+		case .resetToOne:
+			ModMap.markDownbeat()
+			StripFeed.shared.setReadout("Reset to 1.1")
+		case .pitchBendDown: TapTempoFeed.shared.startBend(-1)
+		case .pitchBendUp: TapTempoFeed.shared.startBend(1)
+		case .tempoDown: TapTempoFeed.shared.step(-1)
+		case .tempoUp: TapTempoFeed.shared.step(1)
 		case .snapshotPrevious: m.snapshotPrev()
 		case .snapshotNext: m.snapshotNext()
 		case .clear:

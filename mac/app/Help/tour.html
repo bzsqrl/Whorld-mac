@@ -86,7 +86,7 @@ nav.toc ol { margin: .3em 0; columns: 2; column-gap: 2em; } nav.toc li { break-i
 <li><b>Right-click</b> a slider or number box (or tap it with two fingers) to put it back to how the patch started. Over the picture, a two-finger tap while holding a key puts that key's control back.</li>
 <li>Hold <kbd>⌥</kbd> while swiping to move a third as far, or <kbd>⌘</kbd> for a tenth; <kbd>⇧</kbd> moves three times as far.</li>
 </ul>
-<div class="try"><b>Try it</b>Set <b>Ring Spacing</b> to <b>9</b> (key <kbd>Q</kbd>) and <b>Line Width</b> to <b>2</b> (key <kbd>W</kbd>). The rings spread apart and the shapes become easier to see. Every picture on this page starts from there.</div>
+<div class="try"><b>Try it</b>Set <b>Ring Spacing</b> to <b>9</b> (key <kbd>W</kbd>) and <b>Line Width</b> to <b>2</b> (key <kbd>E</kbd>). The rings spread apart and the shapes become easier to see. Every picture on this page starts from there.</div>
 <figure><img src="tour/01-new.jpg" alt="Nested pentagons in pink and blue on black"><figcaption>A new patch, with Ring Spacing 9 and Line Width 2.</figcaption></figure>
 
 <!-- ============================================================ -->
@@ -97,38 +97,38 @@ nav.toc ol { margin: .3em 0; columns: 2; column-gap: 2em; } nav.toc li { break-i
 <p>How many sides each ring has: 3 makes triangles, 4 squares, and up to 50 something close to a circle.</p>
 <figure><img src="tour/02-triangles.jpg" alt="Nested triangles"><figcaption>Ring Sides 3.</figcaption></figure>
 
-<h3>Star Factor <span class="sub">(key <kbd>Y</kbd>)</span></h3>
+<h3>Star Factor <span class="sub">(key <kbd>O</kbd>)</span></h3>
 <p>Pushes the middle of each side out, or pulls it in, to make stars. At 1 a pentagon becomes a five-pointed star; negative values pull the sides inward.</p>
 <div class="pair">
 <figure><img src="tour/03-star.jpg" alt="Nested five-pointed stars"><figcaption>Star Factor 1.</figcaption></figure>
 <figure><img src="tour/04-star-neg.jpg" alt="A three-armed shape in rainbow colors"><figcaption>Ring Sides 3, Star Factor −1: a three-armed shape.</figcaption></figure>
 </div>
 
-<h3>Pinwheel <span class="sub">(key <kbd>U</kbd>)</span></h3>
+<h3>Pinwheel <span class="sub">(key <kbd>P</kbd>)</span></h3>
 <p>Twists the star's points around, like the blades of a pinwheel. It works best with some Star Factor.</p>
 <figure><img src="tour/05-pinwheel.jpg" alt="Stars whose points are twisted into blades"><figcaption>Star Factor 1, Pinwheel 0.6.</figcaption></figure>
 
-<h3>Rotate Speed <span class="sub">(key <kbd>I</kbd>)</span></h3>
+<h3>Rotate Speed <span class="sub">(key <kbd>Y</kbd>)</span></h3>
 <p>Turns each new ring a little further than the one before, so the rings stack into a spiral. Small values go a long way: try 0.5, and negative values to turn the other way.</p>
 <figure><img src="tour/06-rotate.jpg" alt="Pentagons turning into a spiral"><figcaption>Rotate Speed 0.5.</figcaption></figure>
 
-<h3>Curves <span class="sub">(keys <kbd>1</kbd> and <kbd>2</kbd>)</span></h3>
+<h3>Curves <span class="sub">(keys <kbd>V</kbd> and <kbd>B</kbd>)</span></h3>
 <p><b>Even Curve</b> and <b>Odd Curve</b> bend the corners into curves: positive values round them, negative ones make loops and curls. Even Curve bends the polygon's own corners; Odd Curve bends the star points that Star Factor adds. The Parameters panel lists them after Pinwheel.</p>
 <div class="pair">
 <figure><img src="tour/07-curves.jpg" alt="Rounded rings with five bright rays"><figcaption>Even Curve 1.</figcaption></figure>
 <figure><img src="tour/08-curls.jpg" alt="Petal-like curled shapes"><figcaption>Star Factor 0.5, Even Curve −1.2, Odd Curve 0.6.</figcaption></figure>
 </div>
 
-<h3>Aspect Ratio <span class="sub">(key <kbd>O</kbd>)</span></h3>
+<h3>Aspect Ratio <span class="sub">(key <kbd>A</kbd>)</span></h3>
 <p>Stretches the rings: positive values make them wider, negative ones taller. At 1 they're twice as wide.</p>
 <figure><img src="tour/09-aspect.jpg" alt="Wide, flattened pentagons"><figcaption>Aspect Ratio 1.</figcaption></figure>
 
 <!-- ============================================================ -->
 <h2 id="space">6. Spacing, width and growth</h2>
 <ul>
-<li><b>Ring Spacing</b> (<kbd>Q</kbd>): the gap between rings. Wider gaps make bolder, simpler pictures.</li>
-<li><b>Line Width</b> (<kbd>W</kbd>): how thick each ring is drawn. When the lines are wider than the gaps, the rings overlap into solid bands.</li>
-<li><b>Ring Growth</b> (<kbd>E</kbd>): how fast the rings grow outward, and so how often new ones are born. At 0 everything stops growing. Unlike the others, it changes every ring at once.</li>
+<li><b>Ring Spacing</b> (<kbd>W</kbd>): the gap between rings. Wider gaps make bolder, simpler pictures.</li>
+<li><b>Line Width</b> (<kbd>E</kbd>): how thick each ring is drawn. When the lines are wider than the gaps, the rings overlap into solid bands.</li>
+<li><b>Ring Growth</b> (<kbd>Q</kbd>): how fast the rings grow outward, and so how often new ones are born. At 0 everything stops growing. Unlike the others, it changes every ring at once.</li>
 <li><b>Rings</b> (<kbd>R</kbd>, in the Master panel): the most rings shown at once. Fewer rings leave an empty space at the edges.</li>
 </ul>
 <figure><img src="tour/10-spacing.jpg" alt="Thick, widely spaced pentagon bands"><figcaption>Ring Spacing 18, Line Width 8.</figcaption></figure>
@@ -136,7 +136,7 @@ nav.toc ol { margin: .3em 0; columns: 2; column-gap: 2em; } nav.toc li { break-i
 <!-- ============================================================ -->
 <h2 id="center">7. Moving the center</h2>
 <p>Drag on the picture to move the center, and watch the new rings start from where you are while the old ones keep growing from where they were. Image &gt; Origin Center (<kbd>⌘−</kbd>) brings it back; Image &gt; Origin Random (<kbd>⇧⌘=</kbd>) lets it wander on its own.</p>
-<p><b>Skew Radius</b> (<kbd>P</kbd>) shifts each new ring's center a little further, which bends the rings into a tunnel; <b>Skew Angle</b> (<kbd>[</kbd>) sets which way. Keep Skew Radius small: 0.1 to 0.3 is plenty.</p>
+<p><b>Skew Radius</b> (<kbd>U</kbd>) shifts each new ring's center a little further, which bends the rings into a tunnel; <b>Skew Angle</b> (<kbd>I</kbd>) sets which way. Keep Skew Radius small: 0.1 to 0.3 is plenty.</p>
 <figure><img src="tour/11-skew.jpg" alt="Rings drawn into an off-center tunnel"><figcaption>Skew Radius 0.15, Skew Angle 30.</figcaption></figure>
 
 <!-- ============================================================ -->
@@ -150,10 +150,10 @@ nav.toc ol { margin: .3em 0; columns: 2; column-gap: 2em; } nav.toc li { break-i
 <h2 id="color">9. Color</h2>
 <p>Each ring has a color, which drifts around the color wheel as rings are born.</p>
 <ul>
-<li><b>Color Speed</b> (<kbd>A</kbd>): how quickly the color drifts. At 0 every new ring is the same color.</li>
-<li><b>Lightness</b> (<kbd>J</kbd>) and <b>Saturation</b> (<kbd>G</kbd>): from black to white, and from grey to vivid.</li>
+<li><b>Color Speed</b> (<kbd>J</kbd>): how quickly the color drifts. At 0 every new ring is the same color.</li>
+<li><b>Lightness</b> and <b>Saturation</b> (<kbd>K</kbd>): from black to white, and from grey to vivid.</li>
 <li><b>Hue</b> (<kbd>H</kbd>, in the Master panel): shifts the colors around the wheel.</li>
-<li><b>Bk Hue</b> (<kbd>M</kbd>) and <b>Bk Lightness</b> (<kbd>,</kbd>): the background color. The background is black until you raise Bk Lightness.</li>
+<li><b>Bk Hue</b> and <b>Bk Lightness</b> (in Parameters): the background color. The background is black until you raise Bk Lightness.</li>
 <li>Image &gt; Rotate Hue (<kbd>⌘8</kbd>) turns the colors of every ring showing by a quarter turn, and Image &gt; Invert Color (<kbd>⌘7</kbd>) makes a color negative.</li>
 </ul>
 <figure><img src="tour/13-color.jpg" alt="Pentagons in rainbow bands on a dark blue background"><figcaption>Color Speed 4, Bk Hue 240, Bk Lightness 0.25.</figcaption></figure>
@@ -185,10 +185,10 @@ nav.toc ol { margin: .3em 0; columns: 2; column-gap: 2em; } nav.toc li { break-i
 <li><b>Speed</b> (<kbd>S</kbd>): everything faster or slower, oscillators included.</li>
 <li><b>Zoom</b> (<kbd>Z</kbd>, or a plain swipe over the picture): closer or further.</li>
 <li><b>Damping</b> (<kbd>D</kbd>): how smoothly the center and the zoom follow your moves. Low values glide; high values follow at once.</li>
-<li><b>Trail</b> (<kbd>X</kbd>): makes the rings lag behind the center as it moves, so they stream after it.</li>
-<li><b>Copies</b> (<kbd>V</kbd>) and <b>Spread</b> (<kbd>N</kbd>): draw several sets of rings, spread out from the center.</li>
-<li><b>Fade</b> (<kbd>F</kbd>): lets the oldest rings fade away instead of vanishing.</li>
-<li><b>Canvas</b> (<kbd>C</kbd>): how far past the window's edges the rings keep growing before they disappear.</li>
+<li><b>Trail</b> (<kbd>F</kbd>): makes the rings lag behind the center as it moves, so they stream after it.</li>
+<li><b>Copies</b> (<kbd>C</kbd>) and <b>Spread</b> (<kbd>X</kbd>): draw several sets of rings, spread out from the center.</li>
+<li><b>Fade</b> (<kbd>G</kbd>): lets the oldest rings fade away instead of vanishing.</li>
+<li><b>Canvas</b> (in Master): how far past the window's edges the rings keep growing before they disappear.</li>
 </ul>
 
 <!-- ============================================================ -->

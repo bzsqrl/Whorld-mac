@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture and its action keys (and Delete, Space, the arrows, Tab), Shift-Space, Delete, ?, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys (and Delete, Space, the arrows, Tab), Shift-Space, Delete, ~, the cheat sheet key (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -29,6 +29,8 @@ final class OutputKeys {
 	/// the cheat sheet's key went down here, so its repeats and key-up are taken too
 	private var sheetKeyTaken = false
 	private var heldCode: CGKeyCode = 0
+	/// a held action's key (Pitch Bend), until it's let go
+	private var actionHeldCode: CGKeyCode?
 	/// the held key's control, if the key is still down (a key-up can be
 	/// missed, e.g. released while a menu tracks: then ask the keyboard)
 	var heldTarget: KeyBinding? {
@@ -62,7 +64,10 @@ final class OutputKeys {
 		}
 		resign = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
 			object: nil, queue: .main) { [weak self] _ in
-			MainActor.assumeIsolated { self?.held = nil }	// its key-up goes to another app (the cheat sheet stays, hidden with the app)
+			MainActor.assumeIsolated {	// its key-up goes to another app (the cheat sheet stays, hidden with the app)
+				self?.held = nil
+				self?.endHeldAction()
+			}
 		}
 	}
 
@@ -146,9 +151,22 @@ final class OutputKeys {
 		}
 	}
 
+	/// a held action ends (Pitch Bend's key let go)
+	private func endHeldAction() {
+		guard actionHeldCode != nil else { return }
+		actionHeldCode = nil
+		TapTempoFeed.shared.endBend()
+	}
+
 	/// true: the key event is this feature's (not passed on)
 	func takes(key: String?, code: CGKeyCode, up: Bool, modifiers: UInt, isRepeat: Bool = false) -> Bool {
 		guard let key else { return false }
+		// a held action's key (Pitch Bend): its repeats taken, whatever the
+		// modifiers, and its release ends it, wherever the pointer is
+		if code == actionHeldCode {
+			if up { endHeldAction() }
+			return true
+		}
 		// Shift-Space: Pause, anywhere, and plain Space with the pointer over
 		// the picture (under the action keys' switch), as Shift-Delete and
 		// Delete clear (the user's choice, 2026-12-10; plain Space anywhere
@@ -226,18 +244,19 @@ final class OutputKeys {
 			if !isRepeat { AppModel.shared.clear() }
 			return true
 		}
-		// ? (Shift-/): View > Show Info Overlay (the user's choice,
-		// 2026-12-09; ⌥⌘` before), anywhere but in a dialog or while the Key
-		// Map waits for a key. Held, it toggles once. Text being edited
-		// still gets its ?, which the menu would otherwise take. Taken
-		// before the Key Map's holds, so / (Bk Alpha) held with Shift
-		// already down is this instead: press / first, then Shift.
-		if !up, key == "/", modifiers == NSEvent.ModifierFlags.shift.rawValue {
+		// ~ (Shift and the key left of 1, the cheat sheet's): View > Show
+		// Info Overlay (the user's choice, 2026-12-17, kept apart from the
+		// action keys, as it shows over the picture; ? before, from
+		// 2026-12-09), anywhere but in a dialog or while the Key Map waits
+		// for a key. Held, it toggles once. Text being edited still gets
+		// its character, which the menu would otherwise take.
+		if KeyCheatSheet.keyCodes.contains(code), modifiers == NSEvent.ModifierFlags.shift.rawValue, KeyMap.shared.capturing == nil {
+			if up { return false }
 			if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
-				text.insertText("?", replacementRange: text.selectedRange())
+				if let c = NSApp.currentEvent?.characters { text.insertText(c, replacementRange: text.selectedRange()) }
 				return true
 			}
-			guard NSApp.modalWindow == nil, KeyMap.shared.capturing == nil else { return false }
+			guard NSApp.modalWindow == nil else { return false }
 			if !isRepeat { AppModel.shared.showInfoOverlay.toggle() }
 			return true
 		}
@@ -294,12 +313,20 @@ final class OutputKeys {
 		// an action key (KeyAction; the user's design, 2026-12-09): on the
 		// press, once (its repeats taken, doing nothing), plain, or with
 		// Shift where the action has a second (Origin Center's Park); over
-		// the picture only, and not the numeric keypad's digits, left free
+		// the picture only, and not the numeric keypad's digits, left free.
+		// Tempo Up and Down repeat while held; Pitch Bend lasts until its
+		// key is let go (2026-12-17).
 		if let a = KeyMap.shared.action(for: key), !Self.keypadCodes.contains(code), Self.takesActionKeys() {
 			let shift = NSEvent.ModifierFlags.shift.rawValue
 			let fire: KeyAction? = modifiers == 0 ? a : modifiers == shift ? a.shifted : nil
 			if let fire {
-				if !isRepeat { fire.perform(AppModel.shared) }
+				if fire.isHeld {	// until the key's let go (above)
+					endHeldAction()
+					actionHeldCode = code
+					fire.perform(AppModel.shared)
+				} else if !isRepeat || fire.repeats {
+					fire.perform(AppModel.shared)
+				}
 				return true
 			}
 		}

@@ -28,6 +28,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Follow the Music (Beat_bFollowMusic, on by default): the beat Whorld hears
 /// sets the Tempo; off (Manual), it's ignored. Link sets it either way.
 @property (nonatomic) BOOL followsMusic;
+/// Pitch Bend (the user's design, 2026-12-17): while not 1, the beat runs
+/// at the Tempo times this (1.04: 4% faster), leaving the Tempo as it is,
+/// so letting go leaves the beat earlier or later. Only while the clock
+/// drives the beat (the Key Map's Pitch Bend keys check drivesBeat).
+@property (nonatomic) double bend;
 /// The music or Link sets the Tempo now (on the last frame)
 @property (readonly) BOOL following;
 @property (class, readonly) double minTempo, maxTempo;

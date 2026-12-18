@@ -230,9 +230,12 @@ private struct ModTopBar: View {
 }
 
 /// The Tempo's row: its BPM (typed; in the accent colour while the music or
-/// Link sets it), Tap, and Follow the Music
+/// Link sets it), Tap, Follow the Music, and the Key Map's Tempo Up and
+/// Down step and Pitch Bend amount
 private struct TempoRow: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
+	@AppStorage(TapTempoFeed.stepKey) private var step = 1.0
+	@AppStorage(TapTempoFeed.bendKey) private var bend = 4.0
 	@State private var text = ""
 	@FocusState private var focused: Bool
 
@@ -260,6 +263,16 @@ private struct TempoRow: View {
 				.fixedSize()
 				.midiLearnable("FollowMusic")	// MIDI Learn mode
 				.hoverTip("On, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours. Ableton Link sets it either way. Audio > Follow the Music, OSC /w/tempo/follow.")
+			Picker("Step", selection: $step) {
+				ForEach(TapTempoFeed.steps, id: \.self) { Text("\($0.formatted()) BPM").tag($0) }
+			}
+			.fixedSize()
+			.hoverTip("How far a press of Tempo Up or Tempo Down moves the Tempo (Key Map actions: ⇧, and ⇧. over the picture at first). Held, they repeat. Manual from then on.")
+			Picker("Bend", selection: $bend) {
+				ForEach(TapTempoFeed.bends, id: \.self) { Text("\($0.formatted())%").tag($0) }
+			}
+			.fixedSize()
+			.hoverTip("How much faster or slower the beat runs while a Pitch Bend key is held (Key Map actions: , and . over the picture at first), to line Whorld's beat up with music it isn't following. Letting go leaves the Tempo as it was, and the beat earlier or later. Only with a Manual Tempo, or Follow the Music hearing no beat.")
 		}
 	}
 

@@ -1187,6 +1187,61 @@ private struct LayoutMenuButton: View {
 		poll()
 		StripFeed.shared.setReadout(on ? "Follow the Music  On" : "Follow the Music  Off: Manual")
 	}
+
+	// Tempo Up and Down, and Pitch Bend (Key Map actions; the user's design,
+	// 2026-12-17): their amounts are settings, chosen in the Modulation
+	// window's Tempo row
+	static let stepKey = "Beat_fTempoStep", bendKey = "Beat_fPitchBend"
+	static let steps: [Double] = [0.1, 0.5, 1, 2, 5]
+	static let bends: [Double] = [2, 4, 8]
+	/// BPM a press of Tempo Up or Down moves the Tempo
+	static var step: Double {
+		let v = UserDefaults.standard.double(forKey: stepKey)
+		return v > 0 ? v : 1
+	}
+	/// percent faster or slower while a Pitch Bend key is held
+	static var bendPercent: Double {
+		let v = UserDefaults.standard.double(forKey: bendKey)
+		return v > 0 ? v : 4
+	}
+
+	/// Tempo Up (1) or Down (-1) by the step: Manual from then on, as
+	/// typing it is; nothing while Ableton Link sets the Tempo
+	func step(_ dir: Int) {
+		if WHLink.shared.drivesBeat {
+			StripFeed.shared.setReadout("Tempo  Ableton Link sets it")
+			return
+		}
+		set(((WHBeatClock.shared.tempo + Double(dir) * Self.step) * 100).rounded() / 100)
+	}
+
+	/// the Pitch Bend key held: -1, 1, or 0
+	private(set) var bending = 0
+
+	/// A Pitch Bend key pressed: the beat runs faster (1) or slower (-1)
+	/// until it's let go, the Tempo unchanged. Only while Whorld's own
+	/// clock drives the beat: following the music, the beat tracker sets
+	/// where the beat is (Beat Back and Forward and Half Beat correct it),
+	/// and with Link a bend would move the other apps too.
+	func startBend(_ dir: Int) {
+		let c = WHBeatClock.shared
+		guard c.drivesBeat else {
+			StripFeed.shared.setReadout(WHLink.shared.drivesBeat ? "Pitch Bend  Off: Ableton Link sets the beat"
+				: "Pitch Bend  Off: following the music")
+			return
+		}
+		bending = dir
+		c.bend = 1 + Double(dir) * Self.bendPercent / 100
+		StripFeed.shared.setReadout(String(format: "Pitch Bend  %@%g%%", dir > 0 ? "+" : "−", Self.bendPercent))
+	}
+
+	/// the Pitch Bend key let go (or the app left while it was held)
+	func endBend() {
+		guard bending != 0 else { return }
+		bending = 0
+		WHBeatClock.shared.bend = 1
+		show()
+	}
 }
 
 /// The Tempo in the Perform Bar (the user's requests, 2026-12-17): its

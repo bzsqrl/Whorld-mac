@@ -25,6 +25,7 @@ static const size_t kTapsKept = 8;
 @implementation WHBeatClock {
 	std::mutex	_mutex;
 	double	_tempo;			// BPM
+	double	_bend;			// Pitch Bend: the beat runs at _tempo * _bend
 	double	_baseBeat;		// the running beat at _baseTime
 	double	_baseTime;		// CACurrentMediaTime
 	double	_one;			// where the one is in the running beat
@@ -53,6 +54,7 @@ static const size_t kTapsKept = 8;
 		_tempo = t >= kMinTempo && t <= kMaxTempo ? t : kDefaultTempo;
 		_baseTime = CACurrentMediaTime();
 		_baseBeat = 0;
+		_bend = 1;
 		_one = 0;	// 1.1 at launch
 		_moves = 0;
 		_driving = false;
@@ -64,7 +66,22 @@ static const size_t kTapsKept = 8;
 }
 
 // the running beat at time t (mutex held)
-- (double)beatAt:(double)t { return _baseBeat + (t - _baseTime) * _tempo / 60; }
+- (double)beatAt:(double)t { return _baseBeat + (t - _baseTime) * _tempo * _bend / 60; }
+
+- (double)bend
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	return _bend;
+}
+
+- (void)setBend:(double)bend
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	double	now = CACurrentMediaTime();
+	_baseBeat = [self beatAt:now];	// the beat goes on from where it is, at the new rate
+	_baseTime = now;
+	_bend = std::min(std::max(bend, 0.5), 2.0);
+}
 
 - (double)tempo
 {
@@ -144,7 +161,7 @@ static const size_t kTapsKept = 8;
 {
 	std::lock_guard<std::mutex>	lock(_mutex);
 	double	fBeat = [self beatAt:CACurrentMediaTime()];
-	double	fSince = (fBeat - std::floor(fBeat)) * 60 / _tempo;	// seconds since the last beat
+	double	fSince = (fBeat - std::floor(fBeat)) * 60 / (_tempo * _bend);	// seconds since the last beat
 	// as Link's and the tracker's: the next beat, or the last within 100 ms
 	_one = fSince < whorld::BeatTracker::kMarkGraceSeconds ? std::floor(fBeat) : std::ceil(fBeat);
 }
@@ -219,7 +236,7 @@ static const size_t kTapsKept = 8;
 	}
 	sources.bBeat = true;
 	sources.fBeatPos = [self beatAt:now] - _one;
-	sources.fTempo = _tempo;
+	sources.fTempo = _tempo * _bend;	// as the beat runs, bent or not
 	sources.nBeatMoves = _moves + 0x40000000u;	// apart from the tracker's and Link's: a change of driver is a move too
 	return true;
 }
