@@ -9,6 +9,7 @@
 
 #import "WHBeatClock.h"
 #import "WHLink.h"
+#import "WHAudioInput.h"
 #include "whorld/BeatTracker.h"
 #include <QuartzCore/QuartzCore.h>
 #include <atomic>
@@ -34,6 +35,12 @@ static const size_t kTapsKept = 8;
 	std::atomic<bool>	_driving;
 	std::atomic<bool>	_following;
 	std::atomic<bool>	_followsMusic;
+	// the beat found again after the Tempo carried on (2026-12-18): the
+	// tracker's count is moved on by _align beats to go on from the Tempo's;
+	// until it has (its moves count past _alignMoves), the beat read here is
+	// moved on by as much (render thread)
+	int64_t		_align;
+	uint32_t	_alignMoves;
 }
 
 + (WHBeatClock *)shared
@@ -61,6 +68,8 @@ static const size_t kTapsKept = 8;
 		_following = false;
 		id	f = [NSUserDefaults.standardUserDefaults objectForKey:kFollowKey];
 		_followsMusic = f ? [f boolValue] : true;
+		_align = 0;
+		_alignMoves = 0;
 	}
 	return self;
 }
@@ -210,11 +219,38 @@ static const size_t kTapsKept = 8;
 	bChanged |= _following.exchange(bFollow && bHeard) != (bFollow && bHeard);
 	std::lock_guard<std::mutex>	lock(_mutex);
 	double	now = CACurrentMediaTime();
+	if (!bHeard)
+		_align = 0;
 	if (bFollow) {
 		if (!bHeard) {	// Link, stopped (Start/Stop sync): no beat
 			if (bChanged)
 				[self changed];
 			return false;
+		}
+		// The beat heard again after the Tempo kept the beat alone (carried
+		// on through a break, or Manual before Follow the Music; the user's
+		// request, 2026-12-18): the tracker counts afresh as it finds the
+		// beat, so its beats are numbered to go on from the Tempo's count,
+		// to the nearest beat: the beat moves to the music's, the bars
+		// stay where they were (an earlier Reset to 1.1 holds). Not Link's
+		// count, which is the session's.
+		if (bChanged && !bLink) {
+			double	fCount = [self beatAt:now] - _one;
+			int64_t	k = std::llround(fCount - sources.fBeatPos);
+			_align = 0;
+			if (k != 0) {
+				_align = k;
+				_alignMoves = sources.nBeatMoves;
+				[[WHAudioInput shared] alignBeats:k];
+			}
+		}
+		if (bLink)
+			_align = 0;
+		else if (_align != 0) {
+			if (sources.nBeatMoves != _alignMoves)
+				_align = 0;	// the tracker's count has moved
+			else
+				sources.fBeatPos += static_cast<double>(_align);	// until it has
 		}
 		// the music or Link sets the Tempo; when they stop, it carries on
 		// at that tempo, in step, and keeps it (one number: the next taps

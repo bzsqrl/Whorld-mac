@@ -724,6 +724,40 @@ TEST(NudgesMoveTheCountAndHalfBeatTheBeat) {
 	CHECK_NEAR(bt.GetBeatPosition() - fAt, fBeats, 0.1);
 }
 
+TEST(AlignBeatsMovesTheCountFromTheLock) {
+	// the app's Tempo carried on through a break (2026-12-18): as the beat
+	// is found, before its first beat is counted, the count can be moved on
+	// to go on from the app's; unlocked, nothing; each is a move
+	std::vector<float>	a = Sine(440, 0.02, 30);
+	for (double t : Grid(124, 0.5, 29.5))
+		AddKick(a, static_cast<size_t>(t * 48000), 0.7);
+	AudioAnalyzer	an;
+	an.Reset(48000);
+	const BeatTracker&	bt = an.GetBeatTracker();
+	size_t	i = 0;
+	an.AlignBeats(9);	// unlocked: nothing
+	CHECK_EQ(an.GetSources().nBeatMoves, 0u);
+	for (; i + 512 <= a.size() && !bt.IsLocked(); i += 512)
+		an.Process(&a[i], 512);
+	CHECK(bt.IsLocked());
+	double	fPos = bt.GetBeatPosition();	// just locked: -1 and the phase, no beat counted yet
+	CHECK(fPos < 0.5);
+	uint32_t	nMoves = an.GetSources().nBeatMoves;
+	an.AlignBeats(65);
+	an.Process(&a[i], 512);
+	i += 512;
+	const double	kHop = 512 / 48000.0 * 124 / 60;
+	CHECK_NEAR(bt.GetBeatPosition() - fPos, 65 + kHop, 0.02);
+	CHECK_EQ(an.GetSources().nBeatMoves, nMoves + 1);
+	// and it counts on from there with the music
+	double	fAt = bt.GetBeatPosition();
+	size_t	iAt = i;
+	for (; i + 512 <= a.size() && i < iAt + 48000 * 4; i += 512)
+		an.Process(&a[i], 512);
+	CHECK_NEAR(bt.GetBeatPosition() - fAt, (i - iAt) / 48000.0 * 124 / 60, 0.1);
+	CHECK(bt.GetBeatInBar() >= 0);
+}
+
 TEST(ResetBarsKeepsTheBeat) {
 	// the nearest bar becomes bar 1 of the phrase; the beat within the bar
 	// stays (Mark Downbeat would move it)

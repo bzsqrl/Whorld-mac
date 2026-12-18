@@ -76,6 +76,7 @@ public:
 	void	MarkDownbeat() { m_beat.MarkDownbeat(); }
 	void	ResetBars() { m_beat.ResetBars(); }	// Mac addition
 	void	NudgeBeats(int nBeats) { m_beat.NudgeBeats(nBeats); }	// Mac additions
+	void	AlignBeats(int64_t nBeats) { m_beat.AlignBeats(nBeats); }
 	void	ShiftHalfBeat() { m_beat.ShiftHalfBeat(); }
 	void	ShiftHalfBeats(int nHalves) { m_beat.ShiftHalfBeats(nHalves); }
 	size_t	GetWindowSize() const { return m_nWindow; }

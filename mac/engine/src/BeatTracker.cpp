@@ -112,6 +112,20 @@ void BeatTracker::NudgeBeats(int nBeats)
 	m_nMoves++;
 }
 
+void BeatTracker::AlignBeats(int64_t nBeats)
+{
+	if (!m_bLocked || nBeats == 0)
+		return;
+	// -1 (locked, no beat counted yet) moves too: the first beat counted is
+	// then nBeats, not 0. Kept 0 or more past the first, as NudgeBeats
+	const int64_t	kPhrases = 128 * 15;
+	bool	bNone = m_iBeat < 0;
+	m_iBeat += nBeats;
+	if (m_iBeat < (bNone ? -1 : 0))
+		m_iBeat += kPhrases * ((-m_iBeat + kPhrases - 1) / kPhrases);
+	m_nMoves++;
+}
+
 void BeatTracker::ShiftHalfBeat()
 {
 	// a toggle: half a beat later (back), or back again (forward)

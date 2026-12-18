@@ -284,9 +284,23 @@ void WhorldEngine::UpdateOrigin()
 		if (m_mod.bBeat) {
 			double	fBeats = GetOriginBeats();
 			if (fBeats > 0) {
+				// A jump only as the beat moves on into a new span (the
+				// user's report, 2026-12-18: the count going back, as the
+				// tracker found the beat again and counted from 0, jumped
+				// off the beat, then again on it). Back by more than half a
+				// beat (Beat Back, Reset to 1.1, a new count): the span is
+				// taken up again without a jump, so the next span's start
+				// jumps on the beat; back less (the tracker's small
+				// corrections) is ignored, so the span's start doesn't jump twice.
 				int64_t	iSpan = static_cast<int64_t>(std::floor(m_mod.fBeatPos / fBeats));
-				bool	bJump = m_bOriginSpanKnown && iSpan != m_iOriginSpan;
-				m_iOriginSpan = iSpan;
+				bool	bJump = false;
+				if (!m_bOriginSpanKnown)
+					m_iOriginSpan = iSpan;
+				else if (iSpan > m_iOriginSpan) {
+					bJump = true;
+					m_iOriginSpan = iSpan;
+				} else if (iSpan < m_iOriginSpan && m_mod.fBeatPos < static_cast<double>(m_iOriginSpan) * fBeats - 0.5)
+					m_iOriginSpan = iSpan;
 				m_bOriginSpanKnown = true;
 				if (bJump) {
 					double	fRandY = RandDouble();	// y first, as below

@@ -78,6 +78,13 @@ public:
 	// 2026-11-19): the count moved half a beat each, as NudgeBeats moves it
 	// by beats; back is ShiftHalfBeat's half a beat later, two steps a beat
 	void	ShiftHalfBeats(int nHalves);
+	// The count moved by whole beats, as NudgeBeats, but also just after
+	// locking, before the first beat is counted (the user's request,
+	// 2026-12-18): when the beat is found again after the app's Tempo
+	// carried on without it, the app numbers the beats to go on from its
+	// count, so the bars stay in step through a break (WHBeatClock).
+	// Unlocked, nothing.
+	void	AlignBeats(int64_t nBeats);
 	uint32_t	GetMoves() const { return m_nMoves; }
 	int		GetBeatInBar() const;	// 0 to 3, the beat just counted (-1 before any)
 	// beats since the one, continuous (as the beats are shifted), while locked

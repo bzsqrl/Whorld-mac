@@ -675,6 +675,50 @@ TEST(RandomOriginUsesMsvcSequence) {
 	CHECK_NEAR(org.y, 0.5 + (fY - 0.5) * fDamp, 1e-12);
 }
 
+// Mac (2026-12-18): on the app's beat, Origin Random jumps only as the beat
+// moves on into a new span; a small step back is ignored (no second jump at
+// the span's start), a large one (a new count) jumps on the next span, not at once
+TEST(RandomOriginOnTheBeatJumpsOnlyForward) {
+	auto	eng = MakeEngine(800, 600);
+	Patch	p = DefaultPatch();
+	p.m_master.fDamping = 1;	// the origin at its target at once
+	p.m_fOriginBeats = 4;	// a bar
+	eng->OnSetPatch(p);
+	Patch::VARIANT_PROP	prop;
+	prop.llVal = 0;
+	prop.intVal = Patch::OM_RANDOM;
+	eng->OnSetMainProp(Patch::MAIN_OrgMotion, prop);
+	int	nJumps = 0;
+	DPoint	last = eng->GetOrigin();
+	auto	at = [&](double fPos) {
+		ModOutput	mod;
+		mod.bBeat = true;
+		mod.fBeatPos = fPos;
+		mod.fTempo = 120;
+		eng->SetModulation(mod);
+		RunFrames(*eng, 1);
+		DPoint	o = eng->GetOrigin();
+		if (o.x != last.x || o.y != last.y)
+			nJumps++;
+		last = o;
+	};
+	at(2.5);	// the first frame: the span taken up, no jump
+	CHECK_EQ(nJumps, 0);
+	at(3.9);
+	CHECK_EQ(nJumps, 0);
+	at(4.01);	// bar 2
+	CHECK_EQ(nJumps, 1);
+	at(3.995);	// a tracker's small correction, back over the bar line
+	at(4.02);
+	CHECK_EQ(nJumps, 1);	// not twice
+	at(9);	// on past bar 3 (a nudge): a jump
+	CHECK_EQ(nJumps, 2);
+	at(-0.8);	// a new count: no jump now
+	CHECK_EQ(nJumps, 2);
+	at(0.01);	// its 1.1: a jump on the beat
+	CHECK_EQ(nJumps, 3);
+}
+
 TEST(OriginAndZoomCommands) {
 	auto	eng = MakeEngine(800, 600);
 	eng->OnSetOrigin(DPoint(0.75, 0.25), false);

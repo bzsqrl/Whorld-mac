@@ -655,6 +655,7 @@ NSString *RateText(double fRate)
 	std::atomic<bool>	_markDownbeat;
 	std::atomic<bool>	_resetBars;
 	std::atomic<int>	_nudgeBeats;	// beats to nudge, added up
+	std::atomic<int64_t>	_alignBeats;	// beats to align the count by, added up (WHBeatClock)
 	std::atomic<int>	_halfBeats;		// half-beat shifts asked for (toggles)
 	std::atomic<int>	_halfSteps;		// half beats back (-) or forward (+) asked for
 	// analysis thread → readers
@@ -763,6 +764,7 @@ NSString *RateText(double fRate)
 		_markDownbeat = false;
 		_resetBars = false;
 		_nudgeBeats = 0;
+		_alignBeats = 0;
 		_halfBeats = 0;
 		_halfSteps = 0;
 		_settingsChanged = true;
@@ -875,6 +877,8 @@ NSString *RateText(double fRate)
 			analyzer.ResetBars();
 		if (int n = _nudgeBeats.exchange(0))
 			analyzer.NudgeBeats(n);
+		if (int64_t n = _alignBeats.exchange(0))
+			analyzer.AlignBeats(n);
 		for (int n = _halfBeats.exchange(0); n > 0; n--)
 			analyzer.ShiftHalfBeat();
 		if (int n = _halfSteps.exchange(0))
@@ -938,6 +942,12 @@ NSString *RateText(double fRate)
 - (void)nudgeBeats:(NSInteger)beats
 {
 	_nudgeBeats += static_cast<int>(beats);
+	dispatch_semaphore_signal(_sem);
+}
+
+- (void)alignBeats:(int64_t)beats
+{
+	_alignBeats += beats;
 	dispatch_semaphore_signal(_sem);
 }
 

@@ -101,6 +101,10 @@ typedef struct {
 - (void)resetBars;
 /// The count moved by whole beats, the beat kept (BeatTracker::NudgeBeats).
 - (void)nudgeBeats:(NSInteger)beats;
+/// The count moved by whole beats, even just after the beat is found
+/// (BeatTracker::AlignBeats): the Tempo's count, carried on through a break,
+/// continued (WHBeatClock). Any thread.
+- (void)alignBeats:(int64_t)beats;
 /// The beat itself half a beat later, or back (BeatTracker::ShiftHalfBeat).
 - (void)shiftHalfBeat;
 /// Half Beat Back (-1) or Forward (+1), as steps (BeatTracker::ShiftHalfBeats).
