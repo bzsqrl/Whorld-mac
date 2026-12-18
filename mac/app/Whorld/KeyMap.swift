@@ -300,7 +300,7 @@ struct KeyMapView: View {
 					Text(notice).font(.caption).foregroundStyle(palette.color("warning"))
 				}
 				// how the keys work is behind the ⓘ by the panel's title (PanelID.summary),
-				// clicking a key the Key cell's; Restore Defaults, Import and
+				// clicking a key the Key cell's; Import and
 				// Export are in File > Key Map (the user's request, 2026-11-18)
 				HStack {
 					Button {
@@ -323,6 +323,11 @@ struct KeyMapView: View {
 						.fixedSize()
 						.hoverTip("Show each control's key in Parameters, Master and Globals, or an empty box to click and give it one (also View > Show Key Map in Panels)")
 					Spacer()
+					// File > Key Map > Restore Defaults, here too (the user's
+					// request, 2026-12-17); Edit > Undo takes it back
+					Button("Restore Defaults") { map.restoreDefaults() }
+						.fixedSize()
+						.hoverTip("Replace these keys with the starting map (also File > Key Map > Restore Defaults). Edit > Undo brings yours back; File > Key Map > Export… keeps a copy.")
 				}
 			}
 			.padding(8)	// as the Playlist panel's foot
