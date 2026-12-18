@@ -181,17 +181,25 @@ extension AppModel {
 	}
 
 
-	/// A double-click on the swipe pad (the detached output's place) or the
-	/// windowed picture: the output docks or detaches. Its first click pressed the origin to the pointer;
-	/// that's undone, so docking doesn't move the picture.
-	func outputDoubleClick() {
+	/// A double-click on the windowed picture (docked or detached): full
+	/// screen, from where it is (the user's request, 2026-12-17; until then
+	/// it docked or detached the output); already full screen, nothing. On
+	/// the swipe pad (the detached output's place): the output docks (as a
+	/// double-click on the detached window's title bar, TitleBarClicks).
+	/// Its first click pressed the origin to the pointer; that's undone, so
+	/// the picture doesn't move.
+	func outputDoubleClick(pad: Bool = false) {
 		if let p = lastPress, ProcessInfo.processInfo.systemUptime - p.time < NSEvent.doubleClickInterval + 0.2 {
 			engine.setOriginMotion(p.motion)
 			engine.origin = p.origin
 			mainChanged()
 		}
 		lastPress = nil
-		toggleDetach()
+		if pad {
+			toggleDetach()
+		} else if !isFullScreen {
+			toggleFullScreen()
+		}
 	}
 
 	/// The mouse button went down or up on the picture (full screen, in the

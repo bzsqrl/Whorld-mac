@@ -163,7 +163,7 @@ final class SwipePadView: NSView {
 
 	override func mouseDown(with event: NSEvent) {
 		if event.clickCount == 2 {	// the output back in its place (AppModel.outputDoubleClick)
-			AppModel.shared.outputDoubleClick()
+			AppModel.shared.outputDoubleClick(pad: true)
 			return
 		}
 		report(event)
@@ -1874,8 +1874,9 @@ struct RenderView: NSViewRepresentable {
 		view.mouseButtonHandler = { down in
 			MainActor.assumeIsolated { AppModel.shared.outputMouse(down: down) }	// in order: no Task
 		}
-		view.doubleClickHandler = {	// docks or detaches the output (the user's request, 2026-11-20); the
-			// double-click's first press moved the origin: outputDoubleClick puts it back
+		view.doubleClickHandler = {	// full screen (the user's request, 2026-12-17; docked or detached
+			// the output from 2026-11-20); the double-click's first press moved the origin:
+			// outputDoubleClick puts it back
 			MainActor.assumeIsolated { AppModel.shared.outputDoubleClick() }
 		}
 		view.engine = engine
