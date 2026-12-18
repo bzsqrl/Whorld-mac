@@ -17,7 +17,56 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-17)
+## Where things stand (2026-12-18)
+
+- **Seven commits on 18 December, all pushed** (each with an entry on the
+  user's audit page). Checked in isolated copies (see "Testing without
+  touching the user's own Whorld") and, for the engine, by ctest (21 of
+  21). CI passed on 9780ab3; 83aab07's run was in progress at the time of
+  writing: check `gh run list -R bzsqrl/Whorld-mac -L 3`.
+  - **b5cc2dd:** a Restore Defaults button in the Key Map window.
+  - **0c5e897:** double-clicking the picture enters full screen (no longer
+    detaches); the detached window's title bar, double-clicked, docks it
+    again; in full screen a double-click does nothing new; the swipe pad
+    still detaches (`outputDoubleClick(pad:)` in `AppModel+Display.swift`).
+  - **d6b9b3b:** Clear on Patch Change (Image menu, and the Playlist's
+    launch-timing menu as "Clear When a Patch Plays"; key
+    `Playlist_bClearOnPatchChange`; a Key Map action): app-wide, a clean
+    cut (`clearForNewPatch()` in `WhorldApp.swift`).
+  - **9780ab3:** the Zoom swipe with no key held goes the same way as with
+    Zoom's key held: up zooms in.
+  - **963c06d:** Origin Rate is a menu after the Origin switch in the
+    Properties panel (`OriginRateMenu`, `PropertyChips.swift`), out of
+    Master; Master's Tempo slot shows nothing. Not on the Perform Bar's
+    Properties row: offered to the user as an option, not asked for yet.
+  - **6e5f4de:** Origin Random stays on the beat when the music comes
+    back. `UpdateOrigin` jumps only as the beat moves into a new span
+    (a small step back is ignored; a count that restarts resyncs without
+    a jump). When the beat is heard again after the Tempo carried on,
+    `WHBeatClock` numbers the tracker's beats to go on from its own count
+    (`BeatTracker::AlignBeats`, through `WHAudioInput alignBeats:`), so
+    bars and Reset to 1.1 hold. Measured with a kick that stopped and came
+    back shifted: one jump a bar on the music's beat. Seen in passing: the
+    tracker reads a steady 120 BPM kick as 119.875 (left as is).
+  - **83aab07: Beat Offset**, the user's design: one setting, −300 to
+    +300 ms (`Beat_fOffsetMs`, `WHBeatClock.offsetMs`; Offset in the
+    Modulation window's Tempo row), not in patches or modulation files.
+    Added to every row's Offset (`Modulator::SetBeatOffset`; hits only
+    late) and moving Origin Random, Auto Advance in beats and bars, Go on
+    the beat and the beat as the Perform Bar and meter show it
+    (`ShownBeat` in `AppModel+Cue.swift`, which reads the tracker's
+    `WHAudioReading.beatPos`). Not recordings, taps or Reset to 1.1. The
+    meter's Beat line ends "· −80 ms" while it isn't 0. Checked: engine
+    tests; in a copy at −100 ms, 120 BPM, the beat reached the engine 0.2
+    beat ahead. Not checked on screen: Go on the beat and the Perform
+    Bar's count with an offset (same function as the meter).
+- **The website needs updating** for these too: double-click for full
+  screen, Clear on Patch Change, the zoom direction, Origin Rate's new
+  place, Beat Offset. Help and its tips are updated.
+- **Next:** the user's testing; then rc.3 (release notes drafted for the
+  user's approval first).
+
+### Earlier (2026-12-17)
 
 - **One Tempo, committed and pushed** (f36f28b engine, cc101d6 app,
   17 December; CI passed on cc101d6). The user's design: the patch's
@@ -35,7 +84,7 @@ checked). Update the "Where things stand" section when you stop again.
     `SetKindOn`/`SetKindDepth`; `ModMap.audioOn`/`tempoOn` (the
     Modulation_v1 file, version 2; version 1's one switch and depth go to
     both). Menu: one Audio menu (the user's choice).
-  - **Origin Rate** (Master, in the patch's Tempo's place): Origin Random's
+  - **Origin Rate** (Master then; in Properties since 963c06d): Origin Random's
     jumps in beats, on the Tempo's beat. A new `.whp` line, `OriginBeats`,
     written only when set (the user approved the format change; Windows
     Whorld skips it, and the patch's own Tempo line stays as it was). A
@@ -134,7 +183,7 @@ checked). Update the "Where things stand" section when you stop again.
   run (811fd16) is the version bump in 4c2f7af. A rerun of f069806's
   cancelled jobs was started on 2026-12-10: check
   `gh run list -R bzsqrl/Whorld-mac -L 3` when back.
-- **Branch `main`, clean and pushed** (last code commit cc101d6, 2026-12-17;
+- **Branch `main`, clean and pushed** (last code commit 83aab07, 2026-12-18;
   the rc.2 version was 4c2f7af). CI
   (`.github/workflows/mac.yml`: engine-macos, engine-linux, app with the DMG)
   passed in full on 9345632, 95b9e8f, dd3f86d, 0b0b864, e535bfd, 65e52dc,
@@ -747,7 +796,10 @@ its settings (reading them is fine), never answer macOS permission prompts.
   `TapTempoButton` in `ContentView.swift`; the Tempo row in
   `Modulation.swift`; the two kinds in `ModRouting.swift` (`ModMap`) and
   the engine's `Modulation.{h,cpp}`; Origin Rate in `Patch.{h,cpp}`,
-  `WhorldEngine.cpp` (`UpdateOrigin`) and `OriginRateRow` (`Panels.swift`).
+  `WhorldEngine.cpp` (`UpdateOrigin`) and `OriginRateMenu`
+  (`PropertyChips.swift`); Beat Offset in `WHBeatClock` (`offsetMs`,
+  `WHBeatClockOffset`), `Modulation.{h,cpp}` (`SetBeatOffset`) and
+  `ShownBeat` (`AppModel+Cue.swift`).
 - Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
   `WHEngine.mm` (the steps, the half-second windows, the step-up
   prediction, ring trimming's place and the minimum frame rate; the cap
