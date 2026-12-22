@@ -264,6 +264,37 @@ void DrawScene(CGBitmapRenderer& rr, bool bMirror)
 }
 } // namespace
 
+// Automatic quality's override: as if the engine had asked for none
+TEST(AntialiasingNotAllowed) {
+	auto	Draw = [](CGBitmapRenderer& r, bool bAsk) {
+		r.BeginFrame();
+		r.SetAntialiasing(bAsk);
+		r.Clear(ColorF{0, 0, 0, 1});
+		PointF	tri[3] = {{3.3f, 2.1f}, {28.7f, 9.4f}, {11.2f, 29.6f}};
+		r.BeginPath();
+		r.AddFigure(tri, 2, false, true);
+		r.EndPath();
+		r.FillPath(ColorF{1, 1, 1, 1});
+		r.StrokePath(ColorF{1, 0, 0, 1}, 2);
+		r.EndFrame();
+	};
+	for (bool bDeferred : {false, true}) {
+		CGBitmapRenderer	a(32, 32), b(32, 32), c(32, 32);
+		for (CGBitmapRenderer* r : {&a, &b, &c})
+			r->SetDeferred(bDeferred);
+		b.SetAntialiasingAllowed(false);
+		Draw(a, false);
+		Draw(b, true);
+		Draw(c, true);
+		size_t	nBytes = a.GetStride() * 32;
+		CHECK(std::memcmp(a.GetPixels(), b.GetPixels(), nBytes) == 0);
+		CHECK(std::memcmp(a.GetPixels(), c.GetPixels(), nBytes) != 0);
+		b.SetAntialiasingAllowed(true);	// and back
+		Draw(b, true);
+		CHECK(std::memcmp(c.GetPixels(), b.GetPixels(), nBytes) == 0);
+	}
+}
+
 TEST(DeferredMatchesImmediate) {
 	for (bool bMirror : {false, true}) {
 		CGBitmapRenderer	a(121, 61), b(121, 61);	// odd sizes: shared center row and column

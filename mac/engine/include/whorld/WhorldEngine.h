@@ -101,6 +101,7 @@ public:
 	// snapshot or movie frame shows the rings it has.
 	void	SetRingCap(double fTarget, double fRatePerSecond);
 	double	GetRingCap() const { return m_fRingCap; }	// HUGE_VAL: none
+	bool	IsAntialiasing() const { return m_bAntialiasMode; }	// as frames are drawn now
 	int		GetRingLimit() const { return m_nMaxRings; }	// the Rings limit as applied (INT_MAX: none)
 	static const int	kTrimFadeRings = 16;
 	// Ring fade as last drawn, for tests (off unless enabled): each ring's

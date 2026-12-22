@@ -19,7 +19,6 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
-#include <utility>
 #include <vector>
 
 namespace whorld {
@@ -32,6 +31,7 @@ public:
 		bool	bTrim = true;		// ring trimming
 		int		nTrimOrder = 2;		// 0: before the render scale steps, 1: between them, 2: after
 		double	fMinFrameRate = 30;
+		bool	bAntialias = true;	// the patch is drawn antialiased
 	};
 	struct Load {	// since the last Judge
 		double	fCpuMs = 0;		// a frame's CPU work, without waits for the GPU
@@ -50,11 +50,16 @@ public:
 	int		GetLevel() const { return m_iLevel; }
 	float	GetTolerance() const { return m_fTol; }	// 0: the setting's
 	double	GetScale() const { return m_fScale; }	// times the setting's
+	bool	GetAntialiasOff() const { return m_bAaOff; }	// draw without antialiasing
 	double	GetCap() const { return m_fCap; }		// rings; HUGE_VAL: none
 	double	GetCapRate() const { return m_fCapRate; }	// rings a second
 
 private:
-	using Step = std::pair<float, double>;	// tolerance (0: the setting's), scale factor
+	struct Step {
+		float	fTol;	// 0: the setting's
+		double	fScale;	// times the setting's
+		bool	bAaOff;
+	};
 	struct Plan {	// a place on the way down
 		int		iLevel;
 		double	fKeep;	// rings
@@ -67,6 +72,7 @@ private:
 	double	m_fCapRate = 60;
 	float	m_fTol = 0;
 	double	m_fScale = 1;
+	bool	m_bAaOff = false;
 
 	double	m_fWindowStart = -1;
 	int		m_nRefreshes = 0, m_nMissed = 0;
@@ -79,16 +85,33 @@ private:
 	int		m_nLastRings = 0;
 	bool	m_bTryAll = false;	// a new patch: try everything as set, once
 
+	// What antialiasing costs differs a lot by patch, so while it's off, what
+	// the last antialiased step cost is remembered, and follows the patch as
+	// it gets lighter or heavier
+	double	m_fAaCost = 0;		// GPU ms a ring at that step; 0: not known
+	double	m_fAaSeen = 0;		// the cost a ring at m_iAaSeen, when last judged
+	int		m_iAaSeen = -1;
+	double	m_fAaWait;			// seconds before trying it anyway
+	double	m_fAaTryAt = 0;
+
+	// a step up tried though it isn't predicted to fit
+	bool	m_bProbed = false;	// the last step up was one
+	double	m_fProbeWait;		// seconds before another, once one failed
+	double	m_fProbeAt = 0;
+
 	// this Judge's settings, worked out
 	std::vector<Step>	m_aStep;
 	std::vector<double>	m_aCpuCost, m_aGpuCost;	// each step's, relative
 	bool	m_bTrim = true;
 	int		m_nMax = 0, m_iTrim = 0;
+	int		m_iLastAa = 0;	// the last step before antialiasing goes off
+	int		m_nAaOff = 0;	// steps after it
 	double	m_fFull = 0, m_fHalf = 0;	// rings: all, and trimming's first stop
 
 	void	Prepare(const Settings& set, const Load& load);
 	void	SetLevel(Plan& p, int iLevel) const;
 	bool	Down(Plan& p, double fTarget) const;
+	void	FollowAaCost(const Plan& at);
 	void	Changed(double fNow, double fRingsMoved);
 	void	StepDown(double fNow, const Plan& from, Plan to, bool bFast);
 	void	StepUp(double fNow, const Load& load, const Plan& at, double fBudget);

@@ -637,23 +637,23 @@ struct PreferencesView: View {
 			} header: {
 				Text("Quality")
 			} footer: {
-				Text("Trading detail for a smoother picture on heavy patches or a slower Mac. Automatic quality, which lowers it only while frames are missed, is View › Automatic Quality (⌘;). Exports always draw at full quality.").font(.caption).foregroundStyle(.secondary)
+				Text("Trading detail for a smoother picture on heavy patches or a slower Mac. Automatic quality, which lowers it only while frames are missed and as a late step turns antialiasing off, is View › Automatic Quality (⌘;). Exports always draw at full quality.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {
 				Toggle(isOn: $model.trimRings) {
-					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. No rings are trimmed while recording a movie, so movies have them all.")
+					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality and turning antialiasing off isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. No rings are trimmed while recording a movie, so movies have them all.")
 				}
 				Picker(selection: $model.trimOrder) {
 					Text("Before lowering resolution").tag(0)
 					Text("Between 75% and 50% resolution").tag(1)
-					Text("After lowering resolution to 50%").tag(2)
+					Text("After everything else").tag(2)
 				} label: {
-					InfoLabel("Trim rings", info: "When ring trimming comes among Automatic quality's steps (curves first, always). Trimming placed before a resolution step goes down to half the rings, then that step is taken, and trimming goes on only after the last step. Steps are undone in the reverse order.")
+					InfoLabel("Trim rings", info: "When ring trimming comes among Automatic quality's steps: curves, then 75% resolution, then 50%, then antialiasing off. Trimming placed before a resolution step goes down to half the rings, then that step is taken, and trimming goes on only after the last step. Steps are undone in the reverse order.")
 				}
 				.disabled(!model.trimRings)
 				Stepper(value: $model.minFrameRate, in: 10...60) {
-					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate, lowering no more than it should take. If the picture falls below this rate, it acts at once: every quality step, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
+					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate, lowering no more than it should take. If the picture falls below this rate, it acts at once: every quality step it should take, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
 				}
 			} header: {
 				Text("Automatic quality")

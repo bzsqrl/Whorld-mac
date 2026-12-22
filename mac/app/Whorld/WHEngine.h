@@ -604,7 +604,8 @@ typedef struct {
 @property (atomic) float curveTolerance;
 // Settings > Display > Automatic quality (Mac addition): when the live
 // view misses refreshes it steps down, curve quality toward Low first, then
-// render scale toward 50%; with headroom it steps back up, never past the
+// render scale toward 50%, then (2026-12-22) antialiasing off, at the
+// highest render scale that then keeps up; with headroom it steps back up, never past the
 // settings (curveTolerance, userRenderScale). The view multiplies its pixel
 // size by autoScaleFactor; autoQualityStatus says where it stands ("" at
 // the settings), for the frame rate line.
@@ -613,8 +614,9 @@ typedef struct {
 // automatic quality on, a patch still too heavy has its rings capped below
 // its Rings limit (WhorldEngine::SetRingCap: the outer rings fade out; never
 // saved), placed among the steps by trimOrder (0 before lowering render
-// scale, 1 between 75% and 50%, 2 after 50%). Below minFrameRate frames a
-// second, it acts at once: every step, and the cap as low as needed.
+// scale, 1 between 75% and 50%, 2 after every other step). Below minFrameRate frames a
+// second, it acts at once: the steps that should be needed, and the cap as
+// low as needed.
 @property (atomic) BOOL trimRings;
 @property (atomic) NSInteger trimOrder;
 @property (atomic) NSInteger minFrameRate;

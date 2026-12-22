@@ -735,7 +735,11 @@ What was learned, so it isn't measured again:
 ## Performance review and Automatic Quality (2026-12-21)
 
 - **Reviewed at 120 Hz full screen, M1 Max:** all 86 sample patches hold it
-  at full quality (boomer, the heaviest, 3.7 ms a frame); of 60 random
+  at full quality (boomer, the heaviest, 3.7 ms a frame). Those are the test
+  copies, all saved with antialiasing off: of the 25 shipped samples (20 have
+  it on), at the moments timed Neural leaves was just over (9.2 ms) and the
+  rest held it; at other moments (2026-12-22) cutouts takes 9.6 ms and vortex
+  up to 11. Of 60 random
   settings, 39 did, 11 more with the quality steps, 10 needed rings trimmed.
 - **Automatic Quality rewritten** (`AutoQuality`): goes straight to the first
   step predicted to fit (from the frame's cost; when frames are missed, the
@@ -753,10 +757,21 @@ What was learned, so it isn't measured again:
   (80 ms). Live: 1.1 GB, then 380 MB a few seconds after a light patch.
 - **A damaged patch's waveform number** no longer crashes the app
   (`GetWaveformName`); the number is kept, and drawn as no wave.
-- **Suggested, not decided by the user:** antialiasing off as a quality step
-  (1.6 to 11 times faster on the six heaviest random settings); keeping motion
-  at full speed when frames are missed (stepping the engine without drawing,
-  under 0.3 ms a step; not what Windows does).
+- **Antialiasing off is a late step** (2026-12-22, the user's decision after
+  seeing comparison pictures): only when 50% resolution isn't enough, at the
+  highest resolution that then keeps up, before rings are trimmed (unless the
+  trim order puts them earlier). The renderers do it
+  (`SetAntialiasingAllowed`), as with the curve tolerance; the patch, exports
+  and movies aren't touched. It can change a patch's look (Neural leaves'
+  faint line texture is made by antialiasing). At full resolution it costs
+  0.13 to 0.55 of antialiased, so it can be dearer than 50% antialiased;
+  what antialiasing last cost the patch is remembered, so it isn't retried in
+  vain (at most after 1, then 2, 4, 8 minutes). A GPU with little to do slows
+  its clock and reads about 55% busy however little it has, so when times are
+  that low one step up is tried although it isn't predicted to fit.
+- **Suggested, not decided by the user:** keeping motion at full speed when
+  frames are missed (stepping the engine without drawing, under 0.3 ms a
+  step; not what Windows does).
 - **Refreshes macOS skips** (2026-12-22; `SkipCounter.h`): their own line in
   the frame rate's pop-up only (the user's choice); Automatic Quality ignores
   them and the frame rate isn't orange for them. They (0 to 4 a second in the

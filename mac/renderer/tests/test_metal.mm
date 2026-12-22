@@ -498,6 +498,38 @@ TEST(CurveToleranceOnlyCoarsensCurves) {
 	}
 }
 
+// Automatic quality's antialiasing override: an antialiased patch drawn as
+// one saved without it, switched between frames of one renderer
+TEST(MetalAntialiasingNotAllowed) {
+	if (!MetalAvailable())
+		return;
+	std::string	err;
+	Patch	patch;
+	CHECK(patch.Read((fs::path(WHORLD_TESTDATA_DIR) / "patches" / "typhoon_cvx.whp").string(), &err));
+	WhorldEngine	eng;
+	eng.SetFrameRate(60);
+	eng.OnResize(SizeF{float(kSize.cx), float(kSize.cy)});
+	eng.OnSetPatch(patch);
+	NullRenderer	null;
+	for (int i = 0; i < 160; i++)
+		eng.Draw(null);
+	eng.OnSetPause(true);	// the same frame each draw
+	MetalRenderer	mr(kSize.cx, kSize.cy, 1, 0);
+	auto	Frame = [&](bool bAA, bool bAllowed) {
+		SetMainBool(eng, WhorldBase::MAIN_Antialiasing, bAA);
+		mr.SetAntialiasingAllowed(bAllowed);
+		mr.BeginFrame();
+		eng.Draw(mr);
+		mr.EndFrame();
+		mr.WaitUntilDone();
+		return MetalImage(mr);
+	};
+	ImageRGBA	on = Frame(true, true), off = Frame(false, true), forced = Frame(true, false), back = Frame(true, true);
+	CHECK_EQ(CompareImages(off, forced, 0).nMaxDiff, 0);
+	CHECK_EQ(CompareImages(on, back, 0).nMaxDiff, 0);
+	CHECK(CompareImages(on, off, 0).nMaxDiff > 0);
+}
+
 // Resize (2026-12-08: automatic quality's render scale steps made a new
 // renderer, a hitch of up to 94 ms): a renderer resized draws exactly what a
 // new one at that size does, smaller and back, aliased and antialiased,

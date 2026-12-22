@@ -61,6 +61,9 @@ public:
 	int		GetPixelHeight() const { return m_nHeight; }
 	double	GetScale() const { return m_fScale; }
 	SizeF	GetSizeDIPs() const;
+	// false: frames are drawn without antialiasing whatever the engine asks
+	// (Automatic quality), from the next BeginFrame
+	void	SetAntialiasingAllowed(bool bAllowed) { m_bAntialiasAllowed = bAllowed; }
 	void	SetTolerance(float fPixels) { m_fTolerance = fPixels > 0 ? fPixels : 0.1f; }	// curve flattening (Curve quality)
 
 	// Frame. EndFrame tessellates, encodes and commits; WaitUntilDone blocks
@@ -185,6 +188,7 @@ private:
 	size_t	m_iPathFig = 0;	// first figure of the current path
 	bool	m_bInFrame = false;
 	bool	m_bAntialias = true;
+	bool	m_bAntialiasAllowed = true;
 	bool	m_bAntialiasSet = false;	// first SetAntialiasing of the frame seen
 	bool	m_bMirrorPending = false;
 	bool	m_bXor = false;		// SetXorMode, for the ops that follow

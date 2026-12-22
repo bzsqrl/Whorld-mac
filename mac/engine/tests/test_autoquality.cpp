@@ -29,6 +29,7 @@ struct Sim {
 	int		nRate = 120;
 	double	fCpu = 1, fGpu = 1;	// ms a frame at full quality with all the rings
 	double	fScalePow = 1.8;	// the GPU's cost by render scale
+	double	fAaOff = 0.3;		// and without antialiasing
 	double	fCurveSave = 0;		// what coarse curves save the GPU
 	int		nRings = 100, nLimit = 100;
 	double	fNow = 0, fDone = 0, fCap = HUGE_VAL;
@@ -43,7 +44,8 @@ struct Sim {
 		double	r = Rings() / nRings;
 		double	fTol = aq.GetTolerance();
 		cpu = fCpu * r * (fTol >= 1 ? 0.7 : fTol > 0 ? 0.85 : 1);
-		gpu = fGpu * r * std::pow(aq.GetScale(), fScalePow) * (fTol >= 1 ? 1 - fCurveSave : 1);
+		gpu = fGpu * r * std::pow(aq.GetScale(), fScalePow) * (fTol >= 1 ? 1 - fCurveSave : 1)
+			* (set.bAntialias && aq.GetAntialiasOff() ? fAaOff : 1);
 		return std::max(cpu, gpu);
 	}
 	void	Run(double fSeconds) {
@@ -85,7 +87,7 @@ struct Sim {
 			}
 		}
 	}
-	bool	AsSet() const { return aq.GetLevel() == 0 && aq.GetCap() == HUGE_VAL && aq.GetScale() == 1 && aq.GetTolerance() == 0; }
+	bool	AsSet() const { return aq.GetLevel() == 0 && aq.GetCap() == HUGE_VAL && aq.GetScale() == 1 && aq.GetTolerance() == 0 && !aq.GetAntialiasOff(); }
 };
 }
 
@@ -138,8 +140,7 @@ TEST(ComesBackFast) {
 	s.fGpu = 60;
 	s.nRings = s.nLimit = 800;
 	s.Run(8);
-	CHECK(s.aq.GetLevel() == 4);
-	CHECK(s.aq.GetCap() < HUGE_VAL);
+	CHECK(s.aq.GetAntialiasOff());
 	s.aq.OnPatchChange();
 	s.fGpu = 1;
 	s.nRings = s.nLimit = 66;
@@ -152,7 +153,7 @@ TEST(ComesBackFast) {
 TEST(FairlyHeavyPatchAfterAHeavyOne) {
 	Sim	s;
 	s.bSlowClock = true;
-	s.fGpu = 200;
+	s.fGpu = 600;
 	s.nRings = s.nLimit = 400;
 	s.Run(8);
 	CHECK(s.aq.GetCap() < 100);
@@ -186,7 +187,7 @@ TEST(HeavyPatchAfterAHeavyOneTriesOnce) {
 // limit is above it
 TEST(CapThatKeepsNothingGoes) {
 	Sim	s;
-	s.fGpu = 60;
+	s.fGpu = 200;
 	s.nRings = s.nLimit = 800;
 	s.Run(8);
 	CHECK(s.aq.GetCap() < HUGE_VAL);
@@ -248,7 +249,7 @@ TEST(NoTrimmingWhenOff) {
 	s.set.bTrim = false;
 	s.fGpu = 100;
 	s.Run(10);
-	CHECK_EQ(s.aq.GetLevel(), 4);
+	CHECK_EQ(s.aq.GetLevel(), 7);
 	CHECK(s.aq.GetCap() == HUGE_VAL);
 }
 
@@ -264,7 +265,8 @@ TEST(FrameRateLimitIsntAShortfall) {
 TEST(SettingsAlreadyLow) {
 	Sim	s;
 	s.set.fCurveTol = 1;
-	s.set.fRenderScale = 0.5;	// no level left: rings only
+	s.set.fRenderScale = 0.5;
+	s.set.bAntialias = false;	// no level left: rings only
 	s.fGpu = 20;
 	s.nRings = s.nLimit = 500;
 	s.Run(6);
@@ -272,6 +274,128 @@ TEST(SettingsAlreadyLow) {
 	CHECK(s.aq.GetCap() < 500);
 	s.aq.Reset(s.fNow);
 	CHECK(s.AsSet());
+}
+
+// antialiasing goes off only when half resolution isn't enough, and before rings
+TEST(AntialiasingOffIsALateStep) {
+	for (double f : {9.0, 12.0, 16.0, 20.0}) {
+		Sim	s;
+		s.fGpu = f;
+		s.Run(20);
+		CHECK(!s.aq.GetAntialiasOff());
+		CHECK(s.aq.GetCap() == HUGE_VAL);
+	}
+	Sim	s;
+	s.fGpu = 34;	// 9.8 at 50%
+	s.fAaOff = 0.2;	// 6.8 at 100%
+	s.Run(10);
+	CHECK(s.aq.GetAntialiasOff());
+	CHECK_EQ(s.aq.GetScale(), 1.0);
+	CHECK(s.aq.GetCap() == HUGE_VAL);
+	s.fAaOff = 0.5;	// 17 at 100%, dearer than 50% antialiased; 10.1 at 75%, 4.9 at 50%
+	s.aq.OnPatchChange();
+	s.Run(10);
+	CHECK(s.aq.GetAntialiasOff());
+	CHECK_EQ(s.aq.GetScale(), 0.5);
+	CHECK(s.aq.GetCap() == HUGE_VAL);
+}
+
+// what antialiasing cost is remembered: it isn't tried again and again on a
+// patch that runs easily without it, and comes back once it's light enough
+TEST(AntialiasingIsntRetriedInVain) {
+	for (bool bSlow : {false, true}) {
+		for (double fAaOff : {0.1, 0.13, 0.2, 0.3, 0.4, 0.55}) {
+			for (double f : {31.0, 40.0, 60.0}) {
+				Sim	s;
+				s.bSlowClock = bSlow;
+				s.fGpu = f;
+				s.fAaOff = fAaOff;
+				s.Run(20);
+				CHECK(s.aq.GetAntialiasOff());
+				s.nChanges = 0;
+				s.Run(300);
+				if (s.nChanges > 12 || s.nMissedAll > 720) std::printf("slow %d off %g gpu %g: %d changes, %d missed\n", bSlow, fAaOff, f, s.nChanges, s.nMissedAll);
+				CHECK(s.nChanges <= 12);
+				CHECK(s.nMissedAll <= 36000 * 0.02);
+				s.fGpu = 6;	// the same patch, lighter
+				s.Run(bSlow ? 500 : 60);
+				if (!s.AsSet()) std::printf("slow %d off %g gpu %g: left at level %d\n", bSlow, fAaOff, f, s.aq.GetLevel());
+				CHECK(s.AsSet());
+			}
+		}
+	}
+}
+
+// a slowed GPU clock doesn't leave it at half resolution as well, when full
+// resolution keeps up without antialiasing
+TEST(AntialiasingOffFindsTheBestResolution) {
+	for (bool bSlow : {false, true}) {
+		Sim	s;
+		s.bSlowClock = bSlow;
+		s.fGpu = 40;
+		s.fAaOff = 0.13;
+		s.nRings = s.nLimit = 400;
+		s.Run(30);
+		CHECK(s.aq.GetAntialiasOff());
+		CHECK_EQ(s.aq.GetScale(), 1.0);
+	}
+}
+
+// a light patch whose rings take long to build up gets its antialiasing back
+// soon after a heavy one
+TEST(AntialiasingComesBackWhileRingsBuildUp) {
+	Sim	s;
+	s.bSlowClock = true;
+	s.fGpu = 60;
+	s.nRings = s.nLimit = 400;
+	s.Run(10);
+	CHECK(s.aq.GetAntialiasOff());
+	s.aq.OnPatchChange();
+	s.fGpu = 1;
+	s.nLimit = 2000;
+	for (int i = 0; i < 6; i++) {	// 3 seconds
+		s.nRings += 45;
+		s.Run(0.5);
+	}
+	CHECK(!s.aq.GetAntialiasOff());
+}
+
+// just below the minimum frame rate: antialiasing stays when half
+// resolution should do
+TEST(BelowTheMinimumKeepsAntialiasing) {
+	Sim	s;
+	s.set.fMinFrameRate = 60;
+	s.fGpu = 19;
+	s.Run(1);
+	CHECK(!s.aq.GetAntialiasOff());
+	CHECK(s.aq.GetScale() < 1);
+}
+
+// antialiasing switched off by the user meanwhile: the same resolution
+TEST(AntialiasingSwitchedOffWhileLowered) {
+	Sim	s;
+	s.fGpu = 34;
+	s.fAaOff = 0.2;
+	s.Run(10);
+	CHECK(s.aq.GetAntialiasOff());
+	double	fScale = s.aq.GetScale();
+	s.set.bAntialias = false;
+	s.fGpu *= s.fAaOff;
+	s.nChanges = 0;
+	s.Run(1);
+	CHECK(!s.aq.GetAntialiasOff());
+	CHECK_EQ(s.aq.GetScale(), fScale);
+}
+
+TEST(TrimmingBetweenResolutionsComesBeforeAntialiasing) {
+	Sim	s;
+	s.set.nTrimOrder = 1;
+	s.fGpu = 20;
+	s.nRings = s.nLimit = 800;
+	s.Run(6);
+	CHECK_EQ(s.aq.GetScale(), 0.75);
+	CHECK(s.aq.GetCap() < 800);
+	CHECK(!s.aq.GetAntialiasOff());
 }
 
 int main() { return RunAllTests(); }

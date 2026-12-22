@@ -663,6 +663,8 @@ public:
 	double	_xHueOut, _xHueFreq;
 	double	_xMasterAmp[whorld::WhorldBase::MASTER_COUNT], _xGlobalAmp[whorld::WhorldBase::PARAM_COUNT], _xHueAmp;	// with modulation
 	std::atomic<double>	_aqScale;	// times the view's pixel size
+	std::atomic<bool>	_aqAaOff;	// antialiasing lowered to off
+	std::atomic<bool>	_aqAntialias;	// the patch has it on
 	// ring trimming (2026-12-08): the cap the engine eases toward (HUGE_VAL:
 	// none) and how fast, set on the presenter thread; the rings, limit and
 	// cap as last drawn, from the render thread
@@ -737,6 +739,8 @@ public:
 		_aqCpuSum = 0;
 		_aqTolerance = 0;
 		_aqScale = 1;
+		_aqAaOff = false;
+		_aqAntialias = true;
 		_aqCapTarget = HUGE_VAL;
 		_aqCapRate = 60;
 		_aqCapDrawn = HUGE_VAL;
@@ -2999,6 +3003,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			// the retain keeps the surface out of the pool.
 			_metal->SetTargetSurface(image);
 			_metal->SetTolerance([self effectiveCurveTolerance]);
+			_metal->SetAntialiasingAllowed(!_aqAaOff);
 			_metal->BeginFrame();
 			_engine->Draw(*_metal);
 			[self drawBlackout:*_metal width:float(w / scale) height:float(h / scale)];
@@ -3030,6 +3035,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			}
 			IOSurfaceLock(image, 0, nullptr);
 			pSurf->renderer->SetTolerance([self effectiveCurveTolerance]);
+			pSurf->renderer->SetAntialiasingAllowed(!_aqAaOff);
 			pSurf->renderer->BeginFrame();
 			_engine->Draw(*pSurf->renderer);
 			[self drawBlackout:*pSurf->renderer width:float(w / scale) height:float(h / scale)];
@@ -3041,6 +3047,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		size_t	nRings = _engine->GetRingCount();
 		_aqRings = int(nRings);	// for ring trimming
 		_aqRingLimit = _engine->GetRingLimit();
+		_aqAntialias = _engine->IsAntialiasing();
 		_aqCapDrawn = _engine->GetRingCap();
 		whorld::DPoint	ptOrigin = _engine->GetOrigin();
 		bool	bModShown = _engine->IsModulationActive();
@@ -3251,6 +3258,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	if (bMetal) {
 		_syphonMetal->SetTargetSurface(image);
 		_syphonMetal->SetTolerance([self effectiveCurveTolerance]);
+		_syphonMetal->SetAntialiasingAllowed(!_aqAaOff);
 		_syphonMetal->BeginFrame();
 		_engine->DrawAtSize(*_syphonMetal, szTarget);
 		[self drawBlackout:*_syphonMetal width:szTarget.width height:szTarget.height];
@@ -3275,6 +3283,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		}
 		IOSurfaceLock(image, 0, nullptr);
 		pSurf->renderer->SetTolerance([self effectiveCurveTolerance]);
+		pSurf->renderer->SetAntialiasingAllowed(!_aqAaOff);
 		pSurf->renderer->BeginFrame();
 		_engine->DrawAtSize(*pSurf->renderer, szTarget);
 		[self drawBlackout:*pSurf->renderer width:szTarget.width height:szTarget.height];
@@ -3620,15 +3629,18 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	double	fScale = _aqScale;
 	double	fCap = _aqCapDrawn;
 	bool	bTrim = fCap < HUGE_VAL;
-	if (!(fTol > 0) && fScale >= 1 && !bTrim)
+	bool	bAaOff = _aqAaOff && _aqAntialias;
+	if (!(fTol > 0) && fScale >= 1 && !bAaOff && !bTrim)
 		return @"auto: as set";
 	NSString	*s = fTol > 0 ? [NSString stringWithFormat:@"auto: curves %.1f px", fTol] : @"auto:";
 	if (fScale < 1)
 		s = [s stringByAppendingFormat:@"%@ scale %.0f%%", fTol > 0 ? @"," : @"", self.userRenderScale * fScale * 100];
+	if (bAaOff)
+		s = [s stringByAppendingFormat:@"%@ antialiasing off", (fTol > 0 || fScale < 1) ? @"," : @""];
 	if (bTrim) {	// ring trimming: how many of the limit (or of the rings there were)
 		int		nLimit = _aqRingLimit;
 		NSString	*sOf = nLimit != INT_MAX ? [NSString stringWithFormat:@" of %d", nLimit] : @"";
-		s = [s stringByAppendingFormat:@"%@ rings %.0f%@", (fTol > 0 || fScale < 1) ? @"," : @"",
+		s = [s stringByAppendingFormat:@"%@ rings %.0f%@", (fTol > 0 || fScale < 1 || bAaOff) ? @"," : @"",
 			std::ceil(fCap), sOf];
 	}
 	return s;
@@ -3665,6 +3677,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		whorld::AutoQuality::Settings	set;
 		set.fCurveTol = self.curveTolerance;
 		set.fRenderScale = self.userRenderScale;
+		set.bAntialias = _aqAntialias;
 		set.bTrim = self.trimRings;
 		set.nTrimOrder = int(self.trimOrder);
 		set.fMinFrameRate = double(self.minFrameRate);
@@ -3672,6 +3685,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	}
 	_aqTolerance = _aq.GetTolerance();
 	_aqScale = _aq.GetScale();
+	_aqAaOff = _aq.GetAntialiasOff();
 	_aqCapRate = _aq.GetCapRate();
 	_aqCapTarget = _aq.GetCap();
 }

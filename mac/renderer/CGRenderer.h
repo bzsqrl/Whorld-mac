@@ -64,6 +64,9 @@ public:
 	// (Settings > Rendering > Curve quality; 0.1 by default, as Metal's).
 	// Aliased drawing flattens to it; antialiased drawing passes it to Core
 	// Graphics as the flatness, when coarser than the default.
+	// false: drawn without antialiasing whatever the engine asks
+	// (Automatic quality), from the next frame
+	void	SetAntialiasingAllowed(bool bAllowed) { m_bAntialiasAllowed = bAllowed; }
 	void	SetTolerance(float fPixels) { m_fTolerance = fPixels > 0 ? fPixels : 0.1f; }
 	bool	IsDeferred() const { return m_bDeferred; }
 
@@ -105,6 +108,7 @@ protected:
 	// Aliased fills, strokes and rectangles are drawn by the pixel-center
 	// rule (AliasedRaster.h), as Direct2D draws them, not by Core Graphics
 	bool	m_bAntialias = true;	// as last set; the context's default
+	bool	m_bAntialiasAllowed = true;
 	float	m_fTolerance = 0.1f;	// curve flattening, pixels
 	bool	m_bMirrorClip = false;	// true while the mirror clip is pushed
 	int		m_nQuadWidth = 0;	// mirror quadrant size in pixels

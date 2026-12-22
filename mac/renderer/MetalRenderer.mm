@@ -1075,7 +1075,7 @@ void MetalRenderer::SetAntialiasing(bool bEnable)
 	// engine sets the mode once, at the start of Draw; the spike takes the
 	// first setting of the frame.
 	if (!m_bAntialiasSet) {
-		m_bAntialias = bEnable;
+		m_bAntialias = bEnable && m_bAntialiasAllowed;
 		m_bAntialiasSet = true;
 	}
 }

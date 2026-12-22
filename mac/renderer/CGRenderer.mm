@@ -194,6 +194,7 @@ void CGBitmapRenderer::SetAntialiasing(bool bEnable)
 {
 	if (!m_ctx)
 		return;
+	bEnable = bEnable && m_bAntialiasAllowed;
 	m_bAntialias = bEnable;
 	if (m_bDeferred) {
 		Op	op;
