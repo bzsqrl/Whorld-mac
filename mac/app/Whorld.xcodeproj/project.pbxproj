@@ -14,6 +14,7 @@
 		3DC37802A34BF035B41D0757 /* AppModel+Workspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD709CBA0E4477418D4F83F3 /* AppModel+Workspace.swift */; };
 		75B3363A5DDAE0AE23F96BB8 /* OutputKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 179053C4C15F2CE5EB57E46E /* OutputKeys.swift */; };
 		35821651C530768F9F52354C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A99C51A509F02C86E66128F /* ContentView.swift */; };
+		96B5767EF5FE5CA58B861280 /* TitleBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6A35A4B0F3F7ED6760DFD5 /* TitleBar.swift */; };
 		031C794DDED1BC1890B78647 /* Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33528911E3CFEFF12BAD665 /* Commands.swift */; };
 		659668C4B0184BDE707B153E /* Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2CB79B02B0E8B107A93389 /* Panels.swift */; };
 		02B0769CB01668C657A76EBA /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 877DEC98F9CFE00A9318DDF3 /* Preferences.swift */; };
@@ -92,6 +93,7 @@
 		BD709CBA0E4477418D4F83F3 /* AppModel+Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Workspace.swift"; sourceTree = "<group>"; };
 		179053C4C15F2CE5EB57E46E /* OutputKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OutputKeys.swift"; sourceTree = "<group>"; };
 		4A99C51A509F02C86E66128F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ContentView.swift"; sourceTree = "<group>"; };
+		EC6A35A4B0F3F7ED6760DFD5 /* TitleBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TitleBar.swift"; sourceTree = "<group>"; };
 		C33528911E3CFEFF12BAD665 /* Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Commands.swift"; sourceTree = "<group>"; };
 		3B2CB79B02B0E8B107A93389 /* Panels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Panels.swift"; sourceTree = "<group>"; };
 		877DEC98F9CFE00A9318DDF3 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Preferences.swift"; sourceTree = "<group>"; };
@@ -208,6 +210,7 @@
 				BD709CBA0E4477418D4F83F3 /* AppModel+Workspace.swift */,
 				179053C4C15F2CE5EB57E46E /* OutputKeys.swift */,
 				4A99C51A509F02C86E66128F /* ContentView.swift */,
+				EC6A35A4B0F3F7ED6760DFD5 /* TitleBar.swift */,
 				C33528911E3CFEFF12BAD665 /* Commands.swift */,
 				3B2CB79B02B0E8B107A93389 /* Panels.swift */,
 				877DEC98F9CFE00A9318DDF3 /* Preferences.swift */,
@@ -367,6 +370,7 @@
 				3DC37802A34BF035B41D0757 /* AppModel+Workspace.swift in Sources */,
 				75B3363A5DDAE0AE23F96BB8 /* OutputKeys.swift in Sources */,
 				35821651C530768F9F52354C /* ContentView.swift in Sources */,
+				96B5767EF5FE5CA58B861280 /* TitleBar.swift in Sources */,
 				031C794DDED1BC1890B78647 /* Commands.swift in Sources */,
 				659668C4B0184BDE707B153E /* Panels.swift in Sources */,
 				02B0769CB01668C657A76EBA /* Preferences.swift in Sources */,

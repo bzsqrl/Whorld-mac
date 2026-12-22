@@ -793,6 +793,11 @@ What was learned, so it isn't measured again:
   MIDI and OSC keep 0 to 1000. Behind it is a ceiling of 5000
   (`kMostRings`), over anything measured: 1745 rings on this Mac's screen,
   3369 at 3840 x 2160 (kaleid). Enforcing 1000 would show in 6 samples.
+- **The window's title** (2026-12-22, the user's choice of three): the
+  patch's name in bold, then its author and "Edited", smaller and lighter
+  (`TitleBar.swift`, drawn in the title bar in place of the window's own
+  text). The layout's name went; the Perform Bar's layout button has it in
+  its tip and menu.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

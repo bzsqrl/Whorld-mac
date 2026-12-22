@@ -25,11 +25,11 @@ struct ContentView: View {
 /// edit after a save) redraws just this, not the workspace.
 private struct DocumentTitle: ViewModifier {
 	@EnvironmentObject private var model: AppModel
-	@ObservedObject private var named = NamedLayouts.shared	// the layout's name is in it
 
 	func body(content: Content) -> some View {
-		content.navigationTitle(model.windowTitle)
-			.navigationSubtitle(model.windowSubtitle)
+		let _ = model.changes.document.n	// the name is @Published; the others come from the engine
+		content.navigationTitle(model.title)
+			.background(PatchTitleBar(name: model.title, author: model.engine.patchAuthor, edited: model.engine.modified))
 	}
 }
 
@@ -1071,8 +1071,8 @@ private struct RecordButton: View {
 
 /// The layouts in the Perform Bar (the user's request, 2026-12-17): a menu
 /// of Edit and Perform, the user's own last used (up to three), and Load…
-/// (Window > Import Layout…); the Window menu has them all, and the window's
-/// title names the current one
+/// (Window > Import Layout…); the Window menu has them all. Its tip names the
+/// current one, which the window's title did until 2026-12-22
 private struct LayoutMenuButton: View {
 	@ObservedObject private var named = NamedLayouts.shared
 
