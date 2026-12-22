@@ -2471,11 +2471,16 @@ final class InfoPopover: NSObject, NSPopoverDelegate {
 		let p = NSPopover()
 		p.behavior = .transient	// a click elsewhere closes it too
 		p.delegate = self
-		p.contentViewController = NSHostingController(rootView: Text(text)
+		let host = NSHostingController(rootView: Text(text)
 			.font(.callout)
 			.fixedSize(horizontal: false, vertical: true)
 			.frame(width: 300, alignment: .leading)
 			.padding(12))
+		p.contentViewController = host
+		// its size before it's placed: guessed too tall otherwise, then shrunk
+		// from the bottom, so one opened above its icon was left far over it
+		// (the user's report, 2026-12-22)
+		p.contentSize = host.sizeThatFits(in: NSSize(width: 324, height: CGFloat.greatestFiniteMagnitude))
 		p.show(relativeTo: rect, of: view, preferredEdge: view.isFlipped ? .maxY : .minY)	// below
 		popover = p
 		anchor = view
