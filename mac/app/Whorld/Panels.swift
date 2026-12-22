@@ -320,7 +320,12 @@ func trimmedZeros(_ s: String) -> String {
 }
 
 /// a Master control's value as shown (Windows' format, without trailing zeros)
-func masterText(_ i: Int, _ v: Double) -> String { trimmedZeros(WHControls.formatMaster(i, value: v)) }
+/// Rings at its maximum, 1000, is no limit, and shows as ∞ (the user's
+/// request, 2026-12-22); patches, MIDI and OSC still have it as 1000.
+func masterText(_ i: Int, _ v: Double) -> String {
+	if i == MasterProp.rings.rawValue, v.rounded() >= WHControls.masterControl(i).editMax { return "∞" }
+	return trimmedZeros(WHControls.formatMaster(i, value: v))
+}
 
 /// Hue in degrees, to a tenth, without trailing zeros
 func hueText(_ v: Double) -> String { trimmedZeros(String(format: "%.1f", v)) }
@@ -594,12 +599,24 @@ struct KeyTextField: NSViewRepresentable {
 			// (Field.becomeFirstResponder)
 			shown = field.currentEditor() == nil && field.bounds.width > 0
 				? NumberField.rounded(full, toFit: NumberField.characters(fitting: field.bounds.width)) : full
+			setFont(field, shown)
 			field.stringValue = shown
 			// the whole value, if the box is too narrow for it
 			// (before the first layout, the box is assumed to hold eight characters)
 			let room = field.bounds.width > 0 ? field.bounds.width - 22 : 8 * 7.2
 			let fits = shown == full && (shown as NSString).size(withAttributes: [.font: NumberField.font]).width <= room
 			field.toolTip = fits ? nil : HoverTips.gate(full)
+		}
+
+		/// ∞ is tiny in the digits' fixed-width font: larger, in the system's
+		private func setFont(_ field: NSTextField, _ text: String) {
+			let font = text == "∞" ? Self.infinityFont : NumberField.font
+			if field.font != font { field.font = font }
+		}
+		private static let infinityFont = NSFont.systemFont(ofSize: NumberField.font.pointSize + 4)
+
+		func controlTextDidChange(_ note: Notification) {	// typed over an ∞
+			if let field = note.object as? NSTextField { setFont(field, field.stringValue) }
 		}
 
 		/// the box was resized: its text again, rounded to the new width
@@ -620,6 +637,10 @@ struct KeyTextField: NSViewRepresentable {
 		/// Windows' atof reads as 0, keep the value instead)
 		func typed(_ field: NSTextField) -> Double? {
 			let t = field.stringValue.trimmingCharacters(in: .whitespaces)
+			if t == "∞" {	// Rings' maximum (masterText)
+				guard let hi = parent.hi, parent.format(hi) == t else { return nil }
+				return hi
+			}
 			let number = Double(t) != nil || (parent.fractions && NumberField.fraction(t) != nil)
 			return number ? parent.parse(t) : nil
 		}
@@ -1285,7 +1306,7 @@ enum ControlTips {
 		"Magnifies the picture, as a percentage of normal; Damping smooths it.",
 		"Smooths origin movement, zoom and globals: higher is more fluid but slower to respond. It shows only when one of them changes.",
 		"How far rings lag behind a moving origin: 0 keeps them together, higher makes a slinky trail. It shows only while the origin moves.",
-		"The most rings at once; beyond it the oldest disappear. At the maximum, rings live until they leave the canvas.",
+		"The most rings at once; beyond it the oldest disappear. At the top, ∞ (or type 1000), nothing but the canvas limits them: rings live until they leave it, up to 5,000, more than patches normally reach. More rings can look fuller but take more work to draw; click the frame rate in the Perform Bar to see how many there are now.",
 		"The patch's own Tempo, from Windows Whorld: Origin Rate (and the app's Tempo) time Origin Random now.",
 		"With Loop Hue on, the size of the range of hues rings cycle through, in degrees.",
 		"The area rings live in, as a percentage of the window; a ring vanishes once it's wholly outside it.",

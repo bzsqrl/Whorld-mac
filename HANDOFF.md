@@ -788,6 +788,11 @@ What was learned, so it isn't measured again:
   one, so at a low Fade it never caught up and rings went on far past the
   canvas (digi smoke2 at Fade 1: 4600 in 40 s, now 740). It now moves in at
   the birth rate as well, and rings faded out go at once, not one a frame.
+- **Rings at 1000 is no limit** (Windows' rule; 20 of the 25 samples rely on
+  it), and shows as ∞ (2026-12-22, the user's choice; `masterText`). Files,
+  MIDI and OSC keep 0 to 1000. Behind it is a ceiling of 5000
+  (`kMostRings`), over anything measured: 1745 rings on this Mac's screen,
+  3369 at 3840 x 2160 (kaleid). Enforcing 1000 would show in 6 samples.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

@@ -117,6 +117,11 @@ public:
 	bool	IsAntialiasing() const { return m_bAntialiasMode; }	// as frames are drawn now
 	int		GetRingLimit() const { return m_nMaxRings; }	// the Rings limit as applied (INT_MAX: none)
 	static const int	kTrimFadeRings = 16;
+	// Rings at its maximum (1000, MAX_RINGS) is no limit, as on Windows; the
+	// canvas ends the rings. So nothing runs away, there are never more than
+	// this (Mac addition, 2026-12-22): over any patch measured, at 4K too
+	// (3400), so it changes no picture.
+	static const int	kMostRings = 5000;
 	// Ring fade as last drawn, for tests (off unless enabled): each ring's
 	// fade factor, in drawing order
 	struct RingFadeTrace {

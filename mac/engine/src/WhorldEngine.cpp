@@ -610,7 +610,7 @@ void WhorldEngine::SetRingCap(double fTarget, double fRatePerSecond)
 // how many rings are kept: the Rings limit, or the trimming cap's rings
 size_t WhorldEngine::RingKeep() const
 {
-	size_t	nKeep = m_nMaxRings == INT_MAX ? SIZE_MAX : static_cast<size_t>(m_nMaxRings);
+	size_t	nKeep = static_cast<size_t>(m_nMaxRings < kMostRings ? m_nMaxRings : kMostRings);
 	// a ring at or past the cap as last drawn was drawn faded out: none past
 	// ceil(cap); the cap now, if higher (rising), keeps more
 	double	fCap = std::max(m_fRingCap, m_fRingCapDrawn);
@@ -984,11 +984,11 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 	// Canvas 300, Fade 200). Rings growing outward only: in reverse they
 	// end at the center.
 	const int	nRingCount = static_cast<int>(m_aRing.size());
-	int		nFadeLimit = m_bSnapshotMode ? nRingCount : m_nMaxRings;
+	int		nFadeLimit = m_bSnapshotMode ? nRingCount : m_nMaxRings == INT_MAX ? kMostRings : m_nMaxRings;
 	const int	nFadeRings = Clamp(Round(m_masterEff.fFade), 0, 200);	// Mac: modulated
 	bool	bNewestFirst = m_bSnapshotMode || m_params.fRingGrowth >= 0;	// AddRing: push_front unless reverse
 	bool	bCanvasFade = nFadeRings > 0 && nRingCount > 0 && bNewestFirst;
-	bool	bFade = nFadeRings > 0 && nRingCount > 0 && (nFadeLimit != INT_MAX || bCanvasFade);
+	bool	bFade = nFadeRings > 0 && nRingCount > 0;
 	double	fPhase = 0;	// progress toward the next ring addition, 0..1
 	if (bFade && !m_bSnapshotMode && m_params.fRingSpacing > 0)
 		fPhase = Clamp(1 + m_fRingOffset / m_params.fRingSpacing, 0, 1);
@@ -1089,7 +1089,7 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 		if (bFade) {
 			int	iFront = bConvex ? nRingCount - 1 - iRingDrawn : iRingDrawn;	// place from the list's front
 			int	iNewest = bNewestFirst ? iFront : nRingCount - 1 - iFront;	// 0 = newest
-			double	fLeft = nFadeLimit != INT_MAX ? nFadeLimit - iNewest - fPhase : HUGE_VAL;
+			double	fLeft = nFadeLimit - iNewest - fPhase;
 			fLeft = std::min(fLeft, fEndAge - iNewest);	// the canvas
 			fFade = std::min(fFade, RingFadeFactor(fLeft, nFadeRings));	// and trimming (Mac)
 			iRingAge = iNewest;

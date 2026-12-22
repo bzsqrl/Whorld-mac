@@ -193,6 +193,32 @@ TEST(MaxRingsLimitsList) {
 	CHECK_EQ(eng->GetRingCount(), size_t(3));
 }
 
+// Rings at its maximum is no limit, but for a ceiling (Mac, 2026-12-22)
+TEST(UnlimitedRingsHaveACeiling) {
+	for (int nFade : {0, 20}) {
+		auto	eng = MakeEngine();
+		Patch	p = DefaultPatch();
+		p.SetMasterProp(Patch::MASTER_Rings, Patch::MAX_RINGS);
+		p.SetMasterProp(Patch::MASTER_CanvasScale, 1000);	// the canvas ends no ring
+		p.SetMasterProp(Patch::MASTER_Fade, nFade);
+		p.m_aParam.row[Patch::PARAM_RingGrowth].fVal = 20;
+		p.m_aParam.row[Patch::PARAM_RingSpacing].fVal = 1;
+		eng->OnSetPatch(p);
+		eng->SetRingFadeTrace(true);
+		RunFrames(*eng, 100);
+		CHECK(eng->GetRingCount() > size_t(Patch::MAX_RINGS));	// 1000 isn't a limit
+		CHECK_EQ(eng->GetRingLimit(), INT_MAX);
+		RunFrames(*eng, 300);
+		CHECK_EQ(eng->GetRingCount(), size_t(WhorldEngine::kMostRings));
+		float	fOldest = eng->GetRingFadeTrace().back().fFade;
+		CHECK(nFade ? fOldest < 0.1f : fOldest == 1);	// Fade counts from it
+		p.SetMasterProp(Patch::MASTER_Rings, 999);
+		eng->OnSetPatch(p);
+		RunFrames(*eng, 5);
+		CHECK_EQ(eng->GetRingCount(), size_t(999));	// and 999 is
+	}
+}
+
 TEST(InvisibleRingsCascadeDelete) {
 	// rings grow until every vertex is off the canvas, then die
 	auto	eng = MakeEngine(100, 100);
