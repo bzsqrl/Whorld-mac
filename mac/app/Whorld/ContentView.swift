@@ -1327,6 +1327,7 @@ private struct LayoutMenuButton: View {
 	/// the Pitch Bend key held: -1, 1, or 0
 	private(set) var bending = 0
 	private var bendingLive = false
+	private var bendTimer: Timer?	// the readout's value while Live Offset bends
 
 	/// A Pitch Bend key pressed: the beat runs faster (1) or slower (-1)
 	/// until it's let go, the Tempo unchanged. Only while Whorld's own
@@ -1345,7 +1346,18 @@ private struct LayoutMenuButton: View {
 			bending = dir
 			bendingLive = true
 			c.bendLive(-Double(dir) * Self.bendPercent / 100 * bpm / 60)
-			StripFeed.shared.setReadout("Offset  " + (dir > 0 ? "earlier…" : "later…"))
+			showLive(c.liveOffset, bpm)
+			// the value as it moves, while the key is held (the user's request, 2026-12-19)
+			bendTimer?.invalidate()
+			let t = Timer(timeInterval: 1.0 / 20, repeats: true) { _ in
+				MainActor.assumeIsolated {
+					let f = TapTempoFeed.shared
+					guard f.bendingLive else { return }
+					f.showLive(WHBeatClock.shared.liveOffset, Self.beatTempo)
+				}
+			}
+			RunLoop.main.add(t, forMode: .common)
+			bendTimer = t
 			return
 		}
 		bending = dir
@@ -1359,6 +1371,8 @@ private struct LayoutMenuButton: View {
 		bending = 0
 		if bendingLive {
 			bendingLive = false
+			bendTimer?.invalidate()
+			bendTimer = nil
 			WHBeatClock.shared.bendLive(0)
 			poll()
 			showLive(WHBeatClock.shared.liveOffset, Self.beatTempo)
