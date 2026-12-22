@@ -2036,12 +2036,49 @@ struct LaunchTimingMenu: View {
 			}
 			.pickerStyle(.inline)
 		} label: {
-			Text("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? " · Clear" : ""))
-				.font(.caption)
+			// short (the user's request, 2026-12-18, a narrower Playlist; "Go:
+			// Now · Clear" before): Return's symbol and the timing, and an
+			// eraser while Clear When a Patch Plays is on (a borderless menu's
+			// label is tinted already, so not a colour)
+			HStack(spacing: 3) {
+				Image(systemName: "return")
+				// one Text (a menu's label keeps one image and one text)
+				Text((LaunchTiming(rawValue: timing) ?? .now).title)
+					+ (model.clearOnPatchChange ? Text(" ") + Text(Image(systemName: "eraser")) : Text(""))
+			}
+			.font(.caption)
 		}
 		.menuStyle(.borderlessButton)
 		.fixedSize()
-		.hoverTip("When Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear When a Patch Plays (Image > Clear on Patch Change) starts each patch on an empty screen; the menu shows · Clear while it's on.")
+		.accessibilityLabel("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? ", Clear" : ""))
+		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear When a Patch Plays (Image > Clear on Patch Change) starts each patch on an empty screen; an eraser follows the timing while it's on.")
+	}
+}
+
+/// The patch mode in the Playlist's bottom bar: the icosahedron, lit in
+/// Geometry mode, as the Perform Bar's (the words Full and Geom until
+/// 2026-12-18: the user's request, a narrower Playlist)
+private struct PlaylistGeometryToggle: View {
+	@EnvironmentObject private var model: AppModel
+
+	var body: some View {
+		let _ = model.changes.playlist.n
+		let geometry = model.engine.geometryMode
+		Button { model.setGeometryMode(!geometry) } label: {
+			IcosahedronIcon()
+				.stroke(geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+				.frame(width: 16, height: 16)
+				.padding(3)
+				.contentShape(Rectangle())
+		}
+		.buttonStyle(.borderless)
+		.fixedSize()
+		.accessibilityLabel("Geometry Only")
+		.accessibilityValue(geometry ? "On" : "Off")
+		.hoverTip(geometry
+			? "Geometry mode, lit: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Image > Geometry Only, ⌘G)."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, lit, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Image > Geometry Only, ⌘G).")
+		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }
 
@@ -2175,18 +2212,14 @@ struct PlaylistPanel: View {
 				}
 			}
 			Divider()
-			// the bottom bar, as much of it as fits: everything, then without
-			// the patch mode button, then without the Go menu too (also in
-			// Image > Cue; a narrow pane clipped it, the default layout's
-			// check, 2026-11-27); never wider than the pane (a wider bar
-			// pushed the panel's title bar out of place)
+			// the bottom bar, everything in it (the user's request, 2026-12-18:
+			// it hid the patch mode, then Go, as the pane narrowed): one row,
+			// then two, then two small; never wider than the pane (a wider
+			// bar pushed the panel's title bar out of place)
 			ViewThatFits(in: .horizontal) {
-				bottomBar(mode: true)
-				bottomBar(mode: false)
-				bottomBar(mode: false, go: false)
-				// and last, its controls small and closer together (the unit
-				// menu still clipped at 1280 points wide, 2026-11-27)
-				bottomBar(mode: false, go: false, compact: true)
+				bottomBar(rows: 1)
+				bottomBar(rows: 2)
+				bottomBar(rows: 2, compact: true)
 			}
 			.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 			.clipped()
@@ -2228,6 +2261,14 @@ struct PlaylistPanel: View {
 					.font(.caption).foregroundStyle(.secondary)
 					.fixedSize()
 			}
+			// Insert Patches beside the name (the user's request, 2026-12-18:
+			// from the bottom bar, for a narrower Playlist; Remove is the
+			// Delete key and the right-click menu)
+			Button { model.insertPatches() } label: { Image(systemName: "plus") }
+				.buttonStyle(.borderless)
+				.fixedSize()
+				.accessibilityLabel("Insert patches")
+				.hoverTip("Insert patches. To remove patches from the playlist, select them and press Delete, or right-click; the files stay.")
 			Spacer(minLength: 0)
 			Text("\(count)")
 				.font(.caption).foregroundStyle(.secondary)
@@ -2239,28 +2280,28 @@ struct PlaylistPanel: View {
 		.frame(minHeight: 30)	// as tall as the Patches panel's bar, with its search box
 	}
 
-	private func bottomBar(mode: Bool, go: Bool = true, compact: Bool = false) -> some View {
-		HStack(spacing: compact ? 4 : nil) {
-			Button { model.insertPatches() } label: { Image(systemName: "plus") }
-				.hoverTip("Insert patches")
-			Button { model.deletePatches() } label: { Image(systemName: "minus") }
-				.hoverTip("Remove the selected patches from the playlist (Delete); the files stay")
-				.disabled(model.playlistSelection.isEmpty)
-			AutoAdvanceControls()
-				.padding(.leading, 6)
-			if go { LaunchTimingMenu() }
-			Spacer(minLength: 0)
-			if mode {
-				// the patch mode, named as it is now (the user's request,
-				// 2026-11-18): Geom or Full; click for the other
-				let geometry = model.engine.geometryMode
-				Button(geometry ? "Geom" : "Full") { model.setGeometryMode(!geometry) }
-					.controlSize(.small)
-					.fixedSize()
-					.hoverTip(geometry
-						? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Image > Geometry Only, ⌘G)."
-						: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Image > Geometry Only, ⌘G).")
-					.midiLearnable("GeometryMode")	// MIDI Learn mode
+	/// The bottom bar (the user's request, 2026-12-18, a Playlist as narrow
+	/// as a patch name): Auto Advance (Play / Stop, its length and unit),
+	/// Go's timing and the patch mode, in one row, or in two (Go and the
+	/// mode under Auto Advance); compact: small and closer, the last resort
+	private func bottomBar(rows: Int, compact: Bool = false) -> some View {
+		Group {
+			if rows == 1 {
+				HStack(spacing: compact ? 4 : 8) {
+					AutoAdvanceControls()
+					LaunchTimingMenu()
+					Spacer(minLength: 0)
+					PlaylistGeometryToggle()
+				}
+			} else {
+				VStack(alignment: .leading, spacing: 6) {
+					AutoAdvanceControls()
+					HStack(spacing: compact ? 4 : 8) {
+						LaunchTimingMenu()
+						Spacer(minLength: 0)
+						PlaylistGeometryToggle()
+					}
+				}
 			}
 		}
 		.controlSize(compact ? .small : .regular)
@@ -2364,7 +2405,7 @@ enum AutoAdvanceUnit: Int, CaseIterable {
 
 	var label: String {
 		switch self {
-		case .seconds: "sec"
+		case .seconds: "s"	// "sec" until 2026-12-18 (a narrower Playlist)
 		case .beats: "beats"
 		case .bars: "bars"
 		}
@@ -2408,12 +2449,22 @@ struct AutoAdvanceControls: View {
 				fractions: true)
 				.accessibilityLabel("Auto Advance length")
 				.hoverTip("How long each patch plays before the next, in \(unit == .seconds ? "seconds" : unit == .beats ? "beats" : "bars (4 beats)").")
-			Picker("", selection: Binding(
-				get: { unit },
-				set: { u in model.setAutoAdvanceLength(Self.clamp(length, u), unit: u) })) {
-				ForEach(AutoAdvanceUnit.allCases, id: \.self) { Text($0.label).tag($0) }
+			// the unit as a word beside the number, a menu (a pop-up button
+			// until 2026-12-18: the user's request, a narrower Playlist)
+			Menu {
+				Picker("", selection: Binding(
+					get: { unit },
+					set: { u in model.setAutoAdvanceLength(Self.clamp(length, u), unit: u) })) {
+					Text("Seconds").tag(AutoAdvanceUnit.seconds)
+					Text("Beats").tag(AutoAdvanceUnit.beats)
+					Text("Bars").tag(AutoAdvanceUnit.bars)
+				}
+				.pickerStyle(.inline)
+				.labelsHidden()
+			} label: {
+				Text(unit.label)
 			}
-			.labelsHidden()
+			.menuStyle(.borderlessButton)
 			.fixedSize()
 			.accessibilityLabel("Auto Advance unit")
 			.hoverTip("Count in seconds, or in beats or bars of the Tempo: the music's or Ableton Link's beat, or tapped or typed.")
