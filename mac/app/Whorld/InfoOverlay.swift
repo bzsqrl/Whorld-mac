@@ -117,8 +117,9 @@ final class InfoOverlay {
 		var perf = String(format: "%.0f fps · %ld missed", e.framesPerSecond, e.missedFrames)
 		if e.gpuMilliseconds > 0 { perf += String(format: " · %.1f ms GPU", e.gpuMilliseconds) }
 		perf += " · \(e.ringCount) rings"
-		if m.autoQuality, !e.autoQualityStatus.isEmpty, e.autoQualityStatus != "auto: as set" {
-			perf += " · " + e.autoQualityStatus
+		let lowered = AppModel.autoTag(e.autoQualityStatus)
+		if m.autoQuality, !lowered.isEmpty {
+			perf += " · " + AppModel.autoQualityLine(on: true, lowered)
 		}
 		out.append(.init(perf, warn: e.missedFrames > 0))
 

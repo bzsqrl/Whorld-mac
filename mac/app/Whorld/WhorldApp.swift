@@ -270,9 +270,7 @@ final class AppModel: ObservableObject {
 					e.framesPerSecond, e.missedFrames, e.skippedRefreshes, e.renderMilliseconds)
 				if e.gpuMilliseconds > 0 { detail += String(format: ", %.1f ms on the GPU", e.gpuMilliseconds) }
 				detail += "\n\(e.ringCount) rings\n\(e.refreshRate) Hz display · \(e.rendererName)"
-				if self.autoQuality {
-					detail += "\nAutomatic quality: " + (e.autoQualityStatus.isEmpty ? "nothing lowered" : e.autoQualityStatus)
-				}
+				detail += "\n" + Self.autoQualityLine(on: self.autoQuality, Self.autoTag(e.autoQualityStatus))
 				StripFeed.shared.setStats(fps: String(format: "%.0f fps", e.framesPerSecond),
 					warn: e.missedFrames > 0, detail: detail)
 				StripFeed.shared.setAuto(Self.autoTag(e.autoQualityStatus),
@@ -1288,12 +1286,19 @@ final class AppModel: ObservableObject {
 	let outputKeys = OutputKeys()
 
 	/// The stats strip's tag beside Auto: what Automatic quality has lowered
-	/// ("curves 1.0 px, 75%"), from WHEngine's status ("auto: curves 1.0 px,
+	/// ("curves 1.0 px, scale 75%"), from WHEngine's status ("auto: curves 1.0 px,
 	/// scale 75%"); nothing when it's off or everything is as set.
 	static func autoTag(_ status: String) -> String {
 		guard status.hasPrefix("auto:"), status != "auto: as set" else { return "" }
 		return status.dropFirst("auto:".count).trimmingCharacters(in: .whitespaces)
-			.replacingOccurrences(of: "scale ", with: "")
+	}
+
+	/// Automatic Quality's state in words, the same in the frame rate's
+	/// pop-up, the Q's tooltip and the Info Overlay (the user's request,
+	/// 2026-12-22): Off, Ready (on, nothing lowered), or what it has lowered
+	/// (`lowered`: autoTag)
+	static func autoQualityLine(on: Bool, _ lowered: String) -> String {
+		"Auto Quality: " + (!on ? "Off" : lowered.isEmpty ? "Ready" : lowered.prefix(1).uppercased() + lowered.dropFirst())
 	}
 
 	/// A key's control, moved by `delta` (in the units of a slider's travel,

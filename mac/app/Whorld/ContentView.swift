@@ -777,7 +777,7 @@ final class StripFeed {
 			label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
 			label.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
 			label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
-			label.widthAnchor.constraint(equalToConstant: 310),
+			label.widthAnchor.constraint(equalToConstant: 340),	// the longest Auto Quality line, on one line
 		])
 		vc.view = box
 		let p = NSPopover()
@@ -1587,9 +1587,8 @@ private struct AutoQualityToggle: View {
 		// Render quality and the rest are
 		.overlay(SecondaryClickReset { openPerformanceSettings() })
 		.accessibilityLabel("Automatic Quality")
-		.hoverTip((lowered ? "Automatic quality has lowered: \(feed.detail). Click to turn it off (View > Automatic Quality, ⌘;)."
-			: on ? "Automatic quality is on, and hasn't needed to lower anything. Click to turn it off (View > Automatic Quality, ⌘;)."
-			: "Automatic quality is off. Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, and trims rings (View > Automatic Quality, ⌘;).")
+		.hoverTip(AppModel.autoQualityLine(on: on, feed.detail) + (on ? ". Click to turn it off (View > Automatic Quality, ⌘;)."
+			: ". Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, and trims rings (View > Automatic Quality, ⌘;).")
 			+ " Right-click for Settings > Performance (Render quality).")
 	}
 
