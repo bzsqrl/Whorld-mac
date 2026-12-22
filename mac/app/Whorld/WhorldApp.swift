@@ -1690,6 +1690,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 				}
 			}
 		}
+		// The Whorld window comes up (from the Dock too), but not while the
+		// picture is full screen: it's hidden then, or behind the picture,
+		// and the audience would see it (until 2026-12-22 SwiftUI showed it
+		// whatever the case).
+		MainActor.assumeIsolated {
+			if !AppModel.shared.isFullScreen {
+				AppModel.shared.mainWindow?.makeKeyAndOrderFront(nil)
+			}
+		}
 		for url in urls {
 			Task { @MainActor in AppModel.shared.openFile(url) }
 		}
@@ -1725,12 +1734,16 @@ struct WhorldApp: App {
 	}
 
 	var body: some Scene {
+		// handlesExternalEvents, on every window: opening a file is the app
+		// delegate's (application(_:open:)). SwiftUI would also bring up the
+		// first window that takes the event, over the full-screen picture.
 		Window("Whorld", id: "main") {
 			ContentView()
 				.environmentObject(model)
 				.themed()	// the sqrl theme (Theme.swift)
 		}
 		.defaultSize(width: 1024, height: 768)
+		.handlesExternalEvents(matching: [])
 		.commands {
 			WhorldCommands(model: model)
 			HelpCommands()
@@ -1741,36 +1754,42 @@ struct WhorldApp: App {
 		Window("Parameters", id: "params") {
 			FloatingPanel(id: .params).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultPosition(.topTrailing)
 
 		Window("Master", id: "master") {
 			FloatingPanel(id: .master).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Globals", id: "globals") {
 			FloatingPanel(id: .globals).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Properties", id: "properties") {
 			FloatingPanel(id: .properties).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.windowResizability(.contentSize)
 
 		Window("Playlist", id: "playlist") {
 			FloatingPanel(id: .playlist).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 520, height: 420)
 
 		Window("MIDI Mapping", id: "mapping") {
 			FloatingPanel(id: .mapping).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 760, height: 420)
 
@@ -1779,6 +1798,7 @@ struct WhorldApp: App {
 		Window("Modulation", id: "modulation") {
 			FloatingPanel(id: .modulation).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 1280, height: 760)	// the two-column layout
 
@@ -1787,18 +1807,21 @@ struct WhorldApp: App {
 		Window("Patches", id: PanelID.patches.rawValue) {
 			FloatingPanel(id: .patches).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 320, height: 520)
 
 		Window("Movies", id: PanelID.movies.rawValue) {
 			FloatingPanel(id: .movies).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 420, height: 520)
 
 		Window("Key Map", id: PanelID.keymap.rawValue) {
 			FloatingPanel(id: .keymap).environmentObject(model).themed()
 		}
+		.handlesExternalEvents(matching: [])
 		.commandsRemoved()
 		.defaultSize(width: 560, height: 620)
 
