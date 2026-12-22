@@ -454,6 +454,17 @@ TEST(SamplePatchesRoundTrip) {
 		nFiles, nV4, nLines, nHandEdited);
 }
 
+// a damaged file's waveform number crashed the app when it asked its name;
+// the number is kept, and drawn as no wave
+TEST(UnknownWaveformIsHarmless) {
+	Patch	p;
+	CHECK(ReadFromString(p, "WHORLD4\nStarFactor\t1\t2091060512\t1\t0.5\t0.5\t0\nSkewAngle\t0\t-7\t1\t0.5\t0.5\t0\n"));
+	CHECK_EQ(p.m_aParam.row[Patch::PARAM_StarFactor].iWave, 2091060512);
+	CHECK_EQ(WhorldBase::GetWaveformName(2091060512), std::string());
+	CHECK_EQ(WhorldBase::GetWaveformName(-7), std::string());
+	CHECK_EQ(WhorldBase::GetWaveformName(0), std::string("Triangle"));
+}
+
 int main() { return RunAllTests(); }
 
 TEST(MergeGeometryKeepsColorsMasterMainAndGlobals) {

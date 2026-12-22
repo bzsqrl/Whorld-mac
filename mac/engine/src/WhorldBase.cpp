@@ -196,7 +196,10 @@ std::string WhorldBase::GetMainName(int iMain)
 
 std::string WhorldBase::GetWaveformName(int iWave)
 {
-	assert(iWave >= 0 && iWave < WAVEFORM_COUNT);
+	// Mac: a damaged patch file can hold any number, which the oscillators
+	// take as no wave (as Windows does); it has no name (it crashed the app)
+	if (iWave < 0 || iWave >= WAVEFORM_COUNT)
+		return std::string();
 	return m_arrWaveformName[iWave];
 }
 
