@@ -99,27 +99,35 @@ enum CueBeat {
 /// Main thread: Go on the beat, the Perform Bar, the Modulation meter.
 enum ShownBeat {
 	enum Source { case link, clock, heard }
-	static func now() -> (source: Source, beat: Int?, tempo: Double)? {
+	/// `position`: the beat as the picture has it, beats since the one
+	static func now() -> (source: Source, beat: Int?, tempo: Double, position: Double?)? {
 		let link = WHLink.shared
 		let clock = WHBeatClock.shared
 		if link.drivesBeat {
 			var pos = 0.0
-			guard link.beatPosition(&pos) else { return (.link, nil, link.tempo) }	// stopped
-			return (.link, Int(clock.shifted(pos, tempo: link.tempo).rounded(.down)), link.tempo)
+			guard link.beatPosition(&pos) else { return (.link, nil, link.tempo, nil) }	// stopped
+			let p = clock.shifted(pos, tempo: link.tempo)
+			return (.link, Int(p.rounded(.down)), link.tempo, p)
 		}
 		if clock.drivesBeat {	// Tap Tempo's clock (2026-12-17)
-			return (.clock, Int(clock.shifted(clock.beatPosition(), tempo: clock.tempo).rounded(.down)), clock.tempo)
+			let p = clock.shifted(clock.beatPosition(), tempo: clock.tempo)
+			return (.clock, Int(p.rounded(.down)), clock.tempo, p)
 		}
 		let r = WHAudioInput.shared.reading()
 		guard r.beatLocked.boolValue, r.tempo > 0 else { return nil }
-		let b = r.beatInBar >= 0 ? Int(clock.shifted(r.beatPos, tempo: Double(r.tempo)).rounded(.down)) : -1
-		return (.heard, b >= 0 ? b : nil, Double(r.tempo))
+		guard r.beatInBar >= 0 else { return (.heard, nil, Double(r.tempo), nil) }
+		let p = clock.shifted(r.beatPos, tempo: Double(r.tempo))
+		let b = Int(p.rounded(.down))
+		return (.heard, b >= 0 ? b : nil, Double(r.tempo), b >= 0 ? p : nil)
 	}
 
-	/// " · −80 ms" while Beat Offset isn't 0, for the beat's text
+	/// " · −80 ms" while Beat Offset isn't 0, and " · live +20 ms" while
+	/// Live Offset isn't, for the beat's text
 	static var offsetText: String {
 		let ms = WHBeatClock.shared.offsetMs
-		return ms == 0 ? "" : String(format: " · %@%.0f ms", ms < 0 ? "−" : "+", abs(ms))
+		let saved = ms == 0 ? "" : String(format: " · %@%.0f ms", ms < 0 ? "−" : "+", abs(ms))
+		let live = TapTempoFeed.liveMs(TapTempoFeed.beatTempo).rounded()
+		return saved + (live == 0 ? "" : " · live " + TapTempoFeed.liveText(live))
 	}
 }
 

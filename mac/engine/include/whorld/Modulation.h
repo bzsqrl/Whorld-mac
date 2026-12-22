@@ -206,6 +206,12 @@ public:
 	// the screen. A change is a move (rows don't fire on it). 0: as before.
 	void	SetBeatOffset(double fSeconds) { m_fBeatOffset = fSeconds; }
 	double	GetBeatOffset() const { return m_fBeatOffset; }
+	// Live Offset (2026-12-18): beats, -0.5 to 0.5, added to Beat Offset;
+	// moved by hand in performance (the beat keys). It may glide (a bend:
+	// the beat runs on, rows fire as it crosses them); a change of nJumps
+	// says it jumped (a step, Tap to Align, back to 0): a move, as above.
+	void	SetLiveOffset(double fBeats, uint32_t nJumps) { m_fLiveBeats = fBeats; m_nLiveJumps = nJumps; }
+	double	GetLiveOffset() const { return m_fLiveBeats; }
 	// One frame: dt is the time since the last step, in seconds.
 	void	Step(const ModSources& src, double dt, ModOutput& out);
 	// A row's value after smoothing and its curve, 0 to 1 (for meters)
@@ -250,6 +256,12 @@ private:
 	double	m_fTime = 0;	// seconds stepped, for delayed hits
 	double	m_fBeatOffset = 0;	// SetBeatOffset
 	double	m_fBeatOffsetSeen = 0;	// on the last step (a change is a move)
+	double	m_fLiveBeats = 0;	// SetLiveOffset
+	uint32_t	m_nLiveJumps = 0, m_nLiveJumpsSeen = 0;
+	// beats the beat is moved back by both offsets at a tempo
+	double	BeatShift(double fTempo) const { return m_fBeatOffset * fTempo / 60 + m_fLiveBeats; }
+	// seconds of both offsets, for hits
+	double	BeatShiftSeconds(double fTempo) const { return m_fBeatOffset + (fTempo > 0 ? m_fLiveBeats * 60 / fTempo : 0); }
 	std::vector<ModSync>	m_aSync;
 	std::vector<SyncState>	m_aSyncState;
 	std::vector<ModRow>	m_aRow;

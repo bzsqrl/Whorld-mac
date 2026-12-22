@@ -24,6 +24,7 @@ static const double kMaxOffsetMs = 300;
 static const double kDefaultTempo = 120, kMinTempo = 20, kMaxTempo = 300;
 static const double kTapGap = 2.0;	// seconds: a longer pause starts a new run of taps
 static const size_t kTapsKept = 8;
+static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 
 @implementation WHBeatClock {
 	std::mutex	_mutex;
@@ -44,6 +45,13 @@ static const size_t kTapsKept = 8;
 	// moved on by as much (render thread)
 	int64_t		_align;
 	uint32_t	_alignMoves;
+	// Live Offset (2026-12-18), beats, later positive: _liveBase at
+	// _liveSince, moving at _liveRate beats a second while bent (mutex);
+	// _liveJumps counts its jumps (a step, Tap to Align, back to 0)
+	double	_liveBase, _liveRate, _liveSince;
+	std::atomic<uint32_t>	_liveJumps;
+	std::vector<double>	_alignTaps;	// Tap to Align's run: each tap's place, beats from the nearest beat
+	double	_alignLast;	// its last tap's time
 }
 
 + (WHBeatClock *)shared
@@ -75,6 +83,10 @@ static const size_t kTapsKept = 8;
 		_offsetMs = std::isfinite(o) ? std::min(std::max(o, -kMaxOffsetMs), kMaxOffsetMs) : 0;
 		_align = 0;
 		_alignMoves = 0;
+		_liveBase = _liveRate = 0;
+		_liveSince = _baseTime;
+		_liveJumps = 0;
+		_alignLast = -1e9;
 	}
 	return self;
 }
@@ -96,7 +108,92 @@ static const size_t kTapsKept = 8;
 
 - (double)shifted:(double)position tempo:(double)tempo
 {
-	return position - _offsetMs / 1000 * tempo / 60;
+	return position - _offsetMs / 1000 * tempo / 60 - self.liveOffset;
+}
+
+// Live Offset at time t (mutex held): where it was, moved on while bent, within its reach
+- (double)liveAt:(double)t
+{
+	return std::min(std::max(_liveBase + _liveRate * (t - _liveSince), -kMaxLive), kMaxLive);
+}
+
+- (double)liveOffset
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	return [self liveAt:CACurrentMediaTime()];
+}
+
+- (uint32_t)liveJumps { return _liveJumps; }
+
+- (void)bendLive:(double)beatsPerSecond
+{
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		double	now = CACurrentMediaTime();
+		_liveBase = [self liveAt:now];
+		_liveSince = now;
+		_liveRate = std::isfinite(beatsPerSecond) ? beatsPerSecond : 0;
+	}
+	[self changed];
+}
+
+// a jump (mutex held)
+- (void)jumpLiveTo:(double)beats
+{
+	double	now = CACurrentMediaTime();
+	_liveBase = std::min(std::max(std::isfinite(beats) ? beats : 0, -kMaxLive), kMaxLive);
+	_liveSince = now;
+	_liveRate = 0;
+	_liveJumps++;
+}
+
+- (void)setLiveOffset:(double)beats
+{
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		[self jumpLiveTo:beats];
+		_alignTaps.clear();
+	}
+	[self changed];
+}
+
+- (double)moveLiveBy:(double)beats
+{
+	double	v;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		[self jumpLiveTo:[self liveAt:CACurrentMediaTime()] + beats];
+		v = _liveBase;
+	}
+	[self changed];
+	return v;
+}
+
+- (NSInteger)alignTap:(double)position
+{
+	NSInteger	n;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		double	now = CACurrentMediaTime();
+		if (now - _alignLast > kTapGap)
+			_alignTaps.clear();
+		_alignLast = now;
+		_alignTaps.push_back(position - std::round(position));	// beats from the nearest beat
+		if (_alignTaps.size() > kTapsKept)
+			_alignTaps.erase(_alignTaps.begin());
+		// the taps' average place, as angles (a tap just before a beat and
+		// one just after average to the beat, not to half a beat)
+		double	fSin = 0, fCos = 0;
+		for (double f : _alignTaps) {
+			fSin += std::sin(2 * M_PI * f);
+			fCos += std::cos(2 * M_PI * f);
+		}
+		double	fMean = std::atan2(fSin, fCos) / (2 * M_PI);	// -0.5 to 0.5
+		[self jumpLiveTo:fMean];
+		n = static_cast<NSInteger>(_alignTaps.size());
+	}
+	[self changed];
+	return n;
 }
 
 - (double)bend
@@ -136,8 +233,7 @@ static const size_t kTapsKept = 8;
 		t = _tempo;
 	}
 	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
-	[self setFollowsMusicQuietly:NO];	// the hand wins (the user's choice, 2026-12-17)
-	[self changed];
+	[self changed];	// Follow the Music as it is (only Manual turns it off, 2026-12-18)
 }
 
 - (BOOL)followsMusic { return _followsMusic; }
@@ -155,6 +251,7 @@ static const size_t kTapsKept = 8;
 	[self changed];
 }
 
+// a tap: Follow the Music as it is (only Manual turns it off, 2026-12-18)
 - (void)tap
 {
 	double	now = CACurrentMediaTime(), t;
@@ -176,7 +273,6 @@ static const size_t kTapsKept = 8;
 	}
 	_moves++;
 	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
-	[self setFollowsMusicQuietly:NO];	// the hand wins
 	[self changed];
 }
 
@@ -309,4 +405,11 @@ bool WHBeatClockRead(whorld::ModSources& sources)
 double WHBeatClockOffset()
 {
 	return [WHBeatClock shared].offsetMs / 1000;
+}
+
+double WHBeatClockLiveOffset(uint32_t& nJumps)
+{
+	WHBeatClock	*c = [WHBeatClock shared];
+	nJumps = c.liveJumps;
+	return c.liveOffset;
 }

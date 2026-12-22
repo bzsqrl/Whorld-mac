@@ -381,8 +381,9 @@ struct WhorldCommands: Commands {
 			// the Tempo (2026-12-17): the music sets it, or it's yours
 			Toggle("Follow the Music", isOn: Binding(get: { TapTempoFeed.shared.followsMusic },
 				set: { TapTempoFeed.shared.setFollow($0) }))
-			// a tap sets the Tempo, Manual from then on (the Perform Bar shows
-			// it; a right-click there types it)
+			// a tap sets the Tempo, or aligns the beat while the music sets it
+			// (Follow the Music as it is, 2026-12-18; a right-click on the
+			// Perform Bar's Tempo types it)
 			Button("Tap Tempo") { TapTempoFeed.shared.tap() }
 				.keyboardShortcut("\\", modifiers: [.command, .shift])
 			// the count, to keep the rows' phrases with the music's (the

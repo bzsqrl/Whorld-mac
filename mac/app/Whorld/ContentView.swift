@@ -1132,6 +1132,7 @@ private struct LayoutMenuButton: View {
 	@Published private(set) var following = false	// the music or Link sets it now
 	@Published private(set) var followsMusic = WHBeatClock.shared.followsMusic
 	@Published private(set) var flash = false	// lit a moment on a tap
+	@Published private(set) var liveMs = 0.0	// Live Offset, ms at the Tempo (the Tempo row)
 
 	private init() {
 		let t = Timer(timeInterval: 0.25, repeats: true) { _ in
@@ -1146,28 +1147,37 @@ private struct LayoutMenuButton: View {
 		let t = (c.tempo * 10).rounded() / 10
 		if t != tempo { tempo = t }
 		if c.following != following { following = c.following }
+		let ms = Self.liveMs((ShownBeat.now()?.tempo).flatMap { $0 > 0 ? $0 : nil } ?? c.tempo).rounded()
+		if ms != liveMs { liveMs = ms }
 		if c.followsMusic != followsMusic {
 			followsMusic = c.followsMusic
 			AppModel.shared.changes.main.bump()	// Audio > Follow the Music's check mark
 		}
 	}
 
+	/// the Tempo set by hand: Manual, or held until the music's beat is heard
 	private func show() {
-		StripFeed.shared.setReadout(String(format: "Tempo  %.1f", WHBeatClock.shared.tempo)
-			+ (WHBeatClock.shared.followsMusic ? "" : "  Manual"))
+		let c = WHBeatClock.shared
+		StripFeed.shared.setReadout(String(format: "Tempo  %.1f", c.tempo)
+			+ (c.followsMusic ? "  (until the music's beat is heard)" : "  Manual"))
 	}
 
-	/// a tap (the bar, Audio > Tap Tempo, MIDI, OSC): Manual from then on
-	func tap() {
-		WHBeatClock.shared.tap()
-		poll()
-		show()
+	private func flashTap() {
 		flash = true
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.flash = false }
 	}
 
-	/// the Tempo, BPM, by hand (typed, MIDI, OSC): Manual from then on
+	/// The Tempo, BPM, by hand (typed, the step keys, MIDI, OSC). Only choosing
+	/// Manual turns Follow the Music off (the user's request, 2026-12-18):
+	/// with it on and no beat heard, the Tempo holds until the beat is heard;
+	/// while the music or Link sets it, nothing changes, and the readout says so.
 	func set(_ bpm: Double) {
+		guard ownsBeat else {
+			StripFeed.shared.setReadout(WHLink.shared.drivesBeat
+				? "Following Link: change the Tempo in the Link app"
+				: "Following the music: choose Manual to set the Tempo")
+			return
+		}
 		WHBeatClock.shared.tempo = min(max(bpm, WHBeatClock.minTempo), WHBeatClock.maxTempo)
 		poll()
 		show()
@@ -1175,9 +1185,41 @@ private struct LayoutMenuButton: View {
 
 	/// Follow the Music, or Manual
 	func setFollow(_ on: Bool) {
+		followHold?.cancel()
+		followHold = nil
 		WHBeatClock.shared.followsMusic = on
 		poll()
 		StripFeed.shared.setReadout(on ? "Follow the Music  On" : "Follow the Music  Off: Manual")
+	}
+
+	// The Follow the Music key (; at first; the user's request, 2026-12-18):
+	// a press turns it on; turning it off takes a hold, so a slip of the
+	// finger from the beat keys below it doesn't
+	static let followHoldSeconds = 0.5
+	private var followHold: DispatchWorkItem?
+
+	/// the key pressed: on at once, or off if it's still held in a moment
+	func followKeyDown(_ key: String) {
+		followHold?.cancel()
+		followHold = nil
+		guard WHBeatClock.shared.followsMusic else { setFollow(true); return }
+		StripFeed.shared.setReadout("Hold " + key + " for Manual…")
+		let w = DispatchWorkItem { [weak self] in
+			guard let self, self.followHold != nil else { return }
+			self.followHold = nil
+			self.setFollow(false)
+			StripFeed.shared.setReadout("Manual  (" + key + " follows the music)")
+		}
+		followHold = w
+		DispatchQueue.main.asyncAfter(deadline: .now() + Self.followHoldSeconds, execute: w)
+	}
+
+	/// the key let go: too soon, and it stays on
+	func followKeyUp() {
+		guard let w = followHold else { return }
+		w.cancel()
+		followHold = nil
+		StripFeed.shared.setReadout("Follow the Music  On")
 	}
 
 	// Tempo Up and Down, and Pitch Bend (Key Map actions; the user's design,
@@ -1197,29 +1239,113 @@ private struct LayoutMenuButton: View {
 		return v > 0 ? v : 4
 	}
 
-	/// Tempo Up (1) or Down (-1) by the step: Manual from then on, as
-	/// typing it is; nothing while Ableton Link sets the Tempo
+	/// Tempo Up (1) or Down (-1) by the step, as typing it is (Follow the
+	/// Music stays as it is, 2026-12-18). While the music or Link sets the beat (the beat keys,
+	/// the user's design, 2026-12-18): Live Offset, 10 ms earlier (Up) or
+	/// later (Down) instead.
 	func step(_ dir: Int) {
-		if WHLink.shared.drivesBeat {
-			StripFeed.shared.setReadout("Tempo  Ableton Link sets it")
+		if !ownsBeat {
+			let bpm = Self.beatTempo
+			let v = WHBeatClock.shared.moveLive(by: -Double(dir) * Self.liveStepMs / 1000 * bpm / 60)
+			poll()
+			showLive(v, bpm)
 			return
 		}
 		set(((WHBeatClock.shared.tempo + Double(dir) * Self.step) * 100).rounded() / 100)
 	}
 
+	// MARK: The beat keys (the user's design, 2026-12-18)
+
+	/// Whorld's own clock keeps the beat (Manual, or Follow the Music
+	/// hearing nothing): the beat keys bend and step the Tempo, and tap it.
+	/// Otherwise the music or Ableton Link sets it, and they move Live
+	/// Offset instead: bent, stepped, Tap to Align.
+	var ownsBeat: Bool { !WHLink.shared.drivesBeat && WHBeatClock.shared.drivesBeat }
+
+	/// ms a press of the step keys moves Live Offset
+	static let liveStepMs = 10.0
+
+	/// the beat's tempo now (Link's, the tracker's or the clock's)
+	nonisolated static var beatTempo: Double {
+		if let t = ShownBeat.now()?.tempo, t > 0 { return t }
+		return WHBeatClock.shared.tempo
+	}
+
+	/// Live Offset in ms at a tempo
+	nonisolated static func liveMs(_ bpm: Double, _ beats: Double = WHBeatClock.shared.liveOffset) -> Double {
+		bpm > 0 ? beats * 60000 / bpm : 0
+	}
+
+	/// "−40 ms" (later positive), as the readout and the Beat line say it
+	nonisolated static func liveText(_ ms: Double) -> String {
+		let r = ms.rounded()
+		return r == 0 ? "0 ms" : String(format: "%@%.0f ms", r < 0 ? "−" : "+", abs(r))
+	}
+
+	private func showLive(_ beats: Double, _ bpm: Double, _ note: String = "") {
+		let atEnd = abs(beats) >= 0.4999 ? "  (as far as it goes, half a beat)" : ""
+		StripFeed.shared.setReadout("Offset  " + Self.liveText(Self.liveMs(bpm, beats)) + note + atEnd)
+	}
+
+	/// A tap (the / key, the Perform Bar's Tempo, the Tap button, Audio > Tap
+	/// Tempo, MIDI, OSC): Tap Tempo while Whorld keeps the beat; else Tap to
+	/// Align: tapped where the beat should be (two taps or more average),
+	/// Live Offset moves the beat there
+	///
+	/// A tap never turns Follow the Music off (the user's requests,
+	/// 2026-12-18; only choosing Manual does): with it on but no beat heard
+	/// (the music not yet started, or the beat not yet found), the Tempo is
+	/// tapped for now, and once the beat is heard the music sets it and taps
+	/// move Live Offset.
+	func tap() {
+		guard !ownsBeat else {
+			WHBeatClock.shared.tap()
+			poll()
+			show()
+			flashTap()
+			return
+		}
+		guard let shown = ShownBeat.now(), let pos = shown.position else {
+			StripFeed.shared.setReadout("Tap to Align  waiting for the beat")
+			return
+		}
+		let clock = WHBeatClock.shared
+		let n = clock.alignTap(pos + clock.liveOffset)	// the beat as heard, Beat Offset only
+		poll()
+		showLive(clock.liveOffset, shown.tempo, n > 1 ? "  (Tap to Align, \(n) taps)" : "  (Tap to Align)")
+		flashTap()
+	}
+
+	/// both bend keys at once: Live Offset back to 0
+	func zeroLive() {
+		endBend()
+		WHBeatClock.shared.liveOffset = 0
+		poll()
+		StripFeed.shared.setReadout("Offset  0 ms")
+	}
+
 	/// the Pitch Bend key held: -1, 1, or 0
 	private(set) var bending = 0
+	private var bendingLive = false
 
 	/// A Pitch Bend key pressed: the beat runs faster (1) or slower (-1)
 	/// until it's let go, the Tempo unchanged. Only while Whorld's own
 	/// clock drives the beat: following the music, the beat tracker sets
 	/// where the beat is (Beat Back and Forward and Half Beat correct it),
 	/// and with Link a bend would move the other apps too.
+	///
+	/// While the music or Link sets the beat (2026-12-18), Live Offset
+	/// moves instead, as far and as fast as a bend would move Whorld's own
+	/// beat (Pitch Bend's percent of a beat, each beat): Up earlier, Down
+	/// later; where it's let go it stays.
 	func startBend(_ dir: Int) {
 		let c = WHBeatClock.shared
-		guard c.drivesBeat else {
-			StripFeed.shared.setReadout(WHLink.shared.drivesBeat ? "Pitch Bend  Off: Ableton Link sets the beat"
-				: "Pitch Bend  Off: following the music")
+		guard ownsBeat else {
+			let bpm = Self.beatTempo
+			bending = dir
+			bendingLive = true
+			c.bendLive(-Double(dir) * Self.bendPercent / 100 * bpm / 60)
+			StripFeed.shared.setReadout("Offset  " + (dir > 0 ? "earlier…" : "later…"))
 			return
 		}
 		bending = dir
@@ -1231,25 +1357,49 @@ private struct LayoutMenuButton: View {
 	func endBend() {
 		guard bending != 0 else { return }
 		bending = 0
+		if bendingLive {
+			bendingLive = false
+			WHBeatClock.shared.bendLive(0)
+			poll()
+			showLive(WHBeatClock.shared.liveOffset, Self.beatTempo)
+			return
+		}
 		WHBeatClock.shared.bend = 1
 		show()
 	}
 }
 
 /// The Tempo in the Perform Bar (the user's requests, 2026-12-17): its
-/// BPM, in the accent colour while the music or Link sets it; a click a
-/// tap (on the press, so taps land when they're made), a right-click (or
-/// Control-click) a menu: type the Tempo, Follow the Music or Manual
+/// BPM, in the accent colour while Follow the Music is on (or Link sets
+/// it), plain in Manual (the user's choice, 2026-12-18), with an ear
+/// beside it while Follow the Music listens for a beat it hasn't heard yet;
+/// a click a tap (on the press, so taps land when they're made), a
+/// right-click (or Control-click) a menu: type the Tempo, Follow the Music
+/// or Manual.
 private struct TapTempoButton: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
 	@State private var hover = false
 	@State private var typing = false
 
 	var body: some View {
+		HStack(spacing: 0) {	// the number's own padding is the gap
+			if feed.followsMusic && !feed.following {
+				Image(systemName: "ear")
+					.font(.system(size: 9))
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("Listening for the beat")
+					.hoverTip("Listening: Follow the Music is on, and no beat is heard yet. The Tempo holds as it is, or as you tap or type it, until the music's beat is heard; then the music sets it.")
+			}
+			number
+		}
+		.fixedSize()
+	}
+
+	private var number: some View {
 		Text(String(format: "%.1f", feed.tempo))
 			.font(.system(size: 11).monospacedDigit())
 			.frame(width: 34, alignment: .trailing)
-			.foregroundStyle(feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+			.foregroundStyle(feed.followsMusic || feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 			.padding(.horizontal, 4)
 			.padding(.vertical, 2)
 			.background(RoundedRectangle(cornerRadius: 4).fill(feed.flash ? AnyShapeStyle(.tint.opacity(0.6))
@@ -1260,14 +1410,13 @@ private struct TapTempoButton: View {
 			.popover(isPresented: $typing, arrowEdge: .top) {
 				TapTempoEntry(tempo: feed.tempo) { feed.set($0); typing = false }
 			}
-			.fixedSize()
 			.accessibilityElement(children: .ignore)
 			.accessibilityLabel("Tempo")
 			.accessibilityValue(String(format: "%.1f BPM", feed.tempo) + (feed.followsMusic ? "" : ", Manual"))
 			.accessibilityAddTraits(.isButton)
 			.accessibilityAction { feed.tap() }
 			.midiLearnable("TapTempo")	// MIDI Learn mode
-			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while the music or Ableton Link sets it (Audio > Follow the Music). Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\); right-click to type it, or to follow the music or not. Tapping or typing makes it Manual: the music's beat is then ignored.")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while it follows the music (Audio > Follow the Music) or Ableton Link, plain in Manual; an ear beside it while Follow the Music hears no beat yet. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, or to follow the music or not. Only choosing Manual turns Follow the Music off.")
 	}
 
 	/// A menu item that runs a closure
@@ -1317,7 +1466,7 @@ private struct TapTempoButton: View {
 	}
 }
 
-/// The box the Tempo is typed in: Return sets it (Manual from then on)
+/// The box the Tempo is typed in: Return sets it (not while the music or Link sets it)
 private struct TapTempoEntry: View {
 	@State var tempo: Double
 	let set: (Double) -> Void

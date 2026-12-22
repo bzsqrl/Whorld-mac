@@ -31,6 +31,7 @@ final class OutputKeys {
 	private var heldCode: CGKeyCode = 0
 	/// a held action's key (Pitch Bend), until it's let go
 	private var actionHeldCode: CGKeyCode?
+	private var actionHeld: KeyAction?	// its action (the bend keys' chord)
 	/// the held key's control, if the key is still down (a key-up can be
 	/// missed, e.g. released while a menu tracks: then ask the keyboard)
 	var heldTarget: KeyBinding? {
@@ -151,11 +152,17 @@ final class OutputKeys {
 		}
 	}
 
-	/// a held action ends (Pitch Bend's key let go)
+	/// a held action ends (Pitch Bend's key let go, or Follow the Music's)
 	private func endHeldAction() {
 		guard actionHeldCode != nil else { return }
+		let was = actionHeld
 		actionHeldCode = nil
-		TapTempoFeed.shared.endBend()
+		actionHeld = nil
+		if was == .followMusic {
+			TapTempoFeed.shared.followKeyUp()
+		} else {
+			TapTempoFeed.shared.endBend()
+		}
 	}
 
 	/// true: the key event is this feature's (not passed on)
@@ -321,9 +328,17 @@ final class OutputKeys {
 			let fire: KeyAction? = modifiers == 0 ? a : modifiers == shift ? a.shifted : nil
 			if let fire {
 				if fire.isHeld {	// until the key's let go (above)
+					// the other bend key held too (the beat keys' chord, the user's
+					// design, 2026-12-18): Live Offset back to 0, no bend
+					let chord = Set([actionHeld, fire]) == Set<KeyAction?>([.pitchBendDown, .pitchBendUp])
 					endHeldAction()
 					actionHeldCode = code
-					fire.perform(AppModel.shared)
+					if chord {
+						TapTempoFeed.shared.zeroLive()
+					} else {
+						actionHeld = fire
+						fire.perform(AppModel.shared)
+					}
 				} else if !isRepeat || fire.repeats {
 					fire.perform(AppModel.shared)
 				}

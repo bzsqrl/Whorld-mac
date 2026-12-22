@@ -197,83 +197,101 @@ private struct ModTopBar: View {
 
 	@ViewBuilder private var tempo: some View {
 		Toggle("Tempo", isOn: Binding(get: { map.tempoOn }, set: { map.switchTempo($0) }))
-			.toggleStyle(.switch)
-			.fixedSize()
-			.accessibilityLabel("Tempo Modulation")
-			.midiLearnable("TempoModOn")	// MIDI Learn mode
-			.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⇧⌘'), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
+		.toggleStyle(.switch)
+		.fixedSize()
+		.accessibilityLabel("Tempo Modulation")
+		.midiLearnable("TempoModOn")	// MIDI Learn mode
+		.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⇧⌘'), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
 		depthSlider(map.tempoDepth, label: "Tempo Depth", tag: "TempoModDepth", tip: "Scales every tempo row at once. OSC /w/tempo/depth.") { map.tempoDepth = $0 }
 	}
 
 	private func depthSlider(_ value: Double, label: String, tag: String, tip: String, set: @escaping (Double) -> Void) -> some View {
 		HStack(spacing: 8) {
-			StepSlider(value: value, range: 0...1, step: 0.01, defaultValue: 1, set: set)
-				.accessibilityLabel(label)
-				.accessibilityValue(String(format: "%.0f%%", value * 100))
-				.midiLearnable(tag)	// MIDI Learn mode
-				.frame(width: 110)
-				.hoverTip(tip)
-			Text(String(format: "%.0f%%", value * 100))
-				.monospacedDigit()
-				.frame(width: 40, alignment: .trailing)
+		StepSlider(value: value, range: 0...1, step: 0.01, defaultValue: 1, set: set)
+			.accessibilityLabel(label)
+			.accessibilityValue(String(format: "%.0f%%", value * 100))
+			.midiLearnable(tag)	// MIDI Learn mode
+			.frame(width: 110)
+			.hoverTip(tip)
+		Text(String(format: "%.0f%%", value * 100))
+			.monospacedDigit()
+			.frame(width: 40, alignment: .trailing)
 		}
 	}
 
 	@ViewBuilder private var files: some View {
-			Button("Restore Defaults") { map.restoreDefaults() }
-				.hoverTip("The starting rows: bass widens the lines, a kick pulses the zoom.")
-			Button("Import…") { map.importFile() }
-				.hoverTip("Replace the rows with a saved file's.")
-			Button("Export…") { map.export() }
-				.hoverTip("Save the rows, and Audio and Tempo Modulation's switches and depths, in a file.")
+		Button("Restore Defaults") { map.restoreDefaults() }
+			.hoverTip("The starting rows: bass widens the lines, a kick pulses the zoom.")
+		Button("Import…") { map.importFile() }
+			.hoverTip("Replace the rows with a saved file's.")
+		Button("Export…") { map.export() }
+			.hoverTip("Save the rows, and Audio and Tempo Modulation's switches and depths, in a file.")
 	}
 }
 
-/// The Tempo's row: its BPM (typed; in the accent colour while the music or
-/// Link sets it), Tap, Follow the Music, and the Key Map's Tempo Up and
-/// Down step and Pitch Bend amount
+/// The Tempo's row: its BPM (typed; in the accent colour while Follow the
+/// Music is on or Link sets it, as the Perform Bar's), Tap and Follow the
+/// Music ("Follow" here); the Step row under it has the rest
 private struct TempoRow: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
-	@AppStorage(TapTempoFeed.stepKey) private var step = 1.0
-	@AppStorage(TapTempoFeed.bendKey) private var bend = 4.0
-	@AppStorage("Beat_fOffsetMs") private var offsetMs = 0.0	// Beat Offset (WHBeatClock.offsetMs)
 	@State private var text = ""
 	@FocusState private var focused: Bool
 
 	var body: some View {
+		HStack(spacing: 8) { tempo }
+	}
+
+	@ViewBuilder private var tempo: some View {
+		TextField("", text: $text)
+			.multilineTextAlignment(.trailing)
+			.monospacedDigit()
+			.foregroundStyle(feed.followsMusic || feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+			.frame(width: 56)
+			.focused($focused)
+			.onSubmit { if let v = Double(text.trimmingCharacters(in: .whitespaces)) { feed.set(v) }; sync() }
+			.onChange(of: feed.tempo) { if !focused { sync() } }
+			.onChange(of: focused) { if !focused { sync() } }
+			.onAppear { sync() }
+			.accessibilityLabel("Tempo")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour while it follows the music or Ableton Link, plain in Manual. Type it while Whorld keeps the beat: in Manual, or with Follow the Music on and no beat heard yet, when it holds until the music's beat is heard. MIDI and OSC's Tempo (/w/m/tp) set it too.")
+		Text("BPM").foregroundStyle(.secondary)
+		FlashButton { feed.tap() } label: { Text("Tap") }
+			.controlSize(.small)
+			.fixedSize()
+			.midiLearnable("TapTempo")	// MIDI Learn mode
+			.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. Follow the Music stays as it is: with no beat heard yet, the tapped Tempo holds until the music's beat is heard. While the music or Ableton Link sets the beat, it's Tap to Align instead, moving Live Offset. Audio > Tap Tempo (⇧⌘\\), the / key over the picture, OSC /w/tempo/tap.")
+		Toggle("Follow", isOn: Binding(get: { feed.followsMusic }, set: { feed.setFollow($0) }))
+			.fixedSize()
+			.accessibilityLabel("Follow the Music")
+			.midiLearnable("FollowMusic")	// MIDI Learn mode
+			.hoverTip("Follow the Music: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Follow the Music, the Perform Bar's Tempo menu or holding ; turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
+	}
+
+	private func sync() { text = String(format: "%.1f", feed.tempo) }
+}
+
+/// The Tempo's second row, "Step" (the user's request, 2026-12-18, for a
+/// narrower window): the Key Map's Tempo Up and Down step and Pitch Bend
+/// amount, and Beat Offset (Live Offset is on the Beat line)
+private struct TempoAmountsRow: View {
+	@AppStorage(TapTempoFeed.stepKey) private var step = 1.0
+	@AppStorage(TapTempoFeed.bendKey) private var bend = 4.0
+	@AppStorage("Beat_fOffsetMs") private var offsetMs = 0.0	// Beat Offset (WHBeatClock.offsetMs)
+
+	var body: some View {
 		HStack(spacing: 8) {
-			TextField("", text: $text)
-				.multilineTextAlignment(.trailing)
-				.monospacedDigit()
-				.foregroundStyle(feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-				.frame(width: 56)
-				.focused($focused)
-				.onSubmit { if let v = Double(text.trimmingCharacters(in: .whitespaces)) { feed.set(v) }; sync() }
-				.onChange(of: feed.tempo) { if !focused { sync() } }
-				.onChange(of: focused) { if !focused { sync() } }
-				.onAppear { sync() }
-				.accessibilityLabel("Tempo")
-				.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour while the music or Ableton Link sets it. Typing it makes it Manual. MIDI and OSC's Tempo (/w/m/tp) set it too.")
-			Text("BPM").foregroundStyle(.secondary)
-			FlashButton { feed.tap() } label: { Text("Tap") }
-				.controlSize(.small)
-				.fixedSize()
-				.midiLearnable("TapTempo")	// MIDI Learn mode
-				.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. Manual from then on. Audio > Tap Tempo (⇧⌘\\), OSC /w/tempo/tap.")
-			Toggle("Follow the Music", isOn: Binding(get: { feed.followsMusic }, set: { feed.setFollow($0) }))
-				.fixedSize()
-				.midiLearnable("FollowMusic")	// MIDI Learn mode
-				.hoverTip("On, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours. Ableton Link sets it either way. Audio > Follow the Music, OSC /w/tempo/follow.")
 			Picker("Step", selection: $step) {
 				ForEach(TapTempoFeed.steps, id: \.self) { Text("\($0.formatted()) BPM").tag($0) }
 			}
+			.labelsHidden()
+			.accessibilityLabel("Step")
 			.fixedSize()
-			.hoverTip("How far a press of Tempo Up or Tempo Down moves the Tempo (Key Map actions: ⇧, and ⇧. over the picture at first). Held, they repeat. Manual from then on.")
+			.hoverTip("How far a press of Tempo Up or Tempo Down moves the Tempo (Key Map actions: ⇧, and ⇧. over the picture at first). Held, they repeat. While the music or Ableton Link sets the beat, those keys step Live Offset 10 ms instead.")
 			Picker("Bend", selection: $bend) {
 				ForEach(TapTempoFeed.bends, id: \.self) { Text("\($0.formatted())%").tag($0) }
 			}
 			.fixedSize()
-			.hoverTip("How much faster or slower the beat runs while a Pitch Bend key is held (Key Map actions: , and . over the picture at first), to line Whorld's beat up with music it isn't following. Letting go leaves the Tempo as it was, and the beat earlier or later. Only with a Manual Tempo, or Follow the Music hearing no beat.")
+			.hoverTip("How much faster or slower the beat runs while a Pitch Bend key is held (Key Map actions: , and . over the picture at first), to line Whorld's beat up with music it isn't following. Letting go leaves the Tempo as it was, and the beat earlier or later. While the music or Ableton Link sets the beat, those keys slide Live Offset instead, as fast as a bend would move the beat.")
 			// Beat Offset (the user's request, 2026-12-18): everything on the
 			// beat early or late, added to each row's Offset
 			Text("Offset")
@@ -284,8 +302,6 @@ private struct TempoRow: View {
 			Text("ms").foregroundStyle(.secondary)
 		}
 	}
-
-	private func sync() { text = String(format: "%.1f", feed.tempo) }
 }
 
 /// Redraws when the audio input's state or device list changes.
@@ -307,10 +323,12 @@ private struct AudioInputSection: View {
 	/// they fold; the fixed 1240 folded them with 85 points to spare)
 	let width: CGFloat
 	@State private var settingsWidth: CGFloat = 0
-	@State private var hearingWidth: CGFloat = 0
+	/// either side of the divider (20 until 2026-12-18: the user's request,
+	/// to keep the columns side by side in a narrower window)
+	static let gap: CGFloat = 12
 	private var stacked: Bool {
-		guard settingsWidth > 0, hearingWidth > 0 else { return width < 1100 }	// until measured
-		return width < settingsWidth + hearingWidth + 2 * 20 + 1
+		guard settingsWidth > 0 else { return width < 900 }	// until measured
+		return width < settingsWidth + AudioMeter.leastWidth + 2 * Self.gap + 1
 	}
 	@ObservedObject private var watch = AudioInputWatch.shared
 	@AppStorage(AudioSettings.inputKey) private var inputUID = ""
@@ -354,7 +372,7 @@ private struct AudioInputSection: View {
 		// was mostly empty)
 		// (one layout or the other, keeping the views, so the meter's host stays)
 		let columns = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-			: AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+			: AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
 		columns {
 		Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
 			GridRow {
@@ -386,7 +404,10 @@ private struct AudioInputSection: View {
 					}
 					.labelsHidden()
 					.accessibilityLabel("Input")
-					.frame(width: 170)	// 220 and 170 until 2026-12-16, for a narrower window
+					.frame(width: 130)	// 220, then 170 until 2026-12-18, for a narrower window
+					// the input's state in the tip (the line under the Step row
+					// until 2026-12-18, the user's request: a narrower window)
+					.hoverTip("The sound Whorld hears: a device, or the sound from apps. Now: " + input.statusText + ".")
 					Picker("", selection: channelBinding) {
 						Text("All channels, mixed").tag(ChannelChoice(first: 0, count: 0))
 						let n = selected?.channels ?? 0
@@ -431,11 +452,11 @@ private struct AudioInputSection: View {
 					Text(String(format: "%.0f dB", rangeDb))
 						.monospacedDigit()
 						.frame(width: 64, alignment: .trailing)
-					Text(autoLevel ? "below the recent peak" : "below full scale")
+					Text(autoLevel ? "below peak" : "below full")	// short (2026-12-18; "the recent peak", "full scale" in the tip)
 						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
-				.hoverTip("How far below the top a sound can be and still move the meters and rows. Mastered music sits in the top 15 to 20 dB, so a smaller range makes it move more.")
+				.hoverTip("How far below the top a sound can be and still move the meters and rows: below full scale, or with Auto-level below the music's recent peak. Mastered music sits in the top 15 to 20 dB, so a smaller range makes it move more.")
 			}
 			GridRow {
 				Text("Hit sensitivity")
@@ -445,10 +466,8 @@ private struct AudioInputSection: View {
 						.accessibilityLabel("Hit sensitivity")
 						.accessibilityValue(String(format: "%.1f", 10 - hitThreshold))
 						.frame(width: 160)
-					Text("fewer ← → more")
-						.font(.caption)
-						.foregroundStyle(.secondary)
 				}
+				.hoverTip("How readily a sound counts as a hit (Hit, Kick, Hats): left, fewer, only the clear ones; right, more.")
 			}
 			GridRow {
 				Text("Ableton Link")
@@ -461,7 +480,7 @@ private struct AudioInputSection: View {
 						.disabled(!linkEnabled)
 						.hoverTip("Beats only while the Link session plays (Ableton Live's transport, for one).")
 				}
-				.hoverTip("Keeps time with Ableton Live and other Link apps on this Mac or the network: while the session has other apps, its tempo, beats and bars drive Beat and the bars, in place of the beat Whorld hears in the music.")
+				.hoverTip("Keeps time with Ableton Live and other Link apps on this Mac or the network: while the session has other apps, its tempo, beats and bars drive Beat and the bars, in place of the beat Whorld hears in the music." + (linkEnabled ? " Now: " + linkStatus + "." : ""))
 			}
 			// the Tempo (the user's request, 2026-12-17): typed or tapped,
 			// and whether the music sets it
@@ -469,20 +488,19 @@ private struct AudioInputSection: View {
 				Text("Tempo")
 				TempoRow()
 			}
-			// the sound's state, and Link's under it (Link's was beside its
-			// switch until 2026-12-16, 200 points wide: the user's request
-			// for a narrower window); as wide as the sliders' rows, wrapping
-			GridRow {
-				Text("")
-				VStack(alignment: .leading, spacing: 4) {
+			GridRow {	// its own row, aligned with the others (2026-12-18)
+				Text("Step")
+				TempoAmountsRow()
+			}
+			// the sound's state and Link's are in the Input and Link rows' tips
+			// (a line here until 2026-12-18, the user's request: a narrower
+			// window); a problem still shows, with its button, wrapping
+			if input.state == .denied || input.state == .unavailable {
+				GridRow {
+					Text("")
 					AudioStatus(state: input.state, text: input.statusText)
-					if linkEnabled {
-						Text("Link: " + linkStatus)
-							.font(.caption)
-							.foregroundStyle(.secondary)
-					}
+						.frame(width: 300, alignment: .leading)
 				}
-				.frame(width: 330, alignment: .leading)
 			}
 		}
 		.fixedSize()
@@ -496,10 +514,12 @@ private struct AudioInputSection: View {
 			AudioMeter()
 			beatButtons
 		}
-		.fixedSize()
-		.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hearingWidth = $0 }
-		Spacer(minLength: 0)
+		.fixedSize(horizontal: false, vertical: true)
+		// it gives way to the window down to its least (the user's request,
+		// 2026-12-18), before the columns stack
+		.frame(minWidth: AudioMeter.leastWidth, maxWidth: AudioMeter.fullWidth, alignment: .leading)
 		}
+		.frame(maxWidth: .infinity, alignment: .leading)	// (a Spacer until 2026-12-18 cost a gap)
 		.fixedSize(horizontal: false, vertical: true)	// as tall as its columns: the divider would take all it's offered
 		.onChange(of: inputUID) { AudioSettings.selectInput() }
 		.onChange(of: channelFirst) { AudioSettings.selectInput() }
@@ -666,8 +686,19 @@ struct StepSlider: View {
 /// docked no tooltip in the window stayed up while music played. An AppKit
 /// redraw lays out nothing.)
 private struct AudioMeter: View {
+	/// the names' column: "Brightness" whole (70 until 2026-12-18)
+	static let nameWidth: CGFloat = ceil(("Brightness" as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .caption1)]).width) + 2
+	static let levelsWidth = nameWidth + 8 + MeterFeed.barWidth + 8 + MeterFeed.detailWidth
+	/// the hits' column, at its least (the Beat line's tail truncated) and whole
+	static let hitsLeast = max(12 + 6 + 34 + 6 + MeterFeed.beatLeast, 12 + 6 + 34 + 6 + MeterFeed.phraseWidth + 6 + MeterFeed.phraseTextWidth)
+	static let hitsFull = max(12 + 6 + 34 + 6 + MeterFeed.beatWidth, hitsLeast)
+	/// Hearing's width: the two columns closer and the Beat line shorter as
+	/// the window narrows (the user's request, 2026-12-18), 8 to 16 apart
+	static let leastWidth = levelsWidth + 8 + hitsLeast
+	static let fullWidth = levelsWidth + 16 + hitsFull
+
 	var body: some View {
-		HStack(alignment: .top, spacing: 16) {	// 24 until 2026-12-16
+		HStack(alignment: .top, spacing: 0) {	// 24 until 2026-12-16, 16 until 2026-12-18
 			VStack(alignment: .leading, spacing: 4) {
 				bar("Level", 0, detail: true)
 				bar("Bass", 1)
@@ -676,6 +707,8 @@ private struct AudioMeter: View {
 				bar("Treble", 4)
 				bar("Brightness", 5)
 			}
+			.fixedSize()
+			Spacer(minLength: 8).frame(maxWidth: 16)
 			VStack(alignment: .leading, spacing: 8) {
 				light("Hit", 0)
 				light("Kick", 1)
@@ -693,7 +726,7 @@ private struct AudioMeter: View {
 		HStack(spacing: 8) {
 			Text(name)
 				.font(.caption)
-				.frame(width: 70, alignment: .trailing)
+				.frame(width: Self.nameWidth, alignment: .trailing)
 			MeterLive(part: .bar(i))
 				.frame(width: MeterFeed.barWidth, height: 8)
 			// a fixed width (the widest reading, "-150 dB"), so the column
@@ -722,8 +755,8 @@ private struct AudioMeter: View {
 				.frame(width: 12, height: 12)
 			Text("Beat").font(.caption)
 				.frame(width: 34, alignment: .leading)
-			MeterLive(part: .beatText)
-				.frame(width: MeterFeed.beatWidth, height: MeterFeed.textHeight)
+			MeterLive(part: .beatText)	// its tail cut short as the window narrows
+				.frame(minWidth: MeterFeed.beatLeast, maxWidth: MeterFeed.beatWidth, minHeight: MeterFeed.textHeight, maxHeight: MeterFeed.textHeight)
 		}
 		.padding(.top, 4)
 	}
@@ -759,7 +792,9 @@ private final class MeterFeed {
 	static let phraseTextWidth: CGFloat = ceil(("bar 8 of 8" as NSString).size(withAttributes: [.font: font]).width) + 2
 	/// the Beat readout's widest text (230 points until 2026-12-16; with
 	/// Beat Offset's milliseconds from 2026-12-18)
-	static let beatWidth: CGFloat = ceil(("Manual · 188.8 BPM · bar 32 · beat 4 · −300 ms" as NSString).size(withAttributes: [.font: font]).width) + 2
+	static let beatWidth: CGFloat = ceil(("Manual · 188.8 BPM · bar 32 · beat 4 · −300 ms · live −999 ms" as NSString).size(withAttributes: [.font: font]).width) + 2
+	/// the Beat line at its least: the beat whole, the offsets cut short
+	static let beatLeast: CGFloat = ceil(("Manual · 188.8 BPM · bar 32 · beat 4" as NSString).size(withAttributes: [.font: font]).width) + 2
 	static let detailWidth: CGFloat = ceil(("-150 dB" as NSString).size(withAttributes: [.font: font]).width) + 2
 
 	struct Shown: Equatable {
@@ -874,7 +909,7 @@ private final class MeterFeed {
 			let clock = WHBeatClock.shared
 			let beat = Int(clock.shifted(clock.beatPosition(), tempo: clock.tempo).rounded(.down))
 			let inBar = ((beat % 4) + 4) % 4, bar = (((beat / 4) % 32) + 32) % 32
-			return (beat, String(format: "%@ · %.1f BPM · bar %d · beat %d", clock.followsMusic ? "Tempo" : "Manual", clock.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
+			return (beat, String(format: "%@%.1f BPM · bar %d · beat %d", clock.followsMusic ? "" : "Manual · ", clock.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
 		}
 		guard link.drivesBeat else { return nil }
 		var pos = 0.0

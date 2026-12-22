@@ -23,7 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface WHBeatClock : NSObject
 @property (class, readonly) WHBeatClock *shared;
 /// BPM, kept in the settings (Beat_fTapTempo); a change keeps the beat's
-/// place. Set by hand (typed, MIDI, OSC), it's Manual from then on.
+/// place. Setting it leaves Follow the Music as it is (the user's
+/// request, 2026-12-18: only choosing Manual turns it off): with it on and
+/// no beat heard, the Tempo holds until the music's beat is heard.
 @property (nonatomic) double tempo;
 /// Follow the Music (Beat_bFollowMusic, on by default): the beat Whorld hears
 /// sets the Tempo; off (Manual), it's ignored. Link sets it either way.
@@ -44,6 +46,21 @@ NS_ASSUME_NONNULL_BEGIN
 /// A beat position (beats since the one) at `tempo` moved by Beat Offset,
 /// as the picture has it: ahead for a negative offset (main thread)
 - (double)shifted:(double)position tempo:(double)tempo;
+/// Live Offset (the user's design, 2026-12-18): beats, -0.5 to 0.5, later
+/// positive, added to Beat Offset; moved in performance by the beat keys
+/// while the music or Link sets the beat (bent, stepped, Tap to Align),
+/// back to 0 with both bend keys at once. Not saved. Setting it is a jump.
+@property (nonatomic) double liveOffset;
+/// Live Offset moves at this many beats a second (a bend; 0 stops it)
+- (void)bendLive:(double)beatsPerSecond;
+/// Live Offset's jumps so far (the engine takes a jump as a move)
+@property (readonly) uint32_t liveJumps;
+/// Live Offset jumps by beats; returns where it is now
+- (double)moveLiveBy:(double)beats;
+/// Tap to Align: a tap at this beat position (the beat as heard, moved by
+/// Beat Offset only); Live Offset jumps so the beat lands on the run of
+/// taps' average place. Returns the taps in the run.
+- (NSInteger)alignTap:(double)position;
 /// The music or Link sets the Tempo now (on the last frame)
 @property (readonly) BOOL following;
 @property (class, readonly) double minTempo, maxTempo;
@@ -51,8 +68,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Follow the Music) the beat heard
 @property (readonly) BOOL drivesBeat;
 /// A tap: the beat lines up with it, and two or more taps in a row (each
-/// within 2 seconds of the last) set the tempo from their spacing; Manual
-/// from then on
+/// within 2 seconds of the last) set the tempo from their spacing. Follow
+/// the Music stays as it is (the user's request, 2026-12-18): with it on
+/// and no beat heard, the Tempo is tapped, and the music sets it again once
+/// its beat is heard
 - (void)tap;
 /// beats since the one (main thread, for the meter and the bar)
 - (double)beatPosition;
@@ -80,4 +99,6 @@ NS_ASSUME_NONNULL_END
 bool WHBeatClockRead(whorld::ModSources& sources);
 // Beat Offset in seconds (any thread)
 double WHBeatClockOffset();
+// Live Offset in beats, and its jumps' count (any thread)
+double WHBeatClockLiveOffset(uint32_t& nJumps);
 #endif

@@ -202,9 +202,12 @@ final class KeyMap: ObservableObject {
 		KeyBinding("4", action: .mirror), KeyBinding("5", action: .convex), KeyBinding("6", action: .reverse),
 		KeyBinding("7", action: .invertColor), KeyBinding("8", action: .rotateHue), KeyBinding("9", action: .loopHue),
 		KeyBinding("0", action: .randomPhase), KeyBinding("-", action: .originCenter), KeyBinding("=", action: .originDrag),
-		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .tapTempo),
+		// the beat keys (the user's design, 2026-12-18): , . / bend, step and
+		// tap the Tempo, or Live Offset while the music or Link sets the beat;
+		// \\ and | Tempo and Audio Modulation (/ and \\ swapped)
+		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .tempoModulation),
 		KeyBinding(",", action: .pitchBendDown), KeyBinding(".", action: .pitchBendUp),
-		KeyBinding("/", action: .tempoModulation), KeyBinding(";", action: .followMusic),
+		KeyBinding("/", action: .tapTempo), KeyBinding(";", action: .followMusic),
 	]
 
 	// MARK: Targets
@@ -546,12 +549,12 @@ enum KeyAction: String, CaseIterable {
 		case .audioModulation: "Audio Modulation (⇧ Tempo)"
 		case .tempoModulation: "Tempo Modulation (⇧ Audio)"
 		case .followMusic: "Follow the Music"
-		case .tapTempo: "Tap Tempo (⇧ Reset to 1.1)"
+		case .tapTempo: "Tap Tempo or Align (⇧ Reset to 1.1)"
 		case .resetToOne: "Reset to 1.1"
-		case .pitchBendDown: "Pitch Bend Down (⇧ Tempo Down)"
-		case .pitchBendUp: "Pitch Bend Up (⇧ Tempo Up)"
-		case .tempoDown: "Tempo Down"
-		case .tempoUp: "Tempo Up"
+		case .pitchBendDown: "Bend Down or Later (⇧ Tempo Down or 10 ms Later)"
+		case .pitchBendUp: "Bend Up or Earlier (⇧ Tempo Up or 10 ms Earlier)"
+		case .tempoDown: "Tempo Down or 10 ms Later"
+		case .tempoUp: "Tempo Up or 10 ms Earlier"
 		case .snapshotPrevious: "Previous Snapshot"
 		case .snapshotNext: "Next Snapshot"
 		case .go: "Go (the Cue)"
@@ -585,7 +588,7 @@ enum KeyAction: String, CaseIterable {
 		case .audioModulation: "Audio Mod ⇧Tempo"
 		case .tempoModulation: "Tempo Mod ⇧Audio"
 		case .followMusic: "Follow Music"
-		case .tapTempo: "Tap ⇧Reset 1.1"
+		case .tapTempo: "Tap/Align ⇧1.1"
 		case .resetToOne: "Reset 1.1"
 		case .pitchBendDown: "Bend − ⇧Tempo −"
 		case .pitchBendUp: "Bend + ⇧Tempo +"
@@ -631,8 +634,9 @@ enum KeyAction: String, CaseIterable {
 		}
 	}
 
-	/// it acts while its key is held, and stops on the key's release
-	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp }
+	/// it acts while its key is held, and stops on the key's release (Follow
+	/// the Music: its key held turns it off, 2026-12-18)
+	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp || self == .followMusic }
 
 	/// held, its key repeats it (as Step's Option-Space does)
 	var repeats: Bool { self == .tempoDown || self == .tempoUp }
@@ -652,8 +656,10 @@ enum KeyAction: String, CaseIterable {
 			let map = ModMap.shared
 			map.switchTempo(!map.tempoOn)
 			StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off"))
-		case .followMusic: TapTempoFeed.shared.setFollow(!WHBeatClock.shared.followsMusic)
-		case .tapTempo: TapTempoFeed.shared.tap()
+		case .followMusic:	// on with a press, off only with a hold (2026-12-18)
+			let key = KeyMap.shared.bindings.first { $0.keyAction == .followMusic }?.keyLabel
+			TapTempoFeed.shared.followKeyDown(key.map { $0 == "—" ? "the key" : $0 } ?? "the key")
+		case .tapTempo: TapTempoFeed.shared.tap()	// or Tap to Align (the beat keys)
 		case .resetToOne:
 			ModMap.markDownbeat()
 			StripFeed.shared.setReadout("Reset to 1.1")

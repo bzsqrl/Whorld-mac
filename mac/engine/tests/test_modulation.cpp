@@ -427,6 +427,49 @@ TEST(ChangingBeatOffsetDoesNotFire) {
 	CHECK(m.GetRowLevel(0) > 0.999);
 }
 
+TEST(LiveOffsetAddsToBeatOffset) {
+	// Live Offset (beats) adds to Beat Offset (seconds): -50 ms (0.1 beat at
+	// 120 BPM) and -0.1 beat fire 0.2 beat before each beat
+	Modulator	m;
+	m.SetBeatOffset(-0.05);
+	m.SetLiveOffset(-0.1, 0);
+	m.SetRows({BeatRow(ModSources::SRC_Beat, 0)});
+	std::vector<double>	f = FirePositions(m, 120, 0.5, 8.5, 1.0 / 1000);
+	CHECK(f.size() >= 7);
+	for (double pos : f)
+		CHECK_NEAR(pos - std::round(pos), -0.2, 0.005);
+}
+
+TEST(LiveOffsetBendsFireJumpsDoNot) {
+	// gliding later (a bend) every beat still fires, once; a jump that
+	// crosses a beat doesn't fire
+	Modulator	m;
+	m.SetRows({BeatRow(ModSources::SRC_Beat, 0)});
+	ModSources	src;
+	src.bBeat = true;
+	src.fTempo = 120;
+	ModOutput	out;
+	double	dt = 1.0 / 60, fLive = 0;
+	int	nFired = 0;
+	for (double pos = 0.5; pos < 8.5; pos += dt * 2) {	// 120 BPM: 2 beats a second
+		fLive = std::min(fLive + 0.04 * 2 * dt, 0.5);	// 4% later
+		m.SetLiveOffset(fLive, 0);
+		src.fBeatPos = pos;
+		m.Step(src, dt, out);
+		if (m.GetRowLevel(0) > 0.999)
+			nFired++;
+	}
+	CHECK(nFired == 7 || nFired == 8);	// beats 1 to 7 or 8, at most once each
+	Modulator	j;
+	j.SetRows({BeatRow(ModSources::SRC_Beat, 0)});
+	src.fBeatPos = 0.95;
+	j.Step(src, dt, out);
+	j.SetLiveOffset(-0.2, 1);	// a jump earlier, past beat 1
+	j.Step(src, dt, out);
+	CHECK(j.GetRowLevel(0) < 0.999);
+	CHECK_NEAR(out.fBeatPos, 1.15, 1e-9);
+}
+
 TEST(BarRowsFireOnTheirSpans) {
 	Modulator	m;
 	m.SetRows({BeatRow(ModSources::SRC_Bar, 0)});

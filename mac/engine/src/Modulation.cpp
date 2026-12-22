@@ -169,7 +169,7 @@ void Modulator::StepSyncs(const ModSources& src, double dt, ModOutput& out)
 		}
 		double	fShown;
 		if (bBeat) {
-			double	fPos = src.fBeatPos - (sync.fOffset + m_fBeatOffset) * src.fTempo / 60;
+			double	fPos = src.fBeatPos - sync.fOffset * src.fTempo / 60 - BeatShift(src.fTempo);
 			fShown = GlidePosition(st.glide, st.fBeatPos, dt * st.fTempo / 60, fPos, sync.fBeats, st.bKnown);
 			st.fTempo = src.fTempo;
 			st.fBeatPos = fPos;
@@ -277,11 +277,13 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 		m_fTime += dt;
 	if (src.bBeat && src.fTempo > 0) {	// the beat, whatever's on
 		out.bBeat = true;
-		out.fBeatPos = src.fBeatPos - m_fBeatOffset * src.fTempo / 60;	// shifted by Beat Offset
+		out.fBeatPos = src.fBeatPos - BeatShift(src.fTempo);	// shifted by Beat Offset and Live Offset
 		out.fTempo = src.fTempo;
 	}
-	bool	bOffsetMoved = m_fBeatOffset != m_fBeatOffsetSeen;	// Beat Offset changed: a move
+	// Beat Offset changed, or Live Offset jumped: a move (a bend glides)
+	bool	bOffsetMoved = m_fBeatOffset != m_fBeatOffsetSeen || m_nLiveJumps != m_nLiveJumpsSeen;
 	m_fBeatOffsetSeen = m_fBeatOffset;
+	m_nLiveJumpsSeen = m_nLiveJumps;
 	StepSyncs(src, dt, out);
 	for (size_t iRow = 0; iRow < m_aRow.size(); iRow++) {
 		const ModRow&	row = m_aRow[iRow];
@@ -304,7 +306,7 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 			// a new span (a beat, a bar, a phrase). Also when a jump lands near a
 			// span's start (Mark Downbeat a little late), not in its middle.
 			if (src.bBeat && src.fTempo > 0) {
-				double	fPos = src.fBeatPos - (row.fOffset + m_fBeatOffset) * src.fTempo / 60;
+				double	fPos = src.fBeatPos - row.fOffset * src.fTempo / 60 - BeatShift(src.fTempo);
 				if (row.iSource == ModSources::SRC_Beats)
 					fPos -= row.fLfoPhase * fSpan;
 				int64_t	iSpan = static_cast<int64_t>(std::floor(fPos / fSpan));
@@ -321,7 +323,7 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 			st.nCount = nCount;
 			st.bPrimed = true;
 			if (bHit) {
-				double	fLate = row.fOffset + m_fBeatOffset;	// with Beat Offset
+				double	fLate = row.fOffset + BeatShiftSeconds(src.fTempo);	// with Beat and Live Offset
 				if (fLate > 0) {	// late: fire after the offset (hits can't come early)
 					if (st.nPending < MAX_PENDING)
 						st.aPending[st.nPending++] = m_fTime + fLate;
@@ -345,7 +347,7 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 			// release: smoothing would put it behind the beat.
 			double	fShown;
 			if (src.bBeat && src.fTempo > 0) {
-				double	fPos = src.fBeatPos - (row.fOffset + m_fBeatOffset) * src.fTempo / 60;
+				double	fPos = src.fBeatPos - row.fOffset * src.fTempo / 60 - BeatShift(src.fTempo);
 				fShown = GlidePosition(st.lfoGlide, st.fLfoBeatPos, dt * st.fLfoTempo / 60, fPos, row.fLfoBeats, st.bLfoKnown);
 				st.fLfoTempo = src.fTempo;
 				st.fLfoBeatPos = fPos;

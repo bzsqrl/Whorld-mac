@@ -1193,6 +1193,11 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	WHBeatClockRead(src);	// and with neither, Tap Tempo's clock (2026-12-17)
 	whorld::ModOutput	out;
 	_modulator.SetBeatOffset(WHBeatClockOffset());	// Beat Offset: the rows and Origin Random
+	{
+		uint32_t	nJumps;
+		double	fLive = WHBeatClockLiveOffset(nJumps);	// and Live Offset, added
+		_modulator.SetLiveOffset(fLive, nJumps);
+	}
 	_modulator.Step(src, dt, out);
 	_engine->SetModulation(out);
 	_modulating = true;
@@ -1248,7 +1253,10 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	WHLinkRead(src);
 	WHBeatClockRead(src);
 	if (src.bBeat && src.fTempo > 0)	// Beat Offset (2026-12-18), as the rows
-		src.fBeatPos -= WHBeatClockOffset() * src.fTempo / 60;
+	{
+		uint32_t	nJumps;
+		src.fBeatPos -= WHBeatClockOffset() * src.fTempo / 60 + WHBeatClockLiveOffset(nJumps);	// and Live Offset
+	}
 	bool	bNext = _autoAdvance.Step(dt, _engine->IsPaused(), src);
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
