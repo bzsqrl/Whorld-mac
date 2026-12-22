@@ -949,22 +949,24 @@ TEST(ZeroModulationIsBitIdentical) {
 			Patch	p;
 			if (entry.path().extension() == ".whp" && p.Read(entry.path().string()))
 				aPatch.push_back(p);
-			if (aPatch.size() >= 25)
-				break;
 		}
 	}
 	ModOutput	zero;
 	zero.bActive = true;
 	int	nSame = 0;
 	for (const Patch& p : aPatch) {
-		auto	a = MakeEngine();
-		auto	b = MakeEngine();
-		a->OnSetPatch(p);
-		b->OnSetPatch(p);
+		// one after the other, not in turns: MakeEngine seeds the thread's
+		// random numbers, which both would otherwise share, so a patch with
+		// Origin Random (swirligig) jumped to different places
 		RecordingRenderer	ra, rb;
+		auto	a = MakeEngine();
+		a->OnSetPatch(p);
+		for (int i = 0; i < 90; i++)
+			a->Draw(ra);
+		auto	b = MakeEngine();
+		b->OnSetPatch(p);
 		for (int i = 0; i < 90; i++) {
 			b->SetModulation(zero);
-			a->Draw(ra);
 			b->Draw(rb);
 		}
 		nSame += SameCalls(ra, rb);
