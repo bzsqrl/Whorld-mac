@@ -798,6 +798,17 @@ What was learned, so it isn't measured again:
   (`TitleBar.swift`, drawn in the title bar in place of the window's own
   text). The layout's name went; the Perform Bar's layout button has it in
   its tip and menu.
+- **Menus and settings reviewed** (2026-12-22, the user's request). Round 1
+  built: image exports at the display's pixels at first (`Export_bFullResolution`,
+  drawn at `viewScale`, so lines are as thick as on screen; "View, standard"
+  is Windows' size); Automatic quality's switch in Settings > Performance too;
+  "When to trim"; Clear on Patch Change by one name; Wheel sensitivity shown
+  as a multiple of the usual (`Input_fWheelSense` still stored as before).
+  Proposed, not decided: 2, a Connections tab (MIDI, OSC, Syphon, Link), the
+  menu-only preferences in Settings, Geometry mode's list behind a button;
+  3, a Playlist menu out of Image, View's panels in a submenu, Take Snapshot
+  at the top level, a Layouts heading, Key Map's files in its panel; later,
+  a search field in Settings.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

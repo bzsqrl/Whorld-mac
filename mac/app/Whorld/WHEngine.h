@@ -509,9 +509,12 @@ typedef struct {
 
 // Image export (CaptureBitmap + WriteCapturedBitmap): renders the current
 // frame offscreen and writes a PNG. Queued behind earlier commands.
+// scale: the image's pixels for each of the size's (Mac addition: the
+// display's, for the view at full resolution, its lines as thick as on screen)
 - (void)exportImageToPath:(NSString *)path flags:(WHExportFlags)flags width:(int)width height:(int)height
-	completion:(void (^)(NSString * _Nullable error))completion;
+	scale:(double)scale completion:(void (^)(NSString * _Nullable error))completion;
 @property (nonatomic, readonly) CGSize viewSize;	// render target size in DIPs
+@property (nonatomic) double viewScale;	// the display's pixels per DIP where the view is (main thread; WHRenderView sets it)
 
 // Movies (CMainFrame::RecordMovie, PlayMovie, PauseMovie; MovieBar)
 - (void)recordMovieToPath:(nullable NSString *)path;	// nil stops recording

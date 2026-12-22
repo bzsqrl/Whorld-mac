@@ -733,6 +733,7 @@ public:
 		_statStart = CACurrentMediaTime();
 		_liveMovie = _engine->GetMovieState();
 		_liveTarget = whorld::SizeF{0, 0};
+		_viewScale = 1;
 		_handoff = std::make_shared<WHHandoff>();
 		_preferMetal = true;
 		_curveTolerance = 0.1f;
@@ -1627,15 +1628,20 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 // with Metal where this Mac can (exact every run; Core Graphics drawing on
 // several threads isn't, PORT_PLAN Phase 8), else Core Graphics. The Metal
 // renderer is kept for the next capture of the same size (image sequences).
-static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whorld::IntSize sz, const std::string& sPath)
+// fScale: pixels per DIP (1 as on Windows).
+static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whorld::IntSize sz, double fScale, const std::string& sPath)
 {
 	whorld::IntSize	szImage = eng.GetCaptureSize(nFlags, sz);
+	szImage.cx = int(std::lround(szImage.cx * fScale));
+	szImage.cy = int(std::lround(szImage.cy * fScale));
 	if (szImage.cx <= 0 || szImage.cy <= 0)
 		return "The image size is empty.";
 	if (whorld::MetalRenderer::CanDrawCoverage(szImage.cx, szImage.cy)) {
 		static std::unique_ptr<whorld::MetalRenderer>	s_pMetal;	// render thread only
-		if (!s_pMetal || s_pMetal->GetPixelWidth() != szImage.cx || s_pMetal->GetPixelHeight() != szImage.cy)
-			s_pMetal = std::make_unique<whorld::MetalRenderer>(szImage.cx, szImage.cy, 1, 0);	// coverage mode
+		static double	s_fScale = 1;
+		if (!s_pMetal || s_pMetal->GetPixelWidth() != szImage.cx || s_pMetal->GetPixelHeight() != szImage.cy || s_fScale != fScale)
+			s_pMetal = std::make_unique<whorld::MetalRenderer>(szImage.cx, szImage.cy, fScale, 0);	// coverage mode
+		s_fScale = fScale;
 		if (s_pMetal->IsValid()) {
 			s_pMetal->BeginFrame();
 			eng.DrawCapture(*s_pMetal, nFlags, sz);
@@ -1653,7 +1659,7 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 		}
 		s_pMetal.reset();	// Core Graphics, then
 	}
-	whorld::CGBitmapRenderer	renderer(szImage.cx, szImage.cy, 1);
+	whorld::CGBitmapRenderer	renderer(szImage.cx, szImage.cy, fScale);
 	if (!renderer.IsValid())
 		return "Can't create the image.";
 	renderer.SetDeferred(true);
@@ -1667,12 +1673,12 @@ static std::string CaptureToPNG(whorld::WhorldEngine& eng, uint32_t nFlags, whor
 }
 
 - (void)exportImageToPath:(NSString *)path flags:(WHExportFlags)flags width:(int)width height:(int)height
-	completion:(void (^)(NSString *))completion
+	scale:(double)scale completion:(void (^)(NSString *))completion
 {
 	std::string	sPath = path.fileSystemRepresentation;
 	whorld::WhorldEngine	*pEngine = _engine.get();
-	[self pushJob:[pEngine, sPath, flags, width, height, completion] {
-		std::string	sErr = CaptureToPNG(*pEngine, flags, whorld::IntSize{width, height}, sPath);
+	[self pushJob:[pEngine, sPath, flags, width, height, scale, completion] {
+		std::string	sErr = CaptureToPNG(*pEngine, flags, whorld::IntSize{width, height}, scale, sPath);
 		NSString	*msg = sErr.empty() ? nil : ToNS(sErr);
 		auto	fn = completion;	// its own reference: the block mustn't capture the lambda's
 		dispatch_async(dispatch_get_main_queue(), ^{ fn(msg); });
@@ -1892,7 +1898,7 @@ static uint64_t SecondsToHost(double fSeconds)
 				// each image fills its frame, as a video does (2026-12-16): no letterbox
 				bool	bLetterbox = pEngine->GetSnapshotLetterbox();
 				pEngine->SetSnapshotLetterbox(false);
-				sErr = CaptureToPNG(*pEngine, flags, whorld::IntSize{width, height}, sFolder + szName);
+				sErr = CaptureToPNG(*pEngine, flags, whorld::IntSize{width, height}, 1, sFolder + szName);
 				pEngine->SetSnapshotLetterbox(bLetterbox);
 				if (!sErr.empty())
 					break;
@@ -3753,6 +3759,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 // Main thread: the pixel size frames are drawn at.
 - (void)updateDrawableSize
 {
+	if (self.window)	// for image exports at full resolution
+		_engine.viewScale = self.window.backingScaleFactor;
 	double	scale = (self.window.backingScaleFactor ?: 1) * _renderScale;
 	NSSize	size = self.bounds.size;
 	std::lock_guard<std::mutex>	lock(_sizeMutex);

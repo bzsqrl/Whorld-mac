@@ -25,14 +25,36 @@ extension UTType {
 /// Export options shown before an export (CExportDlg), stored in Preferences.
 struct ExportOptions {
 	var useViewSize: Bool
+	/// with it, at the display's own pixels (Mac addition, 2026-12-22, the
+	/// default: Windows' one pixel a point is half a Retina display's)
+	var fullResolution = false
 	var width: Int
 	var height: Int
 	var scaleToFit: Int	// 0 none, 1 width, 2 height, 3 both (SCALETOFITDEF)
+
+	static let fullKey = "Export_bFullResolution"
+
+	/// the image's pixels for each of its size's
+	func scale(_ engine: WHEngine) -> Double { useViewSize && fullResolution ? engine.viewScale : 1 }
+
+	/// the view's sizes for FrameSizePicker, and which is chosen
+	static func viewSizes(_ engine: WHEngine) -> [(title: String, size: CGSize)] {
+		let v = engine.viewSize, s = engine.viewScale
+		return [("View, full resolution", CGSize(width: (v.width.rounded() * s).rounded(), height: (v.height.rounded() * s).rounded())),
+			("View, standard", v)]
+	}
+	static func special(_ useView: Binding<Bool>, _ full: Binding<Bool>) -> Binding<Int?> {
+		Binding(get: { useView.wrappedValue ? (full.wrappedValue ? 0 : 1) : nil }, set: {
+			useView.wrappedValue = $0 != nil
+			if let i = $0 { full.wrappedValue = i == 0 }
+		})
+	}
 
 	static func load() -> ExportOptions {
 		Preferences.register()
 		let d = Preferences.defaults
 		return ExportOptions(useViewSize: d.bool(forKey: "Export_bUseViewSize"),
+			fullResolution: d.bool(forKey: Self.fullKey),
 			width: d.integer(forKey: "Export_nImageWidth"), height: d.integer(forKey: "Export_nImageHeight"),
 			scaleToFit: d.integer(forKey: "Export_nScaleToFit"))
 	}
@@ -40,6 +62,7 @@ struct ExportOptions {
 	func save() {
 		let d = Preferences.defaults
 		d.set(useViewSize, forKey: "Export_bUseViewSize")
+		d.set(fullResolution, forKey: Self.fullKey)
 		d.set(width, forKey: "Export_nImageWidth")
 		d.set(height, forKey: "Export_nImageHeight")
 		d.set(scaleToFit, forKey: "Export_nScaleToFit")
@@ -125,9 +148,9 @@ extension AppModel {
 	/// The export options dialog (CExportDlg). Returns nil if canceled.
 	func runExportOptions() -> ExportOptions? {
 		var opts = ExportOptions.load()
-		let viewSize = engine.viewSize
+		let viewSizes = ExportOptions.viewSizes(engine)
 		let host = NSHostingView(rootView: AccessoryState(opts, onChange: { opts = $0 }) {
-			ExportOptionsView(options: $0, viewSize: viewSize)
+			ExportOptionsView(options: $0, viewSizes: viewSizes)
 		})
 		host.frame = NSRect(x: 0, y: 0, width: 440, height: 130)
 		let a = NSAlert()
@@ -232,7 +255,8 @@ extension AppModel {
 			url = makeUniqueExportPath("png")
 		}
 		guard let url else { return }
-		engine.exportImage(toPath: url.path, flags: opts.flags, width: Int32(opts.width), height: Int32(opts.height)) { [weak self] error in
+		engine.exportImage(toPath: url.path, flags: opts.flags, width: Int32(opts.width), height: Int32(opts.height),
+			scale: opts.scale(engine)) { [weak self] error in
 			if let error { self?.alert("Can't export the image.", error) }
 		}
 	}
@@ -264,7 +288,8 @@ extension AppModel {
 		for (i, snap) in snapshotPaths.enumerated() {
 			guard loadSnapshot(i) else { continue }	// load snapshot in render thread
 			let out = folder.appendingPathComponent(snap.deletingPathExtension().lastPathComponent + ".png")
-			engine.exportImage(toPath: out.path, flags: opts.flags, width: Int32(opts.width), height: Int32(opts.height)) { [weak self] error in
+			engine.exportImage(toPath: out.path, flags: opts.flags, width: Int32(opts.width), height: Int32(opts.height),
+				scale: opts.scale(engine)) { [weak self] error in
 				done += 1
 				if let error { failures.append(out.lastPathComponent + ": " + error) }
 				if done == total, !failures.isEmpty {
@@ -1216,12 +1241,12 @@ struct FrameSizePicker: View {
 
 struct ExportOptionsView: View {
 	@Binding var options: ExportOptions
-	let viewSize: CGSize
+	let viewSizes: [(title: String, size: CGSize)]	// ExportOptions.viewSizes
 
 	var body: some View {
 		Form {
-			FrameSizePicker(title: "Image size", specials: [("Same as the view", viewSize)],
-				special: Binding(get: { options.useViewSize ? 0 : nil }, set: { options.useViewSize = $0 == 0 }),
+			FrameSizePicker(title: "Image size", specials: viewSizes,
+				special: ExportOptions.special($options.useViewSize, $options.fullResolution),
 				width: $options.width, height: $options.height)
 			Picker("Scale to fit", selection: $options.scaleToFit) {
 				Text("None").tag(0)
@@ -2022,8 +2047,9 @@ struct LaunchTimingMenu: View {
 			}
 			.pickerStyle(.inline)
 			// each patch played starts on an empty screen (the user's
-			// request, 2026-12-18; also Image > Clear on Patch Change)
-			Toggle("Clear When a Patch Plays", isOn: $model.clearOnPatchChange)
+			// request, 2026-12-18; the Image menu has it too, and
+			// since 2026-12-22 by the same name)
+			Toggle("Clear on Patch Change", isOn: $model.clearOnPatchChange)
 			Divider()
 			// MIDI pads (part 2 of cue, then go; 2026-11-25)
 			Picker("MIDI Pads: Bank Size", selection: $bankSize) {
@@ -2038,7 +2064,7 @@ struct LaunchTimingMenu: View {
 		} label: {
 			// short (the user's request, 2026-12-18, a narrower Playlist; "Go:
 			// Now · Clear" before): Return's symbol and the timing, and an
-			// eraser while Clear When a Patch Plays is on (a borderless menu's
+			// eraser while Clear on Patch Change is on (a borderless menu's
 			// label is tinted already, so not a colour)
 			HStack(spacing: 3) {
 				Image(systemName: "return")
@@ -2051,7 +2077,7 @@ struct LaunchTimingMenu: View {
 		.menuStyle(.borderlessButton)
 		.fixedSize()
 		.accessibilityLabel("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? ", Clear" : ""))
-		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear When a Patch Plays (Image > Clear on Patch Change) starts each patch on an empty screen; an eraser follows the timing while it's on.")
+		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear on Patch Change (also in the Image menu) starts each patch on an empty screen; an eraser follows the timing while it's on.")
 	}
 }
 

@@ -26,6 +26,7 @@ enum Preferences {
 			"Export_nImageWidth": 1920,
 			"Export_nImageHeight": 1080,
 			"Export_bUseViewSize": true,
+			"Export_bFullResolution": true,	// ExportOptions.fullKey
 			"Export_nScaleToFit": 0,
 			"Export_bPromptUser": true,
 			"Record_iWhenDone": 1,	// Record Movie (Phase 10.2): when a recording ends, ask to export it
@@ -428,6 +429,7 @@ struct PreferencesView: View {
 	@AppStorage("Export_nImageWidth") private var imageWidth = 1920
 	@AppStorage("Export_nImageHeight") private var imageHeight = 1080
 	@AppStorage("Export_bUseViewSize") private var useViewSize = true
+	@AppStorage(ExportOptions.fullKey) private var fullResolution = true
 	@AppStorage("Export_nScaleToFit") private var scaleToFit = 0
 	@AppStorage("Export_bPromptUser") private var promptUser = true
 	@AppStorage("Record_iWhenDone") private var recordWhenDone = 1
@@ -506,9 +508,6 @@ struct PreferencesView: View {
 				}
 			} header: {
 				Text("Starting up")
-			} footer: {
-				Text("What Whorld does when it opens.").font(.caption).foregroundStyle(.secondary)
-					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {
 				LabeledContent {
@@ -555,9 +554,6 @@ struct PreferencesView: View {
 				}
 			} header: {
 				Text("Panels")
-			} footer: {
-				Text("What the panels show.").font(.caption).foregroundStyle(.secondary)
-					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}
 
@@ -620,9 +616,6 @@ struct PreferencesView: View {
 				.onChange(of: useMetal) { _, on in model.engine.preferMetal = on }
 			} header: {
 				Text("Drawing")
-			} footer: {
-				Text("What draws the picture.").font(.caption).foregroundStyle(.secondary)
-					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {
 				Picker(selection: $model.renderScale) {
@@ -653,28 +646,33 @@ struct PreferencesView: View {
 			} header: {
 				Text("Quality")
 			} footer: {
-				Text("Trading detail for a smoother picture on heavy patches or a slower Mac. Automatic quality, which lowers it only while frames are missed and as a late step turns antialiasing off, is View › Automatic Quality (⌘;). Exports always draw at full quality.").font(.caption).foregroundStyle(.secondary)
+				Text("Trading detail for a smoother picture on heavy patches or a slower Mac. Automatic quality, below, lowers it only while frames are missed. Exports always draw at full quality.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {
+				Toggle(isOn: $model.autoQuality) {	// here too (the user's choice, 2026-12-22)
+					InfoLabel("Automatic quality", info: "When the picture can't keep up, Whorld lowers curve quality, then resolution, then turns antialiasing off, and trims rings if that's on below; it raises them again once there's room, never above the settings above.")
+				}
 				Toggle(isOn: $model.trimRings) {
 					InfoLabel("Trim rings when a patch is too heavy", info: "When lowering curve and render quality and turning antialiasing off isn't enough, Automatic quality draws fewer rings: the outermost fade out over a second or so, and they fill back out as new rings are born once there's room again. The patch itself isn't changed: its Rings setting, MIDI and OSC keep their value, and exports draw every ring. No rings are trimmed while recording a movie, so movies have them all.")
 				}
+				.disabled(!model.autoQuality)
 				Picker(selection: $model.trimOrder) {
 					Text("Before lowering resolution").tag(0)
 					Text("Between 75% and 50% resolution").tag(1)
 					Text("After everything else").tag(2)
 				} label: {
-					InfoLabel("Trim rings", info: "When ring trimming comes among Automatic quality's steps: curves, then 75% resolution, then 50%, then antialiasing off. Trimming placed before a resolution step goes down to half the rings, then that step is taken, and trimming goes on only after the last step. Steps are undone in the reverse order.")
+					InfoLabel("When to trim", info: "When ring trimming comes among Automatic quality's steps: curves, then 75% resolution, then 50%, then antialiasing off. Trimming placed before a resolution step goes down to half the rings, then that step is taken, and trimming goes on only after the last step. Steps are undone in the reverse order.")
 				}
-				.disabled(!model.trimRings)
+				.disabled(!model.autoQuality || !model.trimRings)
 				Stepper(value: $model.minFrameRate, in: 10...60) {
 					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate, lowering no more than it should take. If the picture falls below this rate, it acts at once: every quality step it should take, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
 				}
+				.disabled(!model.autoQuality)
 			} header: {
 				Text("Automatic quality")
 			} footer: {
-				Text("These apply while View › Automatic Quality (⌘;) is on.").font(.caption).foregroundStyle(.secondary)
+				Text("Also View › Automatic Quality (⌘;), and the Q in the Perform Bar.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}
@@ -742,6 +740,8 @@ struct PreferencesView: View {
 		return "⌘ \(f(normal * ladderFinest))  ·  ⌥ \(f(normal * ladderFine))  ·  \(f(normal))  ·  ⇧ \(f(normal * ladderCoarse))"
 	}
 
+	private var wheelTimes: Double { wheelSense / Preferences.defaultWheelSense }
+
 	@ViewBuilder private var inputTab: some View {
 			Section {
 				LabeledContent {
@@ -759,14 +759,17 @@ struct PreferencesView: View {
 				}
 				LabeledContent {
 					HStack {
-						Slider(value: $wheelSense, in: 0.1...10)
-							.accessibilityValue(String(format: "%.2f", wheelSense))
-						Text(String(format: "%.2f", wheelSense))
+						// as the trackpad's, a multiple of the usual (2026-12-22;
+						// 0.1 to 10 before, 6.25 the usual, as it's still stored)
+						Slider(value: Binding(get: { log2(max(wheelTimes, 0.01)) }, set: { wheelSense = pow(2, ($0 * 4).rounded() / 4) * Preferences.defaultWheelSense }),
+							in: -4...2)	// ×0.06 to ×4: a fast wheel may need far less
+							.accessibilityValue(String(format: "times %.2f", wheelTimes))
+						Text(String(format: "×%.2f", wheelTimes))
 							.monospacedDigit()
-							.frame(width: 36, alignment: .trailing)
+							.frame(width: 44, alignment: .trailing)
 					}
 				} label: {
-					InfoLabel("Wheel sensitivity", info: "How far each click of a mouse wheel moves a value: over the picture (zoom, or a held key's control), on a slider, and in a number box. The modifiers (Modifier steps) scale it further on sliders, number boxes and a held key's control. Trackpad swipes have their own setting above.")
+					InfoLabel("Wheel sensitivity", info: "How far each click of a mouse wheel moves a value: over the picture (zoom, or a held key's control), on a slider, and in a number box. ×1 is the usual; ×2 goes twice as far for the same click, ×0.5 half as far. The modifiers (Modifier steps) scale it further on sliders, number boxes and a held key's control. Trackpad swipes have their own setting above.")
 				}
 				Toggle(isOn: $actionKeys) {
 					InfoLabel("Action keys", info: "With the pointer over the picture, a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Drag (⇧ Random), as with ⌘ in the Image menu. Space pauses, Delete clears, ↓ and ↑ play the next and previous patch, Tab a random one, and → and ← move the cue (⇧ ten). Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
@@ -849,9 +852,8 @@ struct PreferencesView: View {
 						Button("Choose…", action: chooseFolder)
 					}
 				}
-				let view = model.engine.viewSize
-				FrameSizePicker(title: "Image size", specials: [("Same as the view", view)],
-					special: Binding(get: { useViewSize ? 0 : nil }, set: { useViewSize = $0 == 0 }),
+				FrameSizePicker(title: "Image size", specials: ExportOptions.viewSizes(model.engine),
+					special: ExportOptions.special($useViewSize, $fullResolution),
 					width: $imageWidth, height: $imageHeight)
 				Picker("Scale to fit", selection: $scaleToFit) {
 					Text("None").tag(0)
@@ -1086,7 +1088,7 @@ private struct AppearanceSettings: View {
 				InfoLabel("Accent", info: "The color of Whorld's highlights: the panels' headers and tabs, the sliders' tracks, the chips that are on, the beat lights, MIDI Learn.")
 			}
 			LabeledContent("") {
-				Button("Theme's") { change { $0.accent = nil } }.disabled(choice.accent == nil)
+				Button("Use Theme's Color") { change { $0.accent = nil } }.disabled(choice.accent == nil)
 			}
 			LabeledContent {
 				HStack {
@@ -1096,10 +1098,10 @@ private struct AppearanceSettings: View {
 					Text("Tinted").font(.caption).foregroundStyle(.secondary)
 				}
 			} label: {
-				InfoLabel("Background", info: "How much of the accent's color the greys carry. Theme's keeps the theme's own greys.")
+				InfoLabel("Background", info: "How much of the accent's color the greys carry. Use Theme's Greys goes back to the theme's own.")
 			}
 			LabeledContent("") {
-				Button("Theme's") { change { $0.tint = nil } }.disabled(choice.tint == nil)
+				Button("Use Theme's Greys") { change { $0.tint = nil } }.disabled(choice.tint == nil)
 			}
 		} header: {
 			Text("Colors")
