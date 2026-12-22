@@ -1430,7 +1430,7 @@ private struct TapTempoButton: View {
 			.accessibilityAddTraits(.isButton)
 			.accessibilityAction { feed.tap() }
 			.midiLearnable("TapTempo")	// MIDI Learn mode
-			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while it follows the music (Audio > Follow the Music) or Ableton Link, plain in Manual; an ear beside it while Follow the Music hears no beat yet. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, or to follow the music or not. Only choosing Manual turns Follow the Music off.")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while it follows the music (Audio > Follow the Music) or Ableton Link, plain in Manual; an ear beside it while Follow the Music hears no beat yet. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, to follow the music or not, or to choose the Step of Tempo Up and Down and the Bend of Pitch Bend. Only choosing Manual turns Follow the Music off.")
 	}
 
 	/// A menu item that runs a closure
@@ -1453,6 +1453,31 @@ private struct TapTempoButton: View {
 		menu.addItem(.separator())
 		menu.addItem(Item("Follow the Music", on: feed.followsMusic) { feed.setFollow(true) })
 		menu.addItem(Item("Manual", on: !feed.followsMusic) { feed.setFollow(false) })
+		// Tempo Up and Down's step, as the Modulation window's Step row sets
+		// it (the user's request, 2026-12-19)
+		menu.addItem(.separator())
+		let steps = NSMenu()
+		let now = TapTempoFeed.step
+		for v in TapTempoFeed.steps {
+			steps.addItem(Item("\(v.formatted()) BPM", on: v == now) {
+				UserDefaults.standard.set(v, forKey: TapTempoFeed.stepKey)
+			})
+		}
+		let stepItem = NSMenuItem(title: "Step", action: nil, keyEquivalent: "")
+		stepItem.submenu = steps
+		menu.addItem(stepItem)
+		// Pitch Bend's amount, as the Step row's Bend (the user's request,
+		// 2026-12-19)
+		let bends = NSMenu()
+		let bendNow = TapTempoFeed.bendPercent
+		for v in TapTempoFeed.bends {
+			bends.addItem(Item("\(v.formatted())%", on: v == bendNow) {
+				UserDefaults.standard.set(v, forKey: TapTempoFeed.bendKey)
+			})
+		}
+		let bendItem = NSMenuItem(title: "Bend", action: nil, keyEquivalent: "")
+		bendItem.submenu = bends
+		menu.addItem(bendItem)
 		menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
 	}
 
