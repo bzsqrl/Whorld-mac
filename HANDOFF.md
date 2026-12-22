@@ -17,7 +17,67 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-18)
+## Where things stand (2026-12-21)
+
+- **Nothing uncommitted** in Whorld or GLim; everything below is pushed,
+  each Whorld commit with an entry on the user's audit page.
+- **Six Whorld commits on 21 December** (each state built on its own; ctest
+  21 of 21 on the last; checked in isolated copies):
+  - **337576a:** Live Offset (`ModMatrix::SetLiveOffset`, `WHBeatClock`
+    `liveOffset`/`bendLive`/`alignTap`): beats, up to half a beat either
+    way, added to Beat Offset, not saved. **The beat keys** (, . / over the
+    picture): while Whorld keeps the beat, Pitch Bend (held), Tempo Down and
+    Up (Shift), Tap Tempo; while the music or Link sets it, Live Offset
+    later and earlier (held), 10 ms steps (Shift), Tap to Align; both bend
+    keys at once: Live Offset 0. **Follow the Music made sticky:** only
+    choosing Manual turns it off; taps, typing and steps leave it on; `;`
+    pressed turns it on, held half a second gives Manual
+    (`TapTempoFeed.followKeyDown/Up`). The Perform Bar's Tempo is in the
+    accent colour while following, plain in Manual, with an ear while no
+    beat is heard yet (no Manual badge: the user's choice). **The
+    Modulation window narrower** before Hearing folds (it now stays side by
+    side down to about 960 points): a Step row (Step, Bend, Offset),
+    shorter captions, status text in tips, Hearing's columns flexible
+    (`AudioMeter.leastWidth`).
+  - **67368e6:** the Playlist's bottom bar in one row, else two, else two
+    small (`bottomBar(rows:compact:)`); unit as a word menu, Go as "↩ Now"
+    with an eraser while Clear When a Patch Plays is on, the icosahedron for
+    the patch mode; + beside the playlist's name, − gone.
+  - **dab0a6b:** the Perform Bar shows Live Offset's value as it moves while
+    a bend key is held (a 20 Hz timer in `startBend`).
+  - **c624d72:** Step and Bend submenus in the Perform Bar Tempo's
+    right-click menu.
+  - **f99d998:** the overlay keys swapped: ` toggles the Info Overlay
+    (anywhere but dialogs), ~ the Key Map cheat sheet (over the picture).
+  - **8c3dba3:** **Beat Sync** is the new name for Follow the Music (menus,
+    Key Map, MIDI Mapping's target name, readouts, Help; "Sync" in the
+    Tempo row, VoiceOver "Beat Sync"). Unchanged: `Beat_bFollowMusic`, the
+    MIDI tag `FollowMusic`, OSC `/w/tempo/follow`, Swift names
+    (`followsMusic`, `.followMusic`).
+- **GLim:** f0fea4c (SQRL_NAMES.md: Beat Sync, Beat and Live Offset, the
+  beat keys, Tap to Align) and d29fafd (GLim's Info Overlay on `, as
+  Whorld's).
+- **CI** for 8c3dba3 wasn't watched: check `gh run list -R bzsqrl/Whorld-mac -L 3`.
+- **The website needs updating** (the user knows): the beat keys, Live and
+  Beat Offset, Beat Sync and its stickiness, the Tempo menu's Step and
+  Bend, the Playlist bar, ` and ~. Its tour is built from
+  `mac/app/Help/tour.html`, which now says ~ for the Key Map.
+- **Left open:**
+  - The Tempo row's switch says "Sync" (narrow); the user wasn't asked
+    again whether to spell out "Beat Sync" there.
+  - GLim's SQRL_NAMES Detach row still says "double-click the picture";
+    Whorld's double-click now enters full screen (0c5e897). Not yet
+    raised with the user.
+  - OSC `/w/m/tp 100` set the Tempo to 300 (0 to 1 across 20–300 is the
+    documented scale; seen in passing, not investigated).
+  - Origin Rate on the Perform Bar's Properties row: offered, not asked for.
+- **Test helpers** are kept in `build/testtools/` (git-ignored; its
+  README says what each does): an isolated-copy runner with a kick drum
+  into BlackHole, key and mouse event posting, window screenshots.
+- **Next:** the user's testing; then rc.3 (release notes drafted for the
+  user's approval first).
+
+### Earlier (2026-12-18)
 
 - **Seven commits on 18 December, all pushed** (each with an entry on the
   user's audit page). Checked in isolated copies (see "Testing without
@@ -731,10 +791,12 @@ its settings (reading them is fine), never answer macOS permission prompts.
 - Rebuild `build/release` only when that app isn't running:
 
   ```sh
-  pgrep -f "Release/Whorld.app/Contents/MacOS" && { echo RUNNING; exit 1; }; xcodebuild -project mac/app/Whorld.xcodeproj -scheme Whorld -configuration Release -derivedDataPath build/release build
+  ps -axo comm | grep -q "Release/Whorld.app/Contents/MacOS/Whorld$" && { echo RUNNING; exit 1; }; xcodebuild -project mac/app/Whorld.xcodeproj -scheme Whorld -configuration Release -derivedDataPath build/release build
   ```
 
   Otherwise build into `build/diag` (Debug) or `build/diag-rel` (Release).
+  (Not `pgrep -f`: it also matches any shell whose command line holds the
+  pattern, such as a background job started with this very command.)
 - **The user's test copy has a short path:** `dist/Whorld.app` is a link
   (`ln -sfn ../build/release/Build/Products/Release/Whorld.app dist/Whorld.app`,
   `/dist/` ignored by git) to that Release build, as GLim's `dist/GLim.app`;
