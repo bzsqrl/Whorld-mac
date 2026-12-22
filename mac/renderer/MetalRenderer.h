@@ -110,6 +110,7 @@ public:
 			size_t	nBoxTris = 0;	// thin triangles drawn as their bounding box
 		} prof;
 	};
+	size_t	GetGeometryBytes() const;	// memory held for geometry (TrimMemory frees it)
 	const Stats&	GetStats() const {	// fGpuMs from the completion handlers' atomic
 		m_stats.fGpuMs = m_fGpuMs.load(std::memory_order_relaxed);
 		return m_stats;
@@ -176,6 +177,11 @@ private:
 	// them afresh each frame cost time and fresh memory from the system
 	std::vector<std::vector<gpu::Vec2>>	m_aPoolTris, m_aPoolQuads;
 	std::vector<std::vector<gpu::Span>>	m_aPoolSpans;
+	size_t	m_nPeakVert = 0;	// the most vertices of a frame since the last TrimMemory
+	int		m_nPeakFrames = 0;	// frames since then
+	size_t	m_nQueuePeakVert = 0;	// the most since the command queue was made
+	size_t	GetPoolBytes() const;
+	void	TrimMemory();
 	size_t	m_iPathFig = 0;	// first figure of the current path
 	bool	m_bInFrame = false;
 	bool	m_bAntialias = true;

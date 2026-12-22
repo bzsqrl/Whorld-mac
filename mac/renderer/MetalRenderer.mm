@@ -981,11 +981,92 @@ void MetalRenderer::BeginFrame()
 			m_aPoolSpans[i] = std::move(op.spans);
 	}
 	m_aOp.clear();
+	if (++m_nPeakFrames >= 240)
+		TrimMemory();
 	m_iPathFig = 0;
 	m_bAntialiasSet = false;
 	m_bXor = false;
 	m_bMirrorPending = false;
 	m_bInFrame = true;
+}
+
+size_t MetalRenderer::GetPoolBytes() const
+{
+	size_t	nBytes = 0;
+	for (const auto& v : m_aPoolTris) nBytes += v.capacity() * sizeof(gpu::Vec2);
+	for (const auto& v : m_aPoolQuads) nBytes += v.capacity() * sizeof(gpu::Vec2);
+	for (const auto& v : m_aPoolSpans) nBytes += v.capacity() * sizeof(gpu::Span);
+	for (const auto& c : m_aContour) {
+		nBytes += (c.pts.capacity() + c.tanIn.capacity() + c.tanOut.capacity()) * sizeof(gpu::Vec2)
+			+ c.corner.capacity();
+	}
+	return nBytes;
+}
+
+size_t MetalRenderer::GetGeometryBytes() const
+{
+	size_t	nBytes = GetPoolBytes();
+	for (id<MTLBuffer> buf : m_pImpl->ring)
+		nBytes += buf.length;
+	for (const Op& op : m_aOp)	// the last frame's, back in the pools at the next
+		nBytes += (op.tris.capacity() + op.quads.capacity()) * sizeof(gpu::Vec2) + op.spans.capacity() * sizeof(gpu::Span);
+	return nBytes;
+}
+
+// Every few seconds: geometry storage a heavy patch needed goes when the
+// frames since have used a small part of it (2026-12-21: a gigabyte or more
+// stayed for as long as Whorld ran). Freed on another thread, as unmapping
+// that much takes longer than a frame has.
+void MetalRenderer::TrimMemory()
+{
+	const size_t	nKeep = std::max<size_t>(m_nPeakVert * sizeof(gpu::Vec2) * 4, 32 << 20);
+	Impl&	im = *m_pImpl;
+	std::vector<id>	aOld;	// Metal's objects, freed on another thread too (80 ms for a queue)
+	m_nQueuePeakVert = std::max(m_nQueuePeakVert, m_nPeakVert);
+	// The GPU driver keeps the most memory a command queue's frames have
+	// needed (for the tiles' geometry; most of the gigabyte) for as long as
+	// the queue lives: a new queue gives it back. The frames in hand finish
+	// first, as they share textures with the next.
+	// (measured: about 480 MB for a frame of 29 MB of vertices)
+	if (m_nQueuePeakVert * sizeof(gpu::Vec2) > (8 << 20) && m_nQueuePeakVert > 4 * m_nPeakVert) {
+		if (id<MTLCommandQueue> queue = [im.device newCommandQueue]) {
+			WaitUntilDone();
+			aOld.push_back(im.queue);
+			im.queue = queue;
+			m_nQueuePeakVert = m_nPeakVert;
+		}
+	}
+	m_nPeakVert = 0;
+	m_nPeakFrames = 0;
+	for (id<MTLBuffer> __strong& buf : im.ring) {	// a frame still being drawn keeps its own
+		if (buf.length > nKeep) {
+			aOld.push_back(buf);
+			buf = nil;
+		}
+	}
+	im.vertices = nil;	// set again by each frame
+	const bool	bPools = GetPoolBytes() > nKeep;
+	if (!bPools && aOld.empty())
+		return;
+	struct Old {
+		std::vector<std::vector<gpu::Vec2>>	tris, quads;
+		std::vector<std::vector<gpu::Span>>	spans;
+		std::vector<gpu::Contour>	contours;
+		std::vector<id>	metal;
+	};
+	Old		*pOld = new Old;
+	if (bPools) {
+		pOld->tris.swap(m_aPoolTris);
+		pOld->quads.swap(m_aPoolQuads);
+		pOld->spans.swap(m_aPoolSpans);
+		pOld->contours.swap(m_aContour);
+	}
+	pOld->metal.swap(aOld);
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		@autoreleasepool {
+			delete pOld;
+		}
+	});
 }
 
 void MetalRenderer::SetAntialiasing(bool bEnable)
@@ -1257,6 +1338,7 @@ void MetalRenderer::Encode()
 			nVert += op.spans.size();
 		}
 		m_stats.nVertices = nVert;
+		m_nPeakVert = std::max(m_nPeakVert, nVert);
 		size_t	nBytes = std::max<size_t>(nVert, 1) * sizeof(gpu::Vec2);
 		im.iRing = (im.iRing + 1) % Impl::kRing;
 		m_stats.fWaitMs = 0;

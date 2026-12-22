@@ -645,4 +645,58 @@ TEST(MetalXorMode) {
 	}
 }
 
+// What a heavy patch needed is given back once lighter frames follow, and
+// the pictures drawn meanwhile are what a new renderer draws (2026-12-21)
+TEST(GeometryMemoryIsGivenBack) {
+	if (!MetalRenderer::IsCoverageModeSupported())
+		return;
+	const int	W = 1512, H = 982;
+	MetalRenderer	mr(W, H, 1, 0), fresh(W, H, 1, 0);
+	Patch	light, heavy;
+	light.SetDefaults();
+	light.m_master.fRings = 20;
+	heavy.SetDefaults();
+	heavy.m_master.fRings = 1000;
+	heavy.m_master.fCanvasScale = 4;
+	heavy.m_main.nDrawMode = WhorldBase::DM_FILL | WhorldBase::DM_OUTLINE;
+	heavy.m_aParam.row[WhorldBase::PARAM_RingSpacing].fVal = 1;
+	heavy.m_aParam.row[WhorldBase::PARAM_EvenCurve].fVal = 2;
+	heavy.m_aParam.row[WhorldBase::PARAM_OddCurve].fVal = -2;
+	NullRenderer	null;
+	WhorldEngine	eng;
+	eng.SetFrameRate(60);
+	eng.OnResize(mr.GetSizeDIPs());
+	eng.OnSetPatch(heavy);
+	for (int i = 0; i < 1200; i++)
+		eng.Draw(null);
+	for (int i = 0; i < 4; i++) {
+		mr.BeginFrame();
+		eng.Draw(mr);
+		mr.EndFrame();
+	}
+	const size_t	nHeavy = mr.GetGeometryBytes();
+	WhorldEngine	eng2;
+	eng2.SetFrameRate(60);
+	eng2.OnResize(mr.GetSizeDIPs());
+	eng2.OnSetPatch(light);
+	for (int i = 0; i < 500; i++) {
+		mr.BeginFrame();
+		TeeRenderer	tee(fresh, mr);
+		if (i % 50 == 40)
+			fresh.BeginFrame(), eng2.Draw(tee), fresh.EndFrame();
+		else
+			eng2.Draw(mr);
+		mr.EndFrame();
+		if (i % 50 == 40) {
+			mr.WaitUntilDone();
+			fresh.WaitUntilDone();
+			CHECK_EQ(CompareImages(MetalImage(fresh), MetalImage(mr), 0).nMaxDiff, 0);
+		}
+	}
+	const size_t	nLight = mr.GetGeometryBytes();
+	std::printf("  geometry memory: %.0f MB, then %.0f MB\n", nHeavy / 1048576.0, nLight / 1048576.0);
+	CHECK(nHeavy > (100u << 20));
+	CHECK(nLight < (40u << 20));
+}
+
 int main() { return RunAllTests(); }
