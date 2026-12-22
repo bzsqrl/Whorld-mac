@@ -48,6 +48,7 @@ struct PatchRenderOptions {
 	bool	bDeferred = false;		// CGBitmapRenderer deferred mode
 	int		nRingFade = 0;			// ring fade length (Mac port), overriding the patch's Fade if > 0
 	bool	bRingFadeEased = false;
+	bool	bOldestFirst = false;	// WhorldEngine::SetOldestFirst
 };
 
 // Run a patch for nFrames frames from a fresh engine and keep the last frame.

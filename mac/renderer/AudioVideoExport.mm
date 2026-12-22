@@ -317,6 +317,7 @@ bool ExportAudioReactiveVideo(const Patch& patch, const std::string& sAudioPath,
 	eng.OnResize(SizeF{static_cast<float>(writer.GetWidth()), static_cast<float>(writer.GetHeight())});
 	eng.SetFrameRate(static_cast<uint32_t>(std::max(std::lround(opts.fFrameRate), 1L)));
 	eng.SetRingFadeEased(opts.bRingFadeEased);
+	eng.SetOldestFirst(opts.bOldestFirst);
 	eng.SetHueFromPatch(opts.bHueFromPatch);
 	auto	setPatch = [&eng](Patch p) {
 		p.m_main.bAntialiasing = true;	// as every export draws (CaptureBitmap)

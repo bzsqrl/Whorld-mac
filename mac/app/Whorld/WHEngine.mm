@@ -507,6 +507,7 @@ public:
 	bool	_letterbox;
 	bool	_letterboxChanged;
 	bool	_ringFadeEased;	// the ring fade curve setting
+	bool	_oldestFirst;	// the ring removal setting
 	bool	_ringFadeChanged;
 	bool	_hueFromPatch;	// the patch colors on load setting
 	bool	_hueFromPatchChanged;
@@ -685,6 +686,7 @@ public:
 		_letterbox = true;
 		_letterboxChanged = false;
 		_ringFadeEased = false;
+		_oldestFirst = false;
 		_ringFadeChanged = false;
 		_hueFromPatch = false;
 		_hueFromPatchChanged = false;
@@ -1420,6 +1422,15 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_cv.notify_one();
 }
 
+- (void)setOldestFirst:(BOOL)enable
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	_oldestFirst = enable;
+	_ringFadeChanged = true;
+	_frameRequested = true;
+	_cv.notify_one();
+}
+
 - (void)setSnapshotLetterbox:(BOOL)enable
 {
 	std::lock_guard<std::mutex>	lock(_mutex);
@@ -1927,6 +1938,7 @@ static uint64_t SecondsToHost(double fSeconds)
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
 		opts.bRingFadeEased = _ringFadeEased;
+		opts.bOldestFirst = _oldestFirst;
 		opts.bHueFromPatch = _hueFromPatch;
 	}
 	// framed as the view shows it: the export is drawn at its own size, so
@@ -1979,10 +1991,11 @@ static uint64_t SecondsToHost(double fSeconds)
 	whorld::Patch	patch = _preSnapshotPatch ? *_preSnapshotPatch : _doc;	// the document, not a snapshot's
 	patch.m_master.fZoom = 1;
 	CGSize	view = self.viewSize;
-	bool	bFadeEased, bHueFromPatch;
+	bool	bFadeEased, bOldestFirst, bHueFromPatch;
 	{
 		std::lock_guard<std::mutex>	lock(_mutex);
 		bFadeEased = _ringFadeEased;
+		bOldestFirst = _oldestFirst;
 		bHueFromPatch = _hueFromPatch;
 	}
 	std::atomic<bool>	*pCancel = &_cancelExport;
@@ -1998,6 +2011,7 @@ static uint64_t SecondsToHost(double fSeconds)
 			eng.OnResize(whorld::SizeF{float(view.width > 0 ? view.width : 1280), float(view.height > 0 ? view.height : 720)});
 			eng.SetSnapshotLetterbox(false);	// a video fills its frame: the picture extended past the movie's edges (the user's choice, 2026-12-16)
 			eng.SetRingFadeEased(bFadeEased);
+			eng.SetOldestFirst(bOldestFirst);	// where Fade counts from
 			eng.SetHueFromPatch(bHueFromPatch);
 			eng.OnSetPatch(patch);
 			eng.OnMoviePlay(&sMovie, true);	// paused; enters snapshot mode
@@ -2841,7 +2855,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		int		w, h, rate;
 		double	scale;
 		bool	bCursor, bLetterbox, bLetterboxOn, bPreferMetal;
-		bool	bRingFade, bRingFadeEased;
+		bool	bRingFade, bRingFadeEased, bOldestFirst;
 		bool	bHueFromPatchChanged, bHueFromPatch;
 		bool	bModChanged;
 		std::vector<whorld::ModRow>	modRows;
@@ -2868,6 +2882,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_letterboxChanged = false;
 			bRingFade = _ringFadeChanged;
 			bRingFadeEased = _ringFadeEased;
+			bOldestFirst = _oldestFirst;
 			_ringFadeChanged = false;
 			bHueFromPatchChanged = _hueFromPatchChanged;
 			bHueFromPatch = _hueFromPatch;
@@ -2896,8 +2911,10 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_engine->SetCursorPosition(cursor);
 		if (bLetterbox)
 			_engine->SetSnapshotLetterbox(bLetterboxOn);
-		if (bRingFade)
+		if (bRingFade) {
 			_engine->SetRingFadeEased(bRingFadeEased);
+			_engine->SetOldestFirst(bOldestFirst);
+		}
 		if (bHueFromPatchChanged)
 			_engine->SetHueFromPatch(bHueFromPatch);
 		if (bModChanged) {

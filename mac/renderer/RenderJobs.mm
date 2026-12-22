@@ -49,6 +49,7 @@ std::unique_ptr<CGBitmapRenderer> RenderPatch(const Patch& patch, const PatchRen
 	WhorldEngine	eng;
 	eng.SetFrameRate(opts.nFrameRate);
 	eng.SetRingFadeEased(opts.bRingFadeEased);
+	eng.SetOldestFirst(opts.bOldestFirst);
 	eng.OnResize(pRenderer->GetSizeDIPs());
 	if (opts.nRingFade > 0) {	// --ring-fade: overrides the patch's Fade
 		Patch	p = patch;

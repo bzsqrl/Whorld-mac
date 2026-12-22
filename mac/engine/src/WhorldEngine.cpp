@@ -535,6 +535,7 @@ void WhorldEngine::AddRing()
 	RING	ring;
 	std::memset(&ring, 0, sizeof(ring));	// every member is set below; zeroed for tidiness
 	ring.fFadeShown = -1;	// Mac port: not drawn yet (the memset zeroed it)
+	ring.fLeave = 1;	// and not leaving
 	bool	bReverse = m_params.fRingGrowth < 0;
 	double	fRingOffset = bReverse ? -m_fRingOffset : m_fRingOffset;
 	ring.fRotDelta = m_params.fRotateSpeed;
@@ -649,6 +650,53 @@ void WhorldEngine::UpdateRingCap()
 	double	fFree = std::min(fLimit, fCount + kTrimFadeRings);
 	if (m_fRingCap >= fFree && fTarget >= fFree)
 		m_fRingCap = HUGE_VAL;
+}
+
+// Oldest first (Mac addition; see SetOldestFirst), after drawing: bDelete says
+// which rings are off the canvas; it's kept only for those that go now.
+void WhorldEngine::RemoveOldestFirst(double fEndAge)
+{
+	const double	kWaitMost = 0.25, kWaitEnough = 0.2;	// of the rings
+	const double	kFadeTime = 0.5;	// seconds a ring takes to fade out
+	const double	kClearTime = 2.0;	// and about how long those held up take to start
+	const double	fRate = std::max(m_nFrameRate, uint32_t(1));
+	const double	fTick = 60.0 / fRate;
+	// The oldest go once faded out: by leaving, or by Fade, all but the first
+	// ring past its end, which a convex ring is filled against
+	int		iAge = static_cast<int>(m_aRing.size());
+	int		nKept = 0, nWaiting = 0, nFree = 0;
+	bool	bGoing = true, bFree = true;
+	for (auto it = m_aRing.rbegin(); it != m_aRing.rend(); ++it) {
+		iAge--;
+		const bool	bOff = it->bDelete, bFaded = it->fFadeShown <= 0;
+		bGoing = bGoing && bFaded && (bOff || it->fLeave <= 0 || iAge >= fEndAge + 1);
+		it->bDelete = bGoing;
+		if (it->fLeave < 1) {
+			it->fLeave = std::max(it->fLeave - DTOF(1 / (kFadeTime * fRate)), 0.0f);
+			continue;
+		}
+		if (bGoing)
+			continue;
+		nKept++;
+		nWaiting += bOff;
+		bFree = bFree && bOff;
+		nFree += bFree;	// no older ring is on the canvas
+	}
+	m_bWaitMany = nWaiting > (m_bWaitMany ? kWaitEnough : kWaitMost) * nKept;
+	const int	nMay = m_bWaitMany ? std::max(nFree, nWaiting - static_cast<int>(kWaitEnough * nKept)) : nFree;
+	// How many start to leave: as many as are born, and more the more there
+	// are, so a crowd held up by one ring goes in a stream. The rate rises
+	// gently, too.
+	const double	fBorn = m_params.fRingSpacing > 0 ? m_params.fRingGrowth / m_params.fRingSpacing : 0;	// a frame
+	const double	fWant = nMay ? fBorn + std::max(0.25 * fTick, nMay / (kClearTime * fRate)) : 0;
+	m_fLeaveRate = std::min(fWant, std::max(m_fLeaveRate, fBorn) + (fWant - m_fLeaveRate) * 0.05 * fTick);
+	m_fLeaveDue = std::min(m_fLeaveDue + m_fLeaveRate, static_cast<double>(nMay));
+	for (auto it = m_aRing.rbegin(); it != m_aRing.rend() && m_fLeaveDue >= 1; ++it) {
+		if (it->fLeave < 1 || it->bDelete)
+			continue;
+		it->fLeave = 1 - DTOF(1 / (kFadeTime * fRate));
+		m_fLeaveDue--;
+	}
 }
 
 // ported from WhorldDraw.cpp CWhorldDraw::TimerHook
@@ -971,11 +1019,19 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 		double	fTarget = HUGE_VAL;	// the youngest ring off the canvas
 		int		iAge = 0;	// 0 = newest (the list's front, growing outward)
 		for (const RING& ring : m_aRing) {
+			if (m_bOldestFirst)
+				break;
 			if (RingCanvasMargin(ring, fZoom, fSnapshotScale, ptWndCenter) > 0) {
 				fTarget = iAge;
 				break;
 			}
 			iAge++;
+		}
+		if (m_bOldestFirst) {	// the youngest of the oldest rings that are all off
+			iAge = nRingCount;
+			for (auto it = m_aRing.rbegin(); it != m_aRing.rend()
+				&& RingCanvasMargin(*it, fZoom, fSnapshotScale, ptWndCenter) > 0; ++it)
+				fTarget = --iAge;
 		}
 		double	fNone = nRingCount + nFadeRings;	// past the oldest ring by Fade: none faded
 		if (m_bSnapshotMode) {
@@ -1018,6 +1074,8 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 	// as the Rings limit's fade: the oldest reaches 0 as the next ring is born
 	const double	fTrimPhase = bTrimFade && m_params.fRingSpacing > 0
 		? Clamp(1 + m_fRingOffset / m_params.fRingSpacing, 0, 1) : 0;
+	// oldest first (Mac, 2026-12-22): rings fade out as they leave
+	const bool	bOldestFirst = m_bOldestFirst && !m_bSnapshotMode && m_params.fRingGrowth >= 0;
 	while (HasNext()) {	// ring loop
 		RING&	ring = GetNextRing();
 		bool	bLast = !HasNext();
@@ -1036,6 +1094,8 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 			fFade = std::min(fFade, RingFadeFactor(fLeft, nFadeRings));	// and trimming (Mac)
 			iRingAge = iNewest;
 		}
+		if (bOldestFirst)
+			fFade = std::min(fFade, ring.fLeave);
 		// Live, a ring fades out as fast as it needs to but comes back only
 		// slowly, a quarter of the way a second: a ring whose shape turns or
 		// changes (a star, a squashed polygon) comes nearer the edge and goes
@@ -1143,13 +1203,15 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 			// Mac port, ring fade: kept until faded out, so the fade stays by
 			// age (the rings after it go too, a ring a frame; they're older,
 			// so faded out too). With Fade off, as on Windows.
-			if (ring.bDelete && bCanvasFade && fFade > 0)
+			if (bOldestFirst)
+				;	// RemoveOldestFirst decides, once every ring is known
+			else if (ring.bDelete && bCanvasFade && fFade > 0)
 				ring.bDelete = false;
 			// Every ring past the fade's end goes now (2026-12-22): a ring a
 			// frame was too slow where more than one is born, and they piled
 			// up unseen, thousands of them. All but the first, which a
 			// convex ring is filled against.
-			if (bCanvasFade && fFade <= 0 && iRingAge >= fEndAge + 1)
+			if (!bOldestFirst && bCanvasFade && fFade <= 0 && iRingAge >= fEndAge + 1)
 				ring.bDelete = true;
 		}
 		// Mac port: the ring's X-Ray bit, which V2 keeps in the draw mode but
@@ -1200,7 +1262,9 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 		renderer.EndQuadMirror();	// copy top left quadrant to the other three
 	}
 	if (!m_bIsPaused) {	// if unpaused
-		if (m_posDel != m_aRing.end()) {  // if delete requested
+		if (bOldestFirst) {	// Mac addition
+			RemoveOldestFirst(fEndAge);
+		} else if (m_posDel != m_aRing.end()) {  // if delete requested
 			RING&	ring = *m_posDel;
 			ring.bDelete = true;	// cascade delete
 		}

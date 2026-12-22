@@ -37,7 +37,7 @@ int Usage()
 	std::fprintf(stderr,
 		"usage:\n"
 		"  whorld-render <patch.whp> [--frames N] [--size WxH] [--scale S] [--deferred]\n"
-		"                [--ring-fade N [--linear]] [--antialias 0|1] [--metal] [--tolerance px] --out frame.png\n"
+		"                [--ring-fade N [--linear]] [--oldest-first] [--antialias 0|1] [--metal] [--tolerance px] --out frame.png\n"
 		"  whorld-render <snapshot.whs> [--size WxH] [--view WxH] [--fit none|width|height|both]\n"
 		"                [--use-view-size] [--no-letterbox] [--metal] --out frame.png\n"
 		"  whorld-render <snapshot.whs> --as-shown [--size WxH] [--antialias 0|1] [--metal] --out frame.png\n"
@@ -52,7 +52,8 @@ int Usage()
 		"                [--mod modulation.json] [--audio-start S] [--duration S] [--preroll S]\n"
 		"                [--tempo BPM] [--downbeat S] [--gain dB] [--range dB] [--auto-level] [--hits T] [--cg]\n"
 		"  (videos are drawn with Metal where this Mac can; --cg draws them with Core Graphics)\n"
-		"  (ring fade, the patch's Fade or --ring-fade, is eased as in the app; --linear fades evenly)\n");
+		"  (ring fade, the patch's Fade or --ring-fade, is eased as in the app; --linear fades evenly;\n"
+		"  --oldest-first is the app's Remove rings setting)\n");
 	return 2;
 }
 
@@ -176,6 +177,7 @@ int main(int argc, char** argv)
 	float	fTolerance = 0.1f;	// --tolerance: curve flattening, pixels (Curve quality)
 	int		nRingFade = 0;
 	bool	bRingFadeEased = true;	// as the app's default (Settings > Rendering > Ring fade curve)
+	bool	bOldestFirst = false;	// Settings > Picture > Remove rings
 	std::string	sVideo;
 	std::string	sSound;			// a movie's sound (Phase 10.3)
 	double	fSoundStart = -1;	// where its first frame is (Phase 10.4)
@@ -231,6 +233,8 @@ int main(int argc, char** argv)
 			fTolerance = float(std::atof(argv[++i]));
 		else if (!std::strcmp(a, "--antialias") && bHasArg)
 			nAntialias = std::atoi(argv[++i]) != 0;
+		else if (!std::strcmp(a, "--oldest-first"))
+			bOldestFirst = true;
 		else if (!std::strcmp(a, "--ring-fade") && bHasArg)
 			nRingFade = std::atoi(argv[++i]);
 		else if (!std::strcmp(a, "--eased"))	// the default; kept for older commands
@@ -325,6 +329,7 @@ int main(int argc, char** argv)
 		av.nWidth = bSizeSet ? w : 1920;
 		av.nHeight = bSizeSet ? h : 1080;
 		av.bRingFadeEased = bRingFadeEased;
+		av.bOldestFirst = bOldestFirst;
 		int	nLast = -1;
 		bool	bOk = ExportAudioReactiveVideo(patch, sAudio, sVideo, av, [&](int64_t nDone, int64_t nTotal) {
 			int	nPct = static_cast<int>(nDone * 100 / nTotal);
@@ -429,6 +434,7 @@ int main(int argc, char** argv)
 				patch.m_master.fFade = nRingFade;
 			eng.SetFrameRate(60);
 			eng.SetRingFadeEased(bRingFadeEased);
+			eng.SetOldestFirst(bOldestFirst);
 			eng.OnResize(SizeF{float(w / fScale), float(h / fScale)});
 			eng.OnSetPatch(patch);
 			if (nAntialias >= 0)
@@ -474,6 +480,7 @@ int main(int argc, char** argv)
 		opts.bDeferred = bDeferred;
 		opts.nRingFade = nRingFade;
 		opts.bRingFadeEased = bRingFadeEased;
+		opts.bOldestFirst = bOldestFirst;
 		pRenderer = RenderPatch(patch, opts);
 	}
 	if (!pRenderer) {

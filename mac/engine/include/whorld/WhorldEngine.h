@@ -90,6 +90,19 @@ public:
 	// line (an app setting, not part of the patch). Snapshots and movie
 	// frames, which don't record the limit, fade toward their own ring count.
 	void	SetRingFadeEased(bool bEased) { m_bRingFadeEased = bEased; }
+	// Oldest first (Mac addition, 2026-12-22): a ring off the canvas waits
+	// until every older one is off too, instead of going at once and taking
+	// the older ones after it a ring a frame, as on Windows. Rings that drift
+	// different ways (Skew Radius) leave out of order, and that left gaps.
+	// Each fades out as it leaves, and when an old ring leaves that held up
+	// many, they go a few at a time. When more than a quarter of the rings
+	// are waiting, the oldest leave though they're on the canvas, so one that
+	// never does can't hold up the rest. The Rings limit holds either way. Rings growing outward only.
+	void	SetOldestFirst(bool bEnable) {
+		m_bOldestFirst = bEnable;
+		m_bWaitMany = false;
+		m_fLeaveRate = m_fLeaveDue = 0;
+	}
 	// Ring trimming (Mac addition, 2026-12-08): Automatic Quality's cap on
 	// the rings, below the Rings limit, when a patch is too heavy to draw in
 	// time. Never saved: the patch, the Rings slider, MIDI and OSC keep the
@@ -252,6 +265,11 @@ protected:
 	double	m_fRingCap = HUGE_VAL;	// where it is (HUGE_VAL: none),
 	double	m_fRingCapDrawn = HUGE_VAL;	// where it was when last drawn,
 	double	m_fRingCapRate = 60;	// and how fast it moves, in rings a second
+	bool	m_bOldestFirst = false;	// see SetOldestFirst
+	bool	m_bWaitMany = false;	// too many rings are waiting: the oldest leave
+	double	m_fLeaveRate = 0;	// how many rings start to leave a frame,
+	double	m_fLeaveDue = 0;	// and the part of one left over
+	void	RemoveOldestFirst(double fEndAge);
 	bool	m_bFadeTrace = false;	// see SetRingFadeTrace
 	int		m_nFadeRingsShown = -1;	// Fade and the Rings limit as last drawn
 	int		m_nFadeLimitShown = -1;

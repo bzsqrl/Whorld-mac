@@ -51,6 +51,7 @@ struct AudioVideoOptions {
 	double	fDownbeat = -1;		// seconds into the audio: "the one" (Mark Downbeat); -1: none
 	// the engine's settings, as the app's
 	bool	bRingFadeEased = false;
+	bool	bOldestFirst = false;	// WhorldEngine::SetOldestFirst
 	bool	bHueFromPatch = false;
 	// Next and Previous Patch actions step through these, from iPatch
 	std::vector<std::string>	aPlaylist;

@@ -50,6 +50,7 @@ enum Preferences {
 			"Render_nTrimOrder": 2,	// after lowering resolution to 50%
 			"Render_nMinFrameRate": 30,	// never below 30 fps
 			"Rings_bFadeEased": true,
+			"Rings_bOldestFirst": false,	// as on Windows
 			"Rings_bHueFromPatch": false,
 			geometryKey: "",	// Geometry mode takes its default items
 			"OSC_bEnabled": true,
@@ -169,6 +170,13 @@ enum Preferences {
 	static var ringFadeEased: Bool {
 		register()
 		return defaults.bool(forKey: "Rings_bFadeEased")
+	}
+
+	/// Remove rings (new in the Mac port, 2026-12-22): strictly oldest first,
+	/// or as each leaves the canvas, as on Windows.
+	static var oldestFirst: Bool {
+		register()
+		return defaults.bool(forKey: "Rings_bOldestFirst")
 	}
 
 	/// Settings > Picture > Patch colors on load (Mac addition): true, a
@@ -435,6 +443,7 @@ struct PreferencesView: View {
 	@AppStorage(ModMarkers.oscDefaultsKey) private var oscMarkers = true
 	@AppStorage("Render_nMaxFrameRate") private var maxFrameRate = 0
 	@AppStorage("Rings_bFadeEased") private var ringFadeEased = true
+	@AppStorage("Rings_bOldestFirst") private var oldestFirst = false
 	@AppStorage("Rings_bHueFromPatch") private var hueFromPatch = false
 	@AppStorage("OSC_bEnabled") private var oscEnabled = true
 	@AppStorage("OSC_nReceivePort") private var oscReceivePort = 8000
@@ -568,10 +577,17 @@ struct PreferencesView: View {
 					InfoLabel("Ring fade curve", info: "How old rings fade out when Master > Fade is above 0: Linear fades evenly; Eased starts and ends the fade gently.")
 				}
 				.onChange(of: ringFadeEased) { _, eased in model.engine.setRingFadeEased(eased) }
+				Picker(selection: $oldestFirst) {
+					Text("As they leave the canvas").tag(false)
+					Text("Oldest first").tag(true)
+				} label: {
+					InfoLabel("Remove rings", info: "Which rings go when they leave the canvas. As they leave the canvas: each goes as soon as it's off, as on Windows. In patches whose rings drift different ways (Skew Radius), that can leave gaps, with older rings beyond them. Oldest first: a ring waits until every older one has left, then fades out, a few at a time. It fills those gaps, keeping more rings, mostly out of sight; if more than a quarter of the rings are waiting, the oldest fade out early. A patch's Rings limit holds either way. Exports follow this setting.")
+				}
+				.onChange(of: oldestFirst) { _, on in model.engine.setOldestFirst(on) }
 			} header: {
 				Text("Look")
 			} footer: {
-				Text("How patches look as they change and as rings fade.").font(.caption).foregroundStyle(.secondary)
+				Text("How patches look as they change and as rings fade and go.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {

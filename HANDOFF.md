@@ -769,6 +769,20 @@ What was learned, so it isn't measured again:
   vain (at most after 1, then 2, 4, 8 minutes). A GPU with little to do slows
   its clock and reads about 55% busy however little it has, so when times are
   that low one step up is tried although it isn't predicted to fit.
+- **How rings go** (2026-12-22, the user's report: digi smoke2, horn smoke).
+  A ring dies when all its vertices are off the canvas, whatever its age, and
+  takes the older ones after it a ring a frame (one such run at a time), as
+  on Windows. Rings drifting different ways (Skew Radius) leave out of order:
+  about half or more do in 18 of the 25 samples. Settings > Picture > Remove
+  rings (`Rings_bOldestFirst`, off at first, the user's choice; app-wide, not
+  in the patch; exports follow it) is `WhorldEngine::SetOldestFirst`: strictly
+  by age, but once over a quarter of the rings wait, the oldest fade out
+  early, or one that never leaves (Neural leaves) holds up all the rest. It
+  keeps up to 70% more rings, mostly off screen, for almost no draw time.
+  Each ring fades out over half a second as it leaves (`RING::fLeave`), and
+  those one old ring held up start a few a frame, over a couple of seconds
+  (the user's report, same day: at first they all went in one frame, 208
+  visible ones at worst in vortex; now it loses about 4 rings' worth).
 - **Fade piled rings up** (fixed 2026-12-22): its end at the canvas moved in
   by at most 0.05 x Fade rings a frame while each ring born moves it out by
   one, so at a low Fade it never caught up and rings went on far past the

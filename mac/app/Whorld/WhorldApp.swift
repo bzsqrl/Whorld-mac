@@ -304,6 +304,7 @@ final class AppModel: ObservableObject {
 		engine.preferMetal = Preferences.preferMetal
 		engine.maxFrameRate = Preferences.maxFrameRate
 		engine.setRingFadeEased(Preferences.ringFadeEased)
+		engine.setOldestFirst(Preferences.oldestFirst)
 		engine.curveTolerance = Self.curveTolerance(curveQuality)	// Curve quality (Mac addition)
 		engine.userRenderScale = renderScale	// and automatic quality, which steps below them
 		engine.autoQuality = autoQuality

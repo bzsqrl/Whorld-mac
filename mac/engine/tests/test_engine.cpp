@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <memory>
 
 using namespace whorld;
@@ -1159,6 +1160,139 @@ TEST(RingFadeIsByAge) {
 			CHECK(nMostFaded <= nFade + 1);	// a ring part of the way to the next
 		}
 	}
+}
+
+namespace {
+// Runs a sample patch, following each ring by its color and birth: how many
+// went while an older one stayed, and the most there were
+struct RingRun {
+	int		nRemoved = 0, nOutOfOrder = 0;
+	size_t	nMost = 0, nLast = 0;
+};
+
+RingRun RunRings(const std::string& sPath, bool bOldestFirst, double fFade, int nFrames)
+{
+	auto	eng = MakeEngine(1512, 982);
+	eng->SetFrameRate(60);
+	eng->SetOldestFirst(bOldestFirst);
+	Patch	p;
+	CHECK(p.Read(sPath));
+	p.SetMasterProp(Patch::MASTER_Fade, fFade);
+	eng->OnSetPatch(p);
+	RecordingRenderer	r;
+	RingRun	run;
+	// a ring's list node keeps its address while it lives; the hue tells it
+	// from a new ring in the same place
+	std::vector<std::pair<const void*, double>>	prev;
+	for (int f = 0; f < nFrames; f++) {
+		r.Reset();
+		eng->Draw(r);
+		std::set<std::pair<const void*, double>>	now;
+		std::vector<std::pair<const void*, double>>	order;
+		for (const auto& ring : eng->GetRings()) {	// newest first
+			order.push_back({&ring, ring.fHue});
+			now.insert(order.back());
+		}
+		bool	bOlderStays = false;
+		for (auto it = prev.rbegin(); it != prev.rend(); ++it) {	// oldest first
+			if (now.count(*it)) {
+				bOlderStays = true;
+			} else {
+				run.nRemoved++;
+				run.nOutOfOrder += bOlderStays;
+			}
+		}
+		prev.swap(order);
+		run.nMost = std::max(run.nMost, prev.size());
+	}
+	run.nLast = prev.size();
+	return run;
+}
+}
+
+// Oldest first (Mac addition, 2026-12-22; a user's report): horn smoke's
+// rings drift every way, and leave the canvas out of order
+TEST(OldestFirstRemovesRingsInOrder) {
+	fs::path	dir = fs::path(WHORLD_TESTDATA_DIR) / "patches";
+	if (!fs::exists(dir)) {
+		std::printf("  (no sample patches; skipped)\n");
+		return;
+	}
+	std::string	sPath = (dir / "horn smoke_cvx.whp").string();
+	RingRun	win = RunRings(sPath, false, 0, 3000);
+	std::printf("  off: %d of %d out of order, at most %zu rings\n", win.nOutOfOrder, win.nRemoved, win.nMost);
+	CHECK(win.nOutOfOrder > win.nRemoved / 2);	// as on Windows
+	for (double fFade : {0.0, 1.0, 20.0}) {
+		RingRun	run = RunRings(sPath, true, fFade, 3000);
+		std::printf("  on, Fade %g: %d of %d out of order, at most %zu rings\n", fFade, run.nOutOfOrder, run.nRemoved, run.nMost);
+		CHECK_EQ(run.nOutOfOrder, 0);
+		CHECK(run.nRemoved > 400);
+		CHECK(run.nMost <= 100);	// its Rings limit
+	}
+}
+
+// and those an old ring held up go gradually once it has left, each fading
+// out (the user's report, 2026-12-22: they all went at once)
+TEST(OldestFirstRemovesRingsGradually) {
+	fs::path	dir = fs::path(WHORLD_TESTDATA_DIR) / "patches";
+	if (!fs::exists(dir)) {
+		std::printf("  (no sample patches; skipped)\n");
+		return;
+	}
+	auto	eng = MakeEngine(1512, 982);
+	eng->SetFrameRate(60);
+	eng->SetOldestFirst(true);
+	eng->SetRingFadeTrace(true);
+	Patch	p;
+	CHECK(p.Read((dir / "horn smoke_cvx.whp").string()));
+	p.SetMasterProp(Patch::MASTER_Fade, 0);
+	p.SetMasterProp(Patch::MASTER_Rings, 1000);	// only the canvas removes rings
+	eng->OnSetPatch(p);
+	RecordingRenderer	r;
+	std::map<const void*, float>	prev;
+	int		nGone = 0, nMost = 0;
+	float	fLost = 0;	// the most of one ring's fade lost in a frame
+	for (int f = 0; f < 3000; f++) {
+		r.Reset();
+		eng->Draw(r);
+		std::map<const void*, float>	now;
+		for (const auto& t : eng->GetRingFadeTrace())
+			now[t.pRing] = t.fFade;
+		int		nNow = 0;
+		for (const auto& [pRing, fFade] : prev) {
+			auto	it = now.find(pRing);
+			bool	bGone = it == now.end() || it->second > fFade;	// or a new ring in its place
+			nNow += bGone;
+			fLost = std::max(fLost, bGone ? fFade : fFade - it->second);
+		}
+		nGone += nNow;
+		nMost = std::max(nMost, nNow);
+		prev.swap(now);
+	}
+	std::printf("  %d went, at most %d in a frame, fading by at most %.3f a frame\n", nGone, nMost, fLost);
+	CHECK(nGone > 200);
+	CHECK(nMost <= 3);
+	CHECK(fLost < 0.05f);
+}
+
+// and a ring that never leaves the canvas doesn't hold up the rest forever
+TEST(OldestFirstDoesntPileUp) {
+	auto	eng = MakeEngine(400, 400);
+	eng->SetOldestFirst(true);
+	Patch	p = DefaultPatch();
+	eng->OnSetPatch(p);
+	RunFrames(*eng, 200);
+	p.m_aParam.row[Patch::PARAM_RingGrowth].fVal = 0.02;	// the rings there hardly move
+	p.m_aParam.row[Patch::PARAM_RingSpacing].fVal = 0.02;
+	p.m_aParam.row[Patch::PARAM_SkewRadius].fVal = 1000;	// and new ones are gone in no time
+	eng->OnSetPatch(p);
+	size_t	nMost = 0;
+	for (int f = 0; f < 3000; f++) {
+		RunFrames(*eng, 1);
+		nMost = std::max(nMost, eng->GetRingCount());
+	}
+	std::printf("  at most %zu rings, %zu at the end\n", nMost, eng->GetRingCount());
+	CHECK(nMost < 200);
 }
 
 // Fade's end keeps up with the rings being born, however few it fades

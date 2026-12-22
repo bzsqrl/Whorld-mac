@@ -329,6 +329,10 @@ typedef struct {
 // Ring fade curve (Settings > Display; WhorldEngine::SetRingFadeEased): the
 // Fade master property's fade follows an S-curve if YES, else a line.
 - (void)setRingFadeEased:(BOOL)eased;
+// Settings > Picture > Remove rings (Mac addition, 2026-12-22;
+// WhorldEngine::SetOldestFirst): strictly by age, or as each leaves the
+// canvas, as on Windows.
+- (void)setOldestFirst:(BOOL)enable;
 // Settings > Display > Patch colors on load (Mac addition): a loaded patch
 // starts the hue from its own Hue, or carries on from the previous patch
 - (void)setHueFromPatch:(BOOL)fromPatch;

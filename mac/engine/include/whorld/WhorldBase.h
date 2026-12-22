@@ -233,6 +233,8 @@ protected:
 		// before then (WhorldEngine::Draw). Not saved: snapshots encode
 		// the RINGDEF fields one by one, at their Windows sizes.
 		float	fFadeShown = -1;
+		// Mac addition: below 1, it's leaving (SetOldestFirst), and fades out
+		float	fLeave = 1;
 	};
 	struct GLOB_RING {	// global ring offsets
 		#define GLOBRINGDEF(type, name) type name;
