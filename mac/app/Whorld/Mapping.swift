@@ -177,7 +177,7 @@ struct MappingPanel: View {
 					.truncationMode(.middle)
 					.layoutPriority(-1)
 					.hoverTip("Mappings are saved with the playlist (File > Playlist > Save Playlist, ⌥⌘S)")
-				MidiInputMenu()	// the MIDI input, here too (as Settings > Input; the user's request, 2026-11-26)
+				MidiInputMenu()	// the MIDI input, here too (as Settings > Connections; the user's request, 2026-11-26)
 			}
 			.padding(8)
 		}
@@ -287,7 +287,7 @@ private struct MidiInputMenu: View {
 		}
 		.menuStyle(.borderlessButton)
 		.fixedSize()
-		.hoverTip("The MIDI device Whorld listens to (also in Settings > Input)")
+		.hoverTip("The MIDI device Whorld listens to (also in Settings > Connections)")
 		.onChange(of: midiInput) { _, name in
 			model.engine.midiInputName = name.isEmpty ? nil : name
 		}

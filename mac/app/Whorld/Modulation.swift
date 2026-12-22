@@ -21,6 +21,24 @@ import Observation
 
 /// The audio input's settings, kept in Whorld's settings.
 enum AudioSettings {
+	/// Ableton Link's state, for its row (and Settings > Connections)
+	static var linkStatus: String {
+		let link = WHLink.shared
+		guard UserDefaults.standard.bool(forKey: linkKey) else { return "" }
+		let n = link.peers
+		// short (the user's request, 2026-12-16: "No other Link apps yet:
+		// the beat comes from the music" was a sentence); the rest is in the tip
+		if link.reconnecting {
+			return "Reconnecting…"
+		}
+		if n == 0 {
+			return "No peers"
+		}
+		let apps = n == 1 ? "1 peer" : "\(n) peers"
+		let transport = UserDefaults.standard.bool(forKey: linkSyncKey) ? (link.playing ? " · playing" : " · stopped") : ""
+		return apps + String(format: " · %.1f BPM", link.tempo) + transport
+	}
+
 	static let inputKey = "Audio_sInputUID"	// "" none, "default", or a device uid
 	static let firstKey = "Audio_nChannelFirst"
 	static let countKey = "Audio_nChannelCount"	// 0: all channels, mixed
@@ -345,23 +363,7 @@ private struct AudioInputSection: View {
 
 	private var input: WHAudioInput { .shared }
 
-	/// Ableton Link's state, for its row
-	private var linkStatus: String {
-		let link = WHLink.shared
-		guard linkEnabled else { return "" }
-		let n = link.peers
-		// short (the user's request, 2026-12-16: "No other Link apps yet:
-		// the beat comes from the music" was a sentence); the rest is in the tip
-		if link.reconnecting {
-			return "Reconnecting…"
-		}
-		if n == 0 {
-			return "No peers"
-		}
-		let apps = n == 1 ? "1 peer" : "\(n) peers"
-		let transport = linkSync ? (link.playing ? " · playing" : " · stopped") : ""
-		return apps + String(format: " · %.1f BPM", link.tempo) + transport
-	}
+	private var linkStatus: String { AudioSettings.linkStatus }
 
 	var body: some View {
 		let devices = WHAudioInput.devices

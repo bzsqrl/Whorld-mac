@@ -804,11 +804,14 @@ What was learned, so it isn't measured again:
   is Windows' size); Automatic quality's switch in Settings > Performance too;
   "When to trim"; Clear on Patch Change by one name; Wheel sensitivity shown
   as a multiple of the usual (`Input_fWheelSense` still stored as before).
-  Proposed, not decided: 2, a Connections tab (MIDI, OSC, Syphon, Link), the
-  menu-only preferences in Settings, Geometry mode's list behind a button;
-  3, a Playlist menu out of Image, View's panels in a submenu, Take Snapshot
-  at the top level, a Layouts heading, Key Map's files in its panel; later,
-  a search field in Settings.
+  Round 2 built (2026-12-22): Settings >
+  Connections (tab 6: MIDI, OSC, Syphon, Link, each still in its menus);
+  Launch timing, Clear on patch change, Tempo step, Pitch bend and Reset to
+  1.1 in Settings too; Geometry mode's list in a sheet. Tips on hover and
+  Key Map in Panels stay in View only (the user's request, 2026-11-25).
+  Proposed, not decided: 3, a Playlist menu out of Image, View's panels in a
+  submenu, Take Snapshot at the top level, a Layouts heading, Key Map's files
+  in its panel; later, a search field in Settings.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

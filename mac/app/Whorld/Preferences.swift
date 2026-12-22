@@ -452,6 +452,13 @@ struct PreferencesView: View {
 	@AppStorage("OSC_nSendPort") private var oscSendPort = 8001
 	@AppStorage("OSC_sHost") private var oscHost = ""
 
+	@AppStorage(AudioSettings.linkKey) private var linkEnabled = false
+	@AppStorage(AudioSettings.linkSyncKey) private var linkSync = false
+	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false
+	@AppStorage(TapTempoFeed.stepKey) private var tempoStep = 1.0
+	@AppStorage(TapTempoFeed.bendKey) private var tempoBend = 4.0
+	@AppStorage(LaunchTiming.key) private var launchTiming = 0
+
 	@AppStorage("Settings_nTab") private var tab = 0	// the tab last shown
 
 	var body: some View {
@@ -485,6 +492,11 @@ struct PreferencesView: View {
 				.themedForm()
 				.tabItem { Label("Input", systemImage: "hand.point.up.left") }
 				.tag(3)
+			Form { connectionsTab }
+				.formStyle(.grouped)
+				.themedForm()
+				.tabItem { Label("Connections", systemImage: "cable.connector") }
+				.tag(6)	// a new number, as Appearance's
 			Form { exportTab }
 				.formStyle(.grouped)
 				.themedForm()
@@ -600,7 +612,22 @@ struct PreferencesView: View {
 				Text("Patches move a step each frame, so the frame rate sets how fast they run.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
-			GeometrySection()
+			Section {	// the Image menu's and the Playlist's, here too (2026-12-22)
+				Picker(selection: $launchTiming) {
+					ForEach(LaunchTiming.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+				} label: {
+					InfoLabel("Launch timing", info: "When Go plays the cued patch: now, or on the next beat, bar or 4 bars of the Tempo (at once without a beat).")
+				}
+				Toggle(isOn: $model.clearOnPatchChange) {
+					InfoLabel("Clear on patch change", info: "Every patch starts on an empty screen, as if Clear were pressed as it plays, instead of the rings already there turning into the new patch.")
+				}
+				GeometryRow()
+			} header: {
+				Text("Playing patches")
+			} footer: {
+				Text("Launch timing and Clear are also in the Playlist's Go menu and the Image menu.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 	}
 
 	@ViewBuilder private var performanceTab: some View {
@@ -784,6 +811,50 @@ struct PreferencesView: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			modifierSteps
+			Section {	// the Modulation window's and the Audio menu's, here too (2026-12-22)
+				Picker(selection: $tempoStep) {
+					ForEach(TapTempoFeed.steps, id: \.self) { Text("\($0.formatted()) BPM").tag($0) }
+				} label: {
+					InfoLabel("Tempo step", info: "How far a press of Tempo Up or Tempo Down moves the Tempo (Key Map actions: ⇧, and ⇧. over the picture at first). While the music or Ableton Link sets the beat, those keys step Live Offset 10 ms instead.")
+				}
+				Picker(selection: $tempoBend) {
+					ForEach(TapTempoFeed.bends, id: \.self) { Text("\($0.formatted())%").tag($0) }
+				} label: {
+					InfoLabel("Pitch bend", info: "How much faster or slower the beat runs while a Pitch Bend key is held (Key Map actions: , and . over the picture at first), to line Whorld's beat up with music it isn't following. While the music or Ableton Link sets the beat, those keys slide Live Offset instead.")
+				}
+				Toggle(isOn: $resetOnModOn) {
+					InfoLabel("Reset to 1.1 when turned on", info: "Turning Tempo Modulation on starts the count at bar 1, beat 1, as Audio › Reset to 1.1 would: turn it on just before the one.")
+				}
+			} header: {
+				Text("Tempo keys and count")
+			} footer: {
+				Text("Also Step and Bend in the Modulation window, and Audio › Reset to 1.1 When Turned On.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
+	}
+
+	private static let syphonCustom = 100, syphonAsk = 101
+
+	/// View › Syphon's sizes as a menu: -1 the output's own, a preset, or a
+	/// custom one, asked for
+	private var syphonChoice: Binding<Int> {
+		Binding(get: {
+			guard let s = model.syphonSize else { return -1 }
+			return AppModel.syphonPresets.firstIndex { $0 == s } ?? Self.syphonCustom
+		}, set: { i in
+			if i == Self.syphonAsk {
+				DispatchQueue.main.async { model.askSyphonSize() }	// once the menu has closed
+			} else if i == -1 {
+				model.setSyphonSize(nil)
+			} else if AppModel.syphonPresets.indices.contains(i) {
+				model.setSyphonSize(AppModel.syphonPresets[i])
+			}
+		})
+	}
+
+	/// What Whorld connects to (the menus and settings review, 2026-12-22):
+	/// MIDI and OSC were under Input, Syphon and Link in menus alone
+	@ViewBuilder private var connectionsTab: some View {
 			Section {
 				let _ = model.changes.midi.n
 				Picker("MIDI input", selection: $midiInput) {
@@ -839,6 +910,48 @@ struct PreferencesView: View {
 			.onChange(of: oscEnabled) { model.restartOSC() }
 			.onChange(of: oscReceivePort) { model.restartOSC() }
 			.onChange(of: oscSendPort) { model.restartOSC() }
+			Section {	// also View › Syphon and the Perform Bar (here since 2026-12-22)
+				Toggle(isOn: Binding(get: { model.syphonEnabled }, set: { model.setSyphonEnabled($0) })) {
+					InfoLabel("Syphon output", info: "Sends Whorld's picture to other apps on this Mac, such as Resolume, MadMapper, OBS and TouchDesigner, where it's listed as Whorld.")
+					SyphonStatus()
+				}
+				Picker(selection: syphonChoice) {
+					Text("Match the output").tag(-1)
+					ForEach(AppModel.syphonPresets.indices, id: \.self) { i in
+						Text(verbatim: "\(AppModel.syphonPresets[i].width) × \(AppModel.syphonPresets[i].height)").tag(i)
+					}
+					Divider()
+					if syphonChoice.wrappedValue == Self.syphonCustom, let s = model.syphonSize {
+						Text(verbatim: "Custom (\(s.width) × \(s.height))").tag(Self.syphonCustom)
+					}
+					Text("Custom size…").tag(Self.syphonAsk)
+				} label: {
+					InfoLabel("Size", info: "Match the output sends the frames Whorld shows, at their size. A fixed size is drawn a second time for Syphon, the picture scaled to fit, with more of the pattern on the longer side.")
+				}
+				.disabled(!model.syphonEnabled)
+			} header: {
+				Text("Syphon")
+			} footer: {
+				Text("The picture, to other apps on this Mac. Also View › Syphon (⇧⌘Y), and its logo in the Perform Bar.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
+			Section {	// also the Audio menu and the Modulation window
+				Toggle(isOn: $linkEnabled) {
+					InfoLabel("Ableton Link", info: "Keeps time with Ableton Live and other Link apps on this Mac or the network: while the session has other apps, its tempo, beats and bars drive Whorld's beat, in place of the one it hears in the music.")
+					LinkStatus()
+				}
+				.onChange(of: linkEnabled) { _, on in WHLink.shared.enabled = on }
+				Toggle(isOn: $linkSync) {
+					InfoLabel("Start/Stop sync", info: "Beats only while the Link session plays (Ableton Live's transport, for one).")
+				}
+				.onChange(of: linkSync) { _, on in WHLink.shared.startStopSync = on }
+				.disabled(!linkEnabled)
+			} header: {
+				Text("Ableton Link")
+			} footer: {
+				Text("The beat, shared with other music apps. Also in the Audio menu and the Modulation window.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 	}
 
 	@ViewBuilder private var exportTab: some View {
@@ -913,7 +1026,44 @@ struct PreferencesView: View {
 	}
 }
 
-/// Settings > Picture > Geometry mode (the user's request, 2026-12-09): what
+/// Geometry mode in Settings > Picture: its checklist opens from a button
+/// (2026-12-22; it filled the tab before)
+private struct GeometryRow: View {
+	@AppStorage(Preferences.geometryKey) private var changed = ""
+	@State private var choosing = false
+	@Environment(\.palette) private var palette
+
+	var body: some View {
+		LabeledContent {
+			HStack {
+				Text(changed.isEmpty ? "Shape and motion" : "Your choice").foregroundStyle(.secondary)
+				Button("Choose…") { choosing = true }
+					.accessibilityLabel("Choose what Geometry mode changes")
+			}
+		} label: {
+			InfoLabel("Geometry mode", info: "What playing a patch in Geometry mode (Image › Geometry Only, ⌘G) takes from the patch; everything else stays as it is. By default its shape and motion.")
+		}
+		.sheet(isPresented: $choosing) {
+			VStack(spacing: 0) {
+				Form { GeometrySection() }
+					.formStyle(.grouped)
+					.themedForm()
+				Divider()
+				HStack {
+					Spacer()
+					Button("Done") { choosing = false }
+						.keyboardShortcut(.defaultAction)
+				}
+				.padding(12)
+			}
+			.frame(width: 460, height: 640)
+			.background(palette.color("window"))
+			.themed()
+		}
+	}
+}
+
+/// Geometry mode's checklist (the user's request, 2026-12-09): what
 /// playing a patch in Geometry mode takes from it (whorld::Patch::
 /// GeometryMask), in groups that switch together. Speed, Tempo and
 /// Antialiasing aren't offered: they're always kept.
@@ -1245,7 +1395,7 @@ private struct IntField: View {
 	}
 }
 
-/// Settings > Input > OSC's status line: listening where, and who's connected,
+/// Settings > Connections > OSC's status line: listening where, and who's connected,
 /// checked once a second while Settings is open.
 private struct OSCStatus: View {
 	@EnvironmentObject private var model: AppModel
@@ -1265,6 +1415,33 @@ private struct OSCStatus: View {
 				.font(.caption)
 				.foregroundStyle(model.oscError == nil ? Color.secondary : Color.red)
 				.textSelection(.enabled)
+		}
+	}
+}
+
+/// Settings > Connections > Syphon's status line, checked once a second
+private struct SyphonStatus: View {
+	@EnvironmentObject private var model: AppModel
+
+	var body: some View {
+		TimelineView(.periodic(from: .now, by: 1)) { _ in
+			Text(["Off", "On · no app receiving", "On · an app is receiving"][model.syphonState])
+				.font(.caption)
+				.foregroundStyle(.secondary)
+		}
+	}
+}
+
+/// Settings > Connections > Ableton Link's status line, as the Modulation
+/// window's tip, checked once a second
+private struct LinkStatus: View {
+	@AppStorage(AudioSettings.linkKey) private var on = false
+
+	var body: some View {
+		TimelineView(.periodic(from: .now, by: 1)) { _ in
+			Text(on ? AudioSettings.linkStatus : "Off")
+				.font(.caption)
+				.foregroundStyle(.secondary)
 		}
 	}
 }
