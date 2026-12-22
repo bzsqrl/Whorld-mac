@@ -756,10 +756,13 @@ What was learned, so it isn't measured again:
 - **Suggested, not decided by the user:** antialiasing off as a quality step
   (1.6 to 11 times faster on the six heaviest random settings); keeping motion
   at full speed when frames are missed (stepping the engine without drawing,
-  under 0.3 ms a step; not what Windows does); counting refreshes the display
-  link skips. Those (1 to 4 a second in the window) are macOS's: a bare test
-  app changing a color has them too, and Whorld with no drawing at all. Full
-  screen with nothing over the picture has none (2026-12-22).
+  under 0.3 ms a step; not what Windows does).
+- **Refreshes macOS skips** (2026-12-22; `SkipCounter.h`): their own line in
+  the frame rate's pop-up only (the user's choice); Automatic Quality ignores
+  them and the frame rate isn't orange for them. They (0 to 4 a second in the
+  window) are macOS's: a bare test app changing a color has them too, and
+  Whorld with no drawing at all. Full screen with nothing over the picture
+  has none.
 - **A file opened in full screen** (2026-12-22): SwiftUI brought the main
   window up over the picture, which also brought the skips (the review's
   "about 5 a second with boomer full screen"). Every window scene now has

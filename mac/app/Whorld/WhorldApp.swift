@@ -266,8 +266,8 @@ final class AppModel: ObservableObject {
 			// every open panel, about 100 ms with four open, a stutter)
 			if self.showStats {
 				StripFeed.shared.setSyphon(self.syphonState)
-				var detail = String(format: "%.0f frames a second\n%ld display refreshes missed in the last second\nDraw time: %.1f ms on the CPU",
-					e.framesPerSecond, e.missedFrames, e.renderMilliseconds)
+				var detail = String(format: "%.0f frames a second\n%ld display refreshes missed in the last second\n%ld skipped by macOS (not Whorld's drawing)\nDraw time: %.1f ms on the CPU",
+					e.framesPerSecond, e.missedFrames, e.skippedRefreshes, e.renderMilliseconds)
 				if e.gpuMilliseconds > 0 { detail += String(format: ", %.1f ms on the GPU", e.gpuMilliseconds) }
 				detail += "\n\(e.ringCount) rings\n\(e.refreshRate) Hz display · \(e.rendererName)"
 				if self.autoQuality {
@@ -279,7 +279,7 @@ final class AppModel: ObservableObject {
 					percent: Int((self.renderScale * (self.autoQuality ? e.autoScaleFactor : 1) * 100).rounded()))
 			}
 			if Self.logStats {	// WHORLD_STATS=1: also print, for measuring
-				FileHandle.standardError.write(Data((text + "\n").utf8))
+				FileHandle.standardError.write(Data((text + " · \(e.skippedRefreshes) skipped\n").utf8))
 			}
 			if osc {
 				e.oscSendStats(text)

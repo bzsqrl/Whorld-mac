@@ -28,6 +28,7 @@
 #include <IOSurface/IOSurface.h>
 #include "whorld/AutoAdvance.h"
 #include "whorld/AutoQuality.h"
+#include "whorld/SkipCounter.h"
 #include "whorld/Controls.h"
 #include "whorld/MidiManager.h"
 #include "whorld/Playlist.h"
@@ -636,6 +637,8 @@ public:
 	int		_missed;	// refreshes this second with no new frame
 	BOOL	_presented;	// a frame has been shown
 	NSInteger	_missedFrames;
+	whorld::SkipCounter	_skips;	// refreshes macOS skipped (presenter thread)
+	NSInteger	_skippedRefreshes;
 	std::atomic<double>	_lastMissAt;	// when the live view last missed a refresh (CACurrentMediaTime): video exports yield
 	// Automatic quality: its decisions (presenter thread), the render loop's
 	// frame times (under _mutex), and their effect, read by the render
@@ -748,6 +751,7 @@ public:
 		_shownImage = nullptr;
 		_missed = 0;
 		_missedFrames = 0;
+		_skippedRefreshes = 0;
 		_lastMissAt = 0;
 		_cancelExport = false;
 		__weak WHEngine	*weakSelf = self;
@@ -3460,7 +3464,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		double	gpuMs = gpuN ? gpuSum / gpuN : 0;
 		double	fps = _deliveredFrames / (now - _statStart);
 		double	renderMs = n ? sum / n : 0;
-		NSInteger	missed = _missed;
+		NSInteger	missed = _missed, skipped = _skips.Take();
 		bool	bMetal = _handoff->metalActive;
 		_missed = 0;
 		_deliveredFrames = 0;
@@ -3479,6 +3483,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			strong->_ringCount = (NSInteger)rings;
 			strong->_refreshRate = rate;
 			strong->_missedFrames = missed;
+			strong->_skippedRefreshes = skipped;
 			if (strong->_statsHandler)
 				strong->_statsHandler();
 		});
@@ -3673,6 +3678,11 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 
 - (int)refreshRate { return _refreshRate; }
 - (NSInteger)missedFrames { return _missedFrames; }
+- (NSInteger)skippedRefreshes { return _skippedRefreshes; }
+
+// Presenter thread, around each refresh's work
+- (void)refreshAt:(CFTimeInterval)timestamp link:(const void *)link { _skips.OnRefresh(timestamp, link); }
+- (void)refreshDone { _skips.OnDone(CACurrentMediaTime()); }
 
 @end
 
@@ -3832,8 +3842,10 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	}
 	CFTimeInterval	period = link.targetTimestamp - link.timestamp;
 	int		rate = period > 0 ? (int)std::lround(1 / period) : 60;
+	[engine refreshAt:link.timestamp link:(__bridge const void *)link];
 	[engine presentFrame];
 	[engine requestFrameWithPixelWidth:w height:h scale:scale refreshRate:rate];
+	[engine refreshDone];
 }
 
 - (void)updateTrackingAreas

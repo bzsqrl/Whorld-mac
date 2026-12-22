@@ -652,6 +652,7 @@ typedef struct {
 @property (nonatomic, readonly) NSInteger ringCount;
 @property (nonatomic, readonly) int refreshRate;
 @property (nonatomic, readonly) NSInteger missedFrames;	// refreshes without a new frame
+@property (nonatomic, readonly) NSInteger skippedRefreshes;	// refreshes macOS skipped, whatever Whorld drew (SkipCounter.h)
 @property (nonatomic, copy, nullable) void (^statsHandler)(void);
 
 @end
