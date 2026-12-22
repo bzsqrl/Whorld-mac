@@ -11,6 +11,7 @@
 add_library(whorld_engine STATIC
   src/AudioAnalyzer.cpp
   src/AutoAdvance.cpp
+  src/AutoQuality.cpp
   src/BeatTracker.cpp
   src/ByteIO.cpp
   src/Controls.cpp

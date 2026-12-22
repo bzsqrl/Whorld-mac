@@ -27,6 +27,7 @@
 #include "VideoWriter.h"
 #include <IOSurface/IOSurface.h>
 #include "whorld/AutoAdvance.h"
+#include "whorld/AutoQuality.h"
 #include "whorld/Controls.h"
 #include "whorld/MidiManager.h"
 #include "whorld/Playlist.h"
@@ -636,18 +637,12 @@ public:
 	BOOL	_presented;	// a frame has been shown
 	NSInteger	_missedFrames;
 	std::atomic<double>	_lastMissAt;	// when the live view last missed a refresh (CACurrentMediaTime): video exports yield
-	// Automatic quality: the step (0: the settings) and its window's counts
-	// (presenter thread), the render loop's frame times (under _mutex), and
-	// the step's effect, read by the render thread and the view
-	int		_aqLevel;
-	int		_aqRefreshes, _aqMissed;
-	CFTimeInterval	_aqWindowStart;
-	int		_aqSettle;	// windows to wait after a step
-	int		_aqCalm;	// calm windows in a row
-	int		_aqUpHold;	// calm windows needed to step up
-	int		_aqSinceUp;	// windows since the last step up
+	// Automatic quality: its decisions (presenter thread), the render loop's
+	// frame times (under _mutex), and their effect, read by the render
+	// thread and the view
+	whorld::AutoQuality	_aq;
+	std::atomic<bool>	_aqPatchChanged;	// a patch was loaded or played
 	double	_aqCpuSum;	// the render thread's work, less its waits for the GPU (under _mutex)
-	double	_aqRenderSum;
 	int		_aqRenderFrames;
 	std::atomic<float>	_aqTolerance;	// 0: the setting's
 	// Audio modulation as the last frame applied it (under _mutex), for the
@@ -670,7 +665,6 @@ public:
 	// cap as last drawn, from the render thread
 	std::atomic<double>	_aqCapTarget, _aqCapRate, _aqCapDrawn;
 	std::atomic<int>	_aqRings, _aqRingLimit;
-	double	_aqCap;	// the controller's cap (presenter thread; HUGE_VAL: none)
 }
 
 - (instancetype)init
@@ -736,8 +730,7 @@ public:
 		_preferMetal = true;
 		_curveTolerance = 0.1f;
 		_userRenderScale = 1;
-		_aqUpHold = 4;
-		_aqSinceUp = 1000;	// no step up yet
+		_aqPatchChanged = false;
 		_aqCpuSum = 0;
 		_aqTolerance = 0;
 		_aqScale = 1;
@@ -746,7 +739,6 @@ public:
 		_aqCapDrawn = HUGE_VAL;
 		_aqRings = 0;
 		_aqRingLimit = INT_MAX;
-		_aqCap = HUGE_VAL;
 		self.trimRings = YES;
 		self.trimOrder = 2;
 		self.minFrameRate = 30;
@@ -880,6 +872,7 @@ public:
 - (void)sendDocument:(const whorld::Patch&)doc
 {
 	_doc = doc;
+	_aqPatchChanged = true;	// automatic quality starts judging afresh
 	if (_geometryMode && !_geometryMask.abMain[whorld::WhorldBase::MAIN_Hue]) {
 		whorld::WhorldEngine	*pEngine = _engine.get();
 		[self pushJob:[pEngine, doc] {
@@ -3161,7 +3154,6 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_liveMovie = movieState;
 			_liveTarget = whorld::SizeF{float(w / scale), float(h / scale)};
 			_statRenderSum += ms;
-			_aqRenderSum += ms;
 			_aqCpuSum += std::max(0.0, ms - fGpuWaitMs);
 			_aqRenderFrames++;
 			_statFrames++;
@@ -3179,7 +3171,13 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		// Core Graphics: hand the frame to the next refresh (presentFrame)
 		if (!bMetal)
 			_handoff->Put(image, scale);
-		[self drawSyphonFrameForWidth:w height:h scale:scale metal:bMetal];
+		auto	tSyphon = std::chrono::steady_clock::now();
+		double	fSyphonWaitMs = [self drawSyphonFrameForWidth:w height:h scale:scale metal:bMetal];
+		double	fSyphonMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSyphon).count();
+		{	// part of what a frame costs, for automatic quality
+			std::lock_guard<std::mutex>	lock(_mutex);
+			_aqCpuSum += std::max(0.0, fSyphonMs - fSyphonWaitMs);
+		}
 	}
 }
 
@@ -3204,8 +3202,9 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 // Render thread, after the live frame: Syphon's fixed size. The same frame
 // again (DrawAtSize doesn't advance), into a pool of its own, drawn as if
 // the view were the fixed size divided by a scale that fits the view's
-// picture in it, much as a Retina display draws a window's DIPs.
-- (void)drawSyphonFrameForWidth:(int)w height:(int)h scale:(double)scale metal:(bool)bMetal
+// picture in it, much as a Retina display draws a window's DIPs. Returns
+// the milliseconds spent waiting for the GPU, not working.
+- (double)drawSyphonFrameForWidth:(int)w height:(int)h scale:(double)scale metal:(bool)bMetal
 {
 	int		fw, fh;
 	WHSyphon	*syphon = [self syphonServerWidth:&fw height:&fh];
@@ -3214,10 +3213,10 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 			_syphonMetal.reset();
 			[self releaseSyphonSurfaces];
 		}
-		return;
+		return 0;
 	}
 	if (!syphon.hasClients)
-		return;	// nobody receiving: don't draw
+		return 0;	// nobody receiving: don't draw
 	double	fViewW = w / scale, fViewH = h / scale;	// the view in DIPs
 	double	fScale = std::min(fw / fViewW, fh / fViewH);
 	if (fw != _syphonSurfWidth || fh != _syphonSurfHeight || fScale != _syphonSurfScale
@@ -3233,16 +3232,17 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		_syphonMetal = std::make_unique<whorld::MetalRenderer>(fw, fh, fScale, 0);	// coverage mode, as live
 		if (!_syphonMetal->IsValid()) {
 			_syphonMetal.reset();
-			return;
+			return 0;
 		}
 	}
 	// drawing, and up to three waiting for Syphon's copy
 	Surface	*pSurf = [self freeSurfaceIn:_syphonSurfaces width:fw height:fh max:4];
 	if (!pSurf)
-		return;
+		return 0;
 	IOSurfaceRef	image = pSurf->surface;
 	IOSurfaceIncrementUseCount(image);	// claimed until published
 	CFRetain(image);
+	double	fWaitMs = 0;
 	whorld::SizeF	szTarget{float(fw / fScale), float(fh / fScale)};
 	if (bMetal) {
 		_syphonMetal->SetTargetSurface(image);
@@ -3250,12 +3250,18 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		_syphonMetal->BeginFrame();
 		_engine->DrawAtSize(*_syphonMetal, szTarget);
 		[self drawBlackout:*_syphonMetal width:szTarget.width height:szTarget.height];
-		_syphonMetal->EndFrame([syphon, image](bool bOk, double) {
+		std::shared_ptr<WHHandoff>	handoff = _handoff;
+		_syphonMetal->EndFrame([syphon, image, handoff](bool bOk, double fGpuMs) {
+			{	// with the live frame's, for automatic quality
+				std::lock_guard<std::mutex>	lock(handoff->m);
+				handoff->aqGpuSum += fGpuMs;
+			}
 			if (bOk)
 				[syphon publishSurface:image];	// claims it again for the copy
 			WHHandoff::Release(image);
 		});
 		_syphonMetal->SetTargetSurface(nullptr);
+		fWaitMs = _syphonMetal->GetStats().fWaitMs;
 	} else {
 		if (!pSurf->renderer) {
 			pSurf->renderer = std::make_unique<whorld::CGBitmapRenderer>(
@@ -3273,6 +3279,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		[syphon publishSurface:image];
 		WHHandoff::Release(image);
 	}
+	return fWaitMs;
 }
 
 // Main thread
@@ -3591,30 +3598,6 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 
 #pragma mark - Automatic quality
 
-// The steps down from the settings: curves at 0.3 px, then 1 px (Curve
-// quality's Low), then render scale 75%, then 50%, leaving out any the
-// settings already reach. Each: the tolerance (0: the setting's) and the
-// factor on the view's pixel size.
-static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, double fUserScale)
-{
-	std::vector<std::pair<float, double>>	a = {{0.0f, 1.0}};
-	for (float t : {0.3f, 1.0f}) {
-		if (t > fUserTol * 1.01f)
-			a.push_back({t, 1.0});
-	}
-	for (double s : {0.75, 0.5}) {
-		if (fUserScale > 0 && s < fUserScale * 0.99)
-			a.push_back({std::max(fUserTol, 1.0f), s / fUserScale});
-	}
-	return a;
-}
-
-- (void)applyAutoQualityStep:(const std::pair<float, double> &)step
-{
-	_aqTolerance = step.first;
-	_aqScale = step.second;
-}
-
 - (double)autoScaleFactor { return _aqScale; }
 
 // Render thread: the tolerance to draw with
@@ -3646,175 +3629,48 @@ static std::vector<std::pair<float, double>> AutoQualitySteps(float fUserTol, do
 	return s;
 }
 
-// Presenter thread, each refresh: every half second, one step down if more
-// than 8% of refreshes were missed (ring trimming among the steps; below the
-// minimum frame rate, every step at once); one step up after enough calm windows
-// (no misses, and the step up predicted to fit in 85% of the refresh),
-// waiting longer each time a step up has to be undone within two seconds. A second's pause after each
-// step lets new surfaces and timings settle.
+// Presenter thread, each refresh: AutoQuality decides (the engine library's
+// AutoQuality.h), a few times a second at most; this gathers what it judges
+// by and passes on what it says.
 - (void)autoQualityRefresh:(bool)bMissed now:(CFTimeInterval)now
 {
 	if (!self.autoQuality) {
-		if (_aqLevel) {
-			_aqLevel = 0;
-			[self applyAutoQualityStep:{0.0f, 1.0}];
-		}
-		_aqCap = HUGE_VAL;	// the rings fill back out
-		_aqCapTarget = HUGE_VAL;
-		_aqRefreshes = _aqMissed = 0;
-		_aqWindowStart = now;
-		return;
-	}
-	_aqRefreshes++;
-	if (bMissed)
-		_aqMissed++;
-	if (now - _aqWindowStart < 0.5)
-		return;
-	double	cpuMs = 0, gpuMs = 0;
-	int		rate;
-	{
-		std::lock_guard<std::mutex>	lock(_mutex);
-		cpuMs = _aqRenderFrames ? _aqCpuSum / _aqRenderFrames : 0;	// the CPU's own work
-		_aqRenderSum = 0;
-		_aqCpuSum = 0;
-		_aqRenderFrames = 0;
-		rate = _reqRate;
-	}
-	{
-		std::lock_guard<std::mutex>	lock(_handoff->m);
-		gpuMs = _handoff->aqGpuFrames ? _handoff->aqGpuSum / _handoff->aqGpuFrames : 0;
-		_handoff->aqGpuSum = 0;
-		_handoff->aqGpuFrames = 0;
-	}
-	double	fMissRate = _aqRefreshes ? double(_aqMissed) / _aqRefreshes : 0;
-	double	fBudget = 1000.0 / std::max(rate, 1);
-	double	fCost = std::max(cpuMs, gpuMs);
-	double	fFps = now > _aqWindowStart ? (_aqRefreshes - _aqMissed) / (now - _aqWindowStart) : rate;
-	_aqRefreshes = _aqMissed = 0;
-	_aqWindowStart = now;
-	auto	steps = AutoQualitySteps(self.curveTolerance, self.userRenderScale);
-	int		nMax = int(steps.size()) - 1;
-	if (_aqLevel > nMax)	// the settings changed
-		_aqLevel = nMax;
-	[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
-	_aqSinceUp++;
-	if (_aqSinceUp == 5 && _aqUpHold > 4)	// the last step up held: wait less next time
-		_aqUpHold = std::max(4, _aqUpHold / 2);
-	// Ring trimming (2026-12-08): the level at which it starts (trimOrder:
-	// before the first render scale step, at 75% before 50%, or after every
-	// step). Until the steps after it are taken it stops at half the rings,
-	// then goes on without a floor; it's undone in the reverse order.
-	const bool	bTrim = self.trimRings;
-	int		iFirstScale = nMax + 1, iLastScale = -1;
-	for (int i = 1; i <= nMax; i++) {
-		if (steps[size_t(i)].second < 1) {
-			iFirstScale = std::min(iFirstScale, i);
-			iLastScale = i;
-		}
-	}
-	int		nOrder = int(self.trimOrder), iTrim = nMax;	// trimming starts at level iTrim
-	if (nOrder == 0 && iFirstScale <= nMax)
-		iTrim = iFirstScale - 1;
-	else if (nOrder == 1 && iLastScale > iFirstScale)
-		iTrim = iLastScale - 1;
-	else if (nOrder == 1 && iFirstScale <= nMax)	// one scale step: before it
-		iTrim = iFirstScale - 1;
-	int		nRings = _aqRings, nLimit = _aqRingLimit;
-	double	fRings = std::max(nRings, 1);
-	double	fFull = nLimit != INT_MAX ? double(nLimit) : fRings;	// the patch's rings
-	if (!bTrim)
-		_aqCap = HUGE_VAL;
-	double	fCap = _aqCap < HUGE_VAL ? _aqCap : fFull;
-	double	fHalf = iTrim < nMax ? 0.5 * fFull : 0;	// trimming's first stop, while steps remain after it
-	auto	SetCap = [&](double fNew, double fRate) {
-		_aqCap = fNew >= fFull ? HUGE_VAL : std::max(fNew, 0.0);
-		_aqCapTarget = _aqCap;
-		_aqCapRate = fRate;
-	};
-	const double	fSlow = std::max(30.0, 0.5 * fRings), fFast = std::max(120.0, 3 * fRings);	// rings a second
-	// Below the minimum frame rate (the user's setting, 2026-12-08): at
-	// once, every step, and the cap as low as it takes to get back above it
-	// with room to spare
-	// (never above 90% of the rate drawn: a frame rate limit below it isn't a
-	// shortfall)
-	double	fMinFps = std::min(double(self.minFrameRate), 0.9 * rate);
-	int		nMinFps = int(std::lround(fMinFps));
-	if (fMinFps > 0 && fFps < fMinFps && fCost > 0 && _aqSettle <= 1) {
-		_aqCalm = 0;
-		if (_aqLevel < nMax) {
-			_aqLevel = nMax;
-			[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
-		}
-		if (bTrim) {
-			double	fGoal = 0.8 * 1000.0 / std::max(nMinFps, 1);	// the frame's cost to aim for
-			SetCap(std::min(fCap, fRings) * std::clamp(fGoal / fCost, 0.2, 0.9), fFast);
-		}
-		_aqSettle = 1;
-		return;
-	}
-	if (_aqSettle > 0) {
-		_aqSettle--;
-		return;
-	}
-	if (fMissRate > 0.08) {
-		_aqCalm = 0;
-		if (_aqSinceUp <= 4)	// stepped up too soon
-			_aqUpHold = std::min(_aqUpHold * 2, 64);
-		double	fFloor = _aqLevel < nMax ? fHalf : 0;
-		if (_aqLevel < iTrim || (_aqLevel < nMax && (!bTrim || fCap <= fFloor + 0.5))) {
-			_aqLevel++;	// the next step
-			[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
-			_aqSettle = 2;
-		} else if (bTrim && fCap > fFloor + 0.5) {	// fewer rings: as many as fit, a quarter fewer at most
-			SetCap(std::max(fFloor, std::min(fCap, fRings) * std::clamp(0.85 * fBudget / std::max(fCost, 0.01), 0.75, 0.95)), fSlow);
-			_aqSettle = 2;
-		}
-	} else if (fMissRate == 0 && (_aqLevel > 0 || _aqCap < HUGE_VAL)) {
-		// a step back up, the last taken first: trimming past its first
-		// stop, then the steps after it, then the rest of the trimming,
-		// then the steps before it
-		double	fRaiseTo = -1;	// the cap's next value, or a level's step up
-		bool	bCapFirst = _aqCap < HUGE_VAL && _aqLevel == nMax && fCap < (iTrim < nMax ? fHalf : fFull) - 0.5;
-		if (bCapFirst)
-			fRaiseTo = std::min(fCap * 1.1 + 2, iTrim < nMax ? fHalf : fFull);
-		else if (_aqLevel > iTrim || (_aqCap == HUGE_VAL && _aqLevel > 0))
-			fRaiseTo = -1;	// a level
-		else if (_aqCap < HUGE_VAL)
-			fRaiseTo = std::min(fCap * 1.1 + 2, fFull);
-		double	fNext;
-		if (fRaiseTo >= 0) {	// what more rings would cost: in proportion
-			fNext = fCost * fRaiseTo / fRings;
-		} else {
-			// what the step up would cost: a larger scale grows the GPU's work,
-			// less than its area as geometry stays (50% to 75%: 1.4 to 1.8 times,
-			// fish eye antialiased the most; as the scale ratio to the 1.5th
-			// power, 1.84); finer curves, everything by up to about 40% (boomer
-			// at 1 px against 0.3, measured)
-			const auto&	cur = steps[size_t(_aqLevel)];
-			const auto&	up = steps[size_t(_aqLevel - 1)];
-			double	fArea = std::pow(up.second / cur.second, 1.5);
-			double	fCurves = up.first != cur.first ? 1.4 : 1;
-			fNext = std::max(cpuMs * fCurves, gpuMs * fArea * fCurves);
-		}
-		if (fNext < 0.85 * fBudget) {
-			if (++_aqCalm >= _aqUpHold) {
-				if (fRaiseTo >= 0) {
-					SetCap(fRaiseTo, fSlow);
-				} else {
-					_aqLevel--;
-					[self applyAutoQualityStep:steps[size_t(_aqLevel)]];
-				}
-				_aqSettle = 2;
-				_aqCalm = 0;
-				_aqSinceUp = 0;
-			}
-		} else {
-			_aqCalm = 0;
-		}
+		_aq.Reset(now);
 	} else {
-		_aqCalm = 0;
+		if (_aqPatchChanged.exchange(false))
+			_aq.OnPatchChange();
+		if (!_aq.OnRefresh(bMissed, now))
+			return;
+		whorld::AutoQuality::Load	load;
+		{
+			std::lock_guard<std::mutex>	lock(_mutex);
+			load.fCpuMs = _aqRenderFrames ? _aqCpuSum / _aqRenderFrames : 0;	// the CPU's own work
+			_aqCpuSum = 0;
+			_aqRenderFrames = 0;
+			load.nRate = _reqRate;
+		}
+		{
+			std::lock_guard<std::mutex>	lock(_handoff->m);
+			load.fGpuMs = _handoff->aqGpuFrames ? _handoff->aqGpuSum / _handoff->aqGpuFrames : 0;
+			_handoff->aqGpuSum = 0;
+			_handoff->aqGpuFrames = 0;
+		}
+		load.nRings = _aqRings;
+		load.nRingLimit = _aqRingLimit;
+		whorld::AutoQuality::Settings	set;
+		set.fCurveTol = self.curveTolerance;
+		set.fRenderScale = self.userRenderScale;
+		set.bTrim = self.trimRings;
+		set.nTrimOrder = int(self.trimOrder);
+		set.fMinFrameRate = double(self.minFrameRate);
+		_aq.Judge(now, set, load);
 	}
+	_aqTolerance = _aq.GetTolerance();
+	_aqScale = _aq.GetScale();
+	_aqCapRate = _aq.GetCapRate();
+	_aqCapTarget = _aq.GetCap();
 }
+
 - (int)refreshRate { return _refreshRate; }
 - (NSInteger)missedFrames { return _missedFrames; }
 

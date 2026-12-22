@@ -653,7 +653,7 @@ struct PreferencesView: View {
 				}
 				.disabled(!model.trimRings)
 				Stepper(value: $model.minFrameRate, in: 10...60) {
-					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate a step at a time. If the picture falls below this rate, it acts at once: every quality step, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
+					InfoLabel("Minimum frame rate: \(model.minFrameRate) fps", info: "Automatic quality aims for the display's full frame rate, lowering no more than it should take. If the picture falls below this rate, it acts at once: every quality step, and as many fewer rings as it takes (with trimming on) to get back above it. Patches move a step each frame, so a lower frame rate also slows them down.")
 				}
 			} header: {
 				Text("Automatic quality")
