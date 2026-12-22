@@ -63,11 +63,8 @@ checked). Update the "Where things stand" section when you stop again.
   Bend, the Playlist bar, ` and ~. Its tour is built from
   `mac/app/Help/tour.html`, which now says ~ for the Key Map.
 - **Left open:**
-  - The Tempo row's switch says "Sync" (narrow); the user wasn't asked
-    again whether to spell out "Beat Sync" there.
-  - GLim's SQRL_NAMES Detach row still says "double-click the picture";
-    Whorld's double-click now enters full screen (0c5e897). Not yet
-    raised with the user.
+  - (Settled 21 December: the Tempo row's switch stays "Sync"; GLim's
+    double-click enters full screen too, GLim 1152a5d, names list updated.)
   - OSC `/w/m/tp 100` set the Tempo to 300 (0 to 1 across 20–300 is the
     documented scale; seen in passing, not investigated).
   - Origin Rate on the Perform Bar's Properties row: offered, not asked for.
@@ -747,9 +744,11 @@ What was learned, so it isn't measured again:
   Hap Alpha and Hap Q correctly; it has no Hap R decoder.
 - **Not done, offered as later work in `PORT_PLAN.md`:** a crossfade inside
   Whorld's own movie playback (10.6).
-- **Flaky test, seen twice on Linux CI** (2026-11-22, 2026-11-24, not since):
-  `test_modulation` `ZeroModulationIsBitIdentical` (24 vs 25). Not
-  reproduced; look at it if it comes back.
+- **Flaky test, fixed 2026-12-21:** `test_modulation`
+  `ZeroModulationIsBitIdentical` (24 vs 25 on Linux CI, three times). It
+  drew two engines in turns from one random sequence, so the one sample
+  patch with Origin Random (swirligig) differed; whether it was among the 25
+  tested depended on the folder's order. The test's fault, not the engine's.
 - **On hold, the user's call:** the Modulation key, and Ring Sides from 2
   (tried and reverted: the user prefers Windows' 1-sided line from a
   negative Global).
