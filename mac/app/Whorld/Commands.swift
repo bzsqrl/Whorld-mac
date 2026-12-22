@@ -484,11 +484,12 @@ struct WhorldCommands: Commands {
 				.keyboardShortcut("b", modifiers: [.command, .option, .shift])	// the bar's ⌥⌘B, with ⇧ for a part of it
 				.disabled(!model.showStats)
 			// the Perform Bar's information over the picture (InfoOverlay; the
-			// user's request, 2026-11-25): ~ (Shift and the cheat sheet's key)
-			// since 2026-12-17, the user's choice (? from 2026-12-09, ⌥⌘`
-			// before); OutputKeys takes it first, leaving it to text being edited
+			// user's request, 2026-11-25): ` since 2026-12-19, the user's
+			// request (the cheat sheet's before, which is now ~; ~ from
+			// 2026-12-17, ? from 2026-12-09, ⌥⌘` before); OutputKeys takes it
+			// first, leaving it to text being edited
 			Toggle("Show Info Overlay", isOn: Binding(get: { model.showInfoOverlay }, set: { model.showInfoOverlay = $0 }))
-				.keyboardShortcut("~", modifiers: [])
+				.keyboardShortcut("`", modifiers: [])
 			// the panels' key boxes (KeyBadge; the Key Map panel's Show in
 			// Panels too) and tips on hover, here only since 2026-11-25 (out of
 			// Settings > General and the Help menu; the user's request)

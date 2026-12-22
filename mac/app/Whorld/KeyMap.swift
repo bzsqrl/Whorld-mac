@@ -409,7 +409,7 @@ final class KeyCaptureSession {
 				return nil
 			}
 			let mods = e.modifierFlags.intersection([.shift, .command, .control, .option])
-			guard mods.isEmpty, !KeyCheatSheet.keyCodes.contains(e.keyCode),	// the key left of 1 shows the cheat sheet
+			guard mods.isEmpty, !KeyCheatSheet.keyCodes.contains(e.keyCode),	// the key left of 1: the info overlay, and with Shift the cheat sheet
 				let c = e.charactersIgnoringModifiers?.lowercased(), c.count == 1,
 				let scalar = c.unicodeScalars.first,
 				!CharacterSet.whitespacesAndNewlines.contains(scalar), !CharacterSet.controlCharacters.contains(scalar),

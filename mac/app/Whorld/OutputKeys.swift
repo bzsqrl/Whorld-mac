@@ -8,7 +8,7 @@
 // any later version. See the LICENSE file at the repository root.
 
 // Keys taken before the menus and controls: the Key Map keys held over
-// the picture and its action keys (and Delete, Space, the arrows, Tab), Shift-Space, Delete, ~, the cheat sheet key (OutputKeys), number-box
+// the picture and its action keys (and Delete, Space, the arrows, Tab), Shift-Space, Delete, ` (the info overlay), ~ (the cheat sheet) (OutputKeys), number-box
 // selection, the View menu tidy-up and the second keys (split out of
 // WhorldApp.swift on 2026-11-22; no change in behavior).
 
@@ -251,13 +251,14 @@ final class OutputKeys {
 			if !isRepeat { AppModel.shared.clear() }
 			return true
 		}
-		// ~ (Shift and the key left of 1, the cheat sheet's): View > Show
-		// Info Overlay (the user's choice, 2026-12-17, kept apart from the
-		// action keys, as it shows over the picture; ? before, from
-		// 2026-12-09), anywhere but in a dialog or while the Key Map waits
-		// for a key. Held, it toggles once. Text being edited still gets
-		// its character, which the menu would otherwise take.
-		if KeyCheatSheet.keyCodes.contains(code), modifiers == NSEvent.ModifierFlags.shift.rawValue, KeyMap.shared.capturing == nil {
+		// ` (the key left of 1, since 2026-12-19, the user's request: it
+		// was the cheat sheet's, and this ~ from 2026-12-17, ? from
+		// 2026-12-09): View > Show Info Overlay, kept apart from the action
+		// keys, as it shows over the picture, anywhere but in a dialog or
+		// while the Key Map waits for a key. Held, it toggles once. Text
+		// being edited still gets its character, which the menu would
+		// otherwise take.
+		if KeyCheatSheet.keyCodes.contains(code), modifiers == 0, KeyMap.shared.capturing == nil {
 			if up { return false }
 			if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
 				if let c = NSApp.currentEvent?.characters { text.insertText(c, replacementRange: text.selectedRange()) }
@@ -273,13 +274,14 @@ final class OutputKeys {
 		// Left and Right's cue; File > Snapshots and the Key Map's actions
 		// still have them)
 		// the Key Map cheat sheet (KeyCheatSheet; the user's requests,
-		// 2026-11-22): the key left of 1, over the picture, shows it; pressed
-		// again (anywhere), or Esc, hides it
+		// 2026-11-22): ~ (Shift and the key left of 1, since 2026-12-19, the
+		// user's request; the key alone before), over the picture, shows it;
+		// pressed again (anywhere), or Esc, hides it
 		let sheet = KeyCheatSheet.shared
 		if KeyCheatSheet.keyCodes.contains(code), KeyMap.shared.capturing == nil {
 			if up || isRepeat { return sheetKeyTaken }
 			sheetKeyTaken = false
-			guard modifiers == 0 else { return false }
+			guard modifiers == NSEvent.ModifierFlags.shift.rawValue else { return false }
 			if sheet.isShown {
 				sheet.hide()
 			} else if let view = Self.outputViewUnderPointer() {

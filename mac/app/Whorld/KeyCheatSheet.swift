@@ -8,7 +8,8 @@
 // any later version. See the LICENSE file at the repository root.
 
 // The Key Map cheat sheet (new in the Mac port, the user's request,
-// 2026-11-22): press the key left of 1 (` on US keyboards) with the pointer
+// 2026-11-22): press ~ (Shift and the key left of 1, ` on US keyboards;
+// the key alone until 2026-12-19, now the info overlay's) with the pointer
 // over the picture or the swipe pad, and a drawing of the keyboard shows
 // which key moves which control, over that view, until the key is pressed
 // again (a toggle since the user's second request that day; it was held).
@@ -27,7 +28,8 @@ final class KeyCheatSheet {
 
 	/// the key that shows it: left of 1 (ANSI grave, ISO section)
 	static let keyCodes: Set<UInt16> = [50, 10]
-	static let keyLabel = "`"
+	static let keyLabel = "`"	// its keycap
+	static let pressLabel = "~"	// as it's pressed, with Shift
 
 	private var panel: NSPanel?
 	/// the picture or swipe pad it's over, and the observers that follow it
@@ -211,7 +213,7 @@ struct KeyCheatSheetView: View {
 				}
 			}
 			Text(others.isEmpty
-				? "Press \(KeyCheatSheet.keyLabel) again to close. View › Key Map changes the keys."
+				? "Press \(KeyCheatSheet.pressLabel) again to close. View › Key Map changes the keys."
 				: "Also: " + others.map { "\($0.keyLabel) \($0.displayName)" }.joined(separator: ", "))
 				.font(.system(size: 12 * s)).foregroundStyle(.secondary)
 				.lineLimit(1).minimumScaleFactor(0.6)
@@ -235,7 +237,7 @@ struct KeyCheatSheetView: View {
 					.lineLimit(2).minimumScaleFactor(0.7)
 					.multilineTextAlignment(.leading)
 			} else if isSheetKey {
-				Text("Sheet ⇧Info").font(.system(size: 10.5 * s)).foregroundStyle(.secondary)
+				Text("Info ⇧Sheet").font(.system(size: 10.5 * s)).foregroundStyle(.secondary)
 			}
 			Spacer(minLength: 0)
 		}
