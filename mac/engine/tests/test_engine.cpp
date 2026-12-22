@@ -1161,6 +1161,23 @@ TEST(RingFadeIsByAge) {
 	}
 }
 
+// Fade's end keeps up with the rings being born, however few it fades
+// (2026-12-22: at Fade 1 they went on far past the canvas)
+TEST(LowFadeKeepsNoMoreRingsThanNone) {
+	auto	Most = [](double fFade) {
+		auto	eng = MakeEngine(1512, 982);
+		Patch	p = DefaultPatch();
+		p.SetMasterProp(Patch::MASTER_Fade, fFade);
+		eng->OnSetPatch(p);
+		RunFrames(*eng, 4000);
+		return eng->GetRingCount();
+	};
+	size_t	nNone = Most(0), nOne = Most(1), nFive = Most(5);
+	std::printf("  rings at Fade 0 %zu, 1 %zu, 5 %zu\n", nNone, nOne, nFive);
+	CHECK(nOne <= nNone + 3);
+	CHECK(nFive <= nNone + 6);
+}
+
 // Ring trimming (Mac addition, 2026-12-08): Automatic Quality's cap on the
 // rings eases down, the rings near it fade out before they go (none goes
 // while it can be seen), and raising it lets the rings fill back out.

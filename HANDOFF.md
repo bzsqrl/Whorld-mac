@@ -769,6 +769,11 @@ What was learned, so it isn't measured again:
   vain (at most after 1, then 2, 4, 8 minutes). A GPU with little to do slows
   its clock and reads about 55% busy however little it has, so when times are
   that low one step up is tried although it isn't predicted to fit.
+- **Fade piled rings up** (fixed 2026-12-22): its end at the canvas moved in
+  by at most 0.05 x Fade rings a frame while each ring born moves it out by
+  one, so at a low Fade it never caught up and rings went on far past the
+  canvas (digi smoke2 at Fade 1: 4600 in 40 s, now 740). It now moves in at
+  the birth rate as well, and rings faded out go at once, not one a frame.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

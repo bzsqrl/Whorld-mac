@@ -956,7 +956,7 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 	// from the radius, hid many rings at Fade 1, a spiky ring's inner points
 	// leaving far more slowly). Live the end moves a little at a time, and
 	// the faded rings stay the oldest Fade rings as it moves: inward when a
-	// ring goes off, a ring's fade dropping at most 0.05 a frame, so it fades
+	// ring goes off, a ring's fade dropping about 0.05 a frame, so it fades
 	// out (Fade 1: in a third of a second) and a ring that goes off early
 	// (rings of different shapes, as in glassFlower and horn worm) dims its
 	// elders smoothly; outward slowly, a quarter of the way a second; with
@@ -988,8 +988,14 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 			double	fPrev = bKnown ? std::min(m_fFadeEndAge + static_cast<double>(m_nRingsAdded - m_nFadeEndRingsAdded), fNone)
 				: fNone;	// Fade just turned on: from none faded
 			double	fRise = 0.25 * nFadeRings / std::max(m_nFrameRate, uint32_t(1));
-			if (fTarget < fPrev)	// inward, a ring's fade dropping at most 0.05 a frame
-				fEndAge = std::max(fTarget, fPrev - 0.05 * nFadeRings);
+			// Inward, as fast as rings are born, or it could never catch up
+			// with them (2026-12-22: at a low Fade the rings went on far past
+			// the canvas, thousands of them), and beyond that by 0.05 of a
+			// ring's fade a frame, or faster when it's far behind
+			double	fBorn = !m_bIsPaused && m_params.fRingSpacing > 0
+				? std::fabs(m_params.fRingGrowth) / m_params.fRingSpacing : 0;
+			if (fTarget < fPrev)
+				fEndAge = std::max(fTarget, fPrev - fBorn - std::max(0.05 * nFadeRings, 0.02 * (fPrev - fTarget)));
 			else if (fTarget < HUGE_VAL)	// outward, slowly
 				fEndAge = std::min(fTarget, fPrev + fRise);
 			else	// none off the canvas: where the last one went
@@ -1016,6 +1022,7 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 		RING&	ring = GetNextRing();
 		bool	bLast = !HasNext();
 		float	fFade = 1;	// ring fade: this ring's alpha factor
+		int		iRingAge = 0;	// and its age, 0 = newest (known while fading)
 		if (bTrimFade) {
 			int	iFront = bConvex ? nRingCount - 1 - iRingDrawn : iRingDrawn;
 			int	iNewest = bTrimNewestFirst ? iFront : nRingCount - 1 - iFront;
@@ -1027,6 +1034,7 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 			double	fLeft = nFadeLimit != INT_MAX ? nFadeLimit - iNewest - fPhase : HUGE_VAL;
 			fLeft = std::min(fLeft, fEndAge - iNewest);	// the canvas
 			fFade = std::min(fFade, RingFadeFactor(fLeft, nFadeRings));	// and trimming (Mac)
+			iRingAge = iNewest;
 		}
 		// Live, a ring fades out as fast as it needs to but comes back only
 		// slowly, a quarter of the way a second: a ring whose shape turns or
@@ -1137,6 +1145,12 @@ bool WhorldEngine::Draw(IRenderer& renderer)
 			// so faded out too). With Fade off, as on Windows.
 			if (ring.bDelete && bCanvasFade && fFade > 0)
 				ring.bDelete = false;
+			// Every ring past the fade's end goes now (2026-12-22): a ring a
+			// frame was too slow where more than one is born, and they piled
+			// up unseen, thousands of them. All but the first, which a
+			// convex ring is filled against.
+			if (bCanvasFade && fFade <= 0 && iRingAge >= fEndAge + 1)
+				ring.bDelete = true;
 		}
 		// Mac port: the ring's X-Ray bit, which V2 keeps in the draw mode but
 		// ignores, draws it in XOR mode as V1 did (WhorldView.cpp, SetROP2
