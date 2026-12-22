@@ -317,7 +317,7 @@ TEST(MappingDefaultsAndNames) {
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
 	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, Record Movie, and
-	// Tempo Modulation, Tempo Depth, Tap Tempo and Follow the Music;
+	// Tempo Modulation, Tempo Depth, Tap Tempo and Beat Sync;
 	// then the oscillators of the master properties, Hue and the globals,
 	// then every oscillator's on/off (the parameters' too)
 	CHECK_EQ(int(MB::MISC_TARGETS), 60);
@@ -515,7 +515,7 @@ TEST(ModulationTargets) {
 	CHECK_EQ(post(NOTE_ON, 45, 100).iVal, 11);	// a tap
 	post(NOTE_ON, 45, 0);	// its release: nothing
 	CHECK(sink.posts.empty());
-	CHECK_EQ(post(NOTE_ON, 46, 100).iVal, 12);	// Follow the Music
+	CHECK_EQ(post(NOTE_ON, 46, 100).iVal, 12);	// Beat Sync
 	sink.Clear();
 	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 43, 100));	// Reset Bar Count, on a press
 	CHECK_EQ(sink.posts.size(), size_t(1));

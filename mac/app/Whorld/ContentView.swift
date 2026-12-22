@@ -556,7 +556,7 @@ private struct StatsStripContent: View {
 			StripTempo(shown: StripFeed.shared.tempoShown)	// no room held while there's none
 				.barRank(4)
 			// the Tempo (the user's request, 2026-12-17): a click a tap, a
-			// right-click to type it or to follow the music or not
+			// right-click to type it, or for Beat Sync or Manual
 			TapTempoButton()
 				.barRank(4)
 			Spacer(minLength: 0).barFiller()
@@ -1124,7 +1124,7 @@ private struct LayoutMenuButton: View {
 }
 
 /// The Tempo as the Perform Bar shows it (WHBeatClock): its BPM, whether
-/// the music or Link sets it now, and Follow the Music; checked four times a
+/// the music or Link sets it now, and Beat Sync; checked four times a
 /// second, and at once on a change by hand
 @MainActor final class TapTempoFeed: ObservableObject {
 	static let shared = TapTempoFeed()
@@ -1151,7 +1151,7 @@ private struct LayoutMenuButton: View {
 		if ms != liveMs { liveMs = ms }
 		if c.followsMusic != followsMusic {
 			followsMusic = c.followsMusic
-			AppModel.shared.changes.main.bump()	// Audio > Follow the Music's check mark
+			AppModel.shared.changes.main.bump()	// Audio > Beat Sync's check mark
 		}
 	}
 
@@ -1168,14 +1168,14 @@ private struct LayoutMenuButton: View {
 	}
 
 	/// The Tempo, BPM, by hand (typed, the step keys, MIDI, OSC). Only choosing
-	/// Manual turns Follow the Music off (the user's request, 2026-12-18):
+	/// Manual turns Beat Sync off (the user's request, 2026-12-18):
 	/// with it on and no beat heard, the Tempo holds until the beat is heard;
 	/// while the music or Link sets it, nothing changes, and the readout says so.
 	func set(_ bpm: Double) {
 		guard ownsBeat else {
 			StripFeed.shared.setReadout(WHLink.shared.drivesBeat
 				? "Following Link: change the Tempo in the Link app"
-				: "Following the music: choose Manual to set the Tempo")
+				: "Beat Sync: choose Manual to set the Tempo")
 			return
 		}
 		WHBeatClock.shared.tempo = min(max(bpm, WHBeatClock.minTempo), WHBeatClock.maxTempo)
@@ -1183,16 +1183,16 @@ private struct LayoutMenuButton: View {
 		show()
 	}
 
-	/// Follow the Music, or Manual
+	/// Beat Sync, or Manual
 	func setFollow(_ on: Bool) {
 		followHold?.cancel()
 		followHold = nil
 		WHBeatClock.shared.followsMusic = on
 		poll()
-		StripFeed.shared.setReadout(on ? "Follow the Music  On" : "Follow the Music  Off: Manual")
+		StripFeed.shared.setReadout(on ? "Beat Sync  On" : "Beat Sync  Off: Manual")
 	}
 
-	// The Follow the Music key (; at first; the user's request, 2026-12-18):
+	// The Beat Sync key (; at first; the user's request, 2026-12-18):
 	// a press turns it on; turning it off takes a hold, so a slip of the
 	// finger from the beat keys below it doesn't
 	static let followHoldSeconds = 0.5
@@ -1208,7 +1208,7 @@ private struct LayoutMenuButton: View {
 			guard let self, self.followHold != nil else { return }
 			self.followHold = nil
 			self.setFollow(false)
-			StripFeed.shared.setReadout("Manual  (" + key + " follows the music)")
+			StripFeed.shared.setReadout("Manual  (" + key + " for Beat Sync)")
 		}
 		followHold = w
 		DispatchQueue.main.asyncAfter(deadline: .now() + Self.followHoldSeconds, execute: w)
@@ -1219,7 +1219,7 @@ private struct LayoutMenuButton: View {
 		guard let w = followHold else { return }
 		w.cancel()
 		followHold = nil
-		StripFeed.shared.setReadout("Follow the Music  On")
+		StripFeed.shared.setReadout("Beat Sync  On")
 	}
 
 	// Tempo Up and Down, and Pitch Bend (Key Map actions; the user's design,
@@ -1256,7 +1256,7 @@ private struct LayoutMenuButton: View {
 
 	// MARK: The beat keys (the user's design, 2026-12-18)
 
-	/// Whorld's own clock keeps the beat (Manual, or Follow the Music
+	/// Whorld's own clock keeps the beat (Manual, or Beat Sync
 	/// hearing nothing): the beat keys bend and step the Tempo, and tap it.
 	/// Otherwise the music or Ableton Link sets it, and they move Live
 	/// Offset instead: bent, stepped, Tap to Align.
@@ -1292,7 +1292,7 @@ private struct LayoutMenuButton: View {
 	/// Align: tapped where the beat should be (two taps or more average),
 	/// Live Offset moves the beat there
 	///
-	/// A tap never turns Follow the Music off (the user's requests,
+	/// A tap never turns Beat Sync off (the user's requests,
 	/// 2026-12-18; only choosing Manual does): with it on but no beat heard
 	/// (the music not yet started, or the beat not yet found), the Tempo is
 	/// tapped for now, and once the beat is heard the music sets it and taps
@@ -1384,11 +1384,11 @@ private struct LayoutMenuButton: View {
 }
 
 /// The Tempo in the Perform Bar (the user's requests, 2026-12-17): its
-/// BPM, in the accent colour while Follow the Music is on (or Link sets
+/// BPM, in the accent colour while Beat Sync is on (or Link sets
 /// it), plain in Manual (the user's choice, 2026-12-18), with an ear
-/// beside it while Follow the Music listens for a beat it hasn't heard yet;
+/// beside it while Beat Sync listens for a beat it hasn't heard yet;
 /// a click a tap (on the press, so taps land when they're made), a
-/// right-click (or Control-click) a menu: type the Tempo, Follow the Music
+/// right-click (or Control-click) a menu: type the Tempo, Beat Sync
 /// or Manual.
 private struct TapTempoButton: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
@@ -1402,7 +1402,7 @@ private struct TapTempoButton: View {
 					.font(.system(size: 9))
 					.foregroundStyle(.secondary)
 					.accessibilityLabel("Listening for the beat")
-					.hoverTip("Listening: Follow the Music is on, and no beat is heard yet. The Tempo holds as it is, or as you tap or type it, until the music's beat is heard; then the music sets it.")
+					.hoverTip("Listening: Beat Sync is on, and no beat is heard yet. The Tempo holds as it is, or as you tap or type it, until the music's beat is heard; then the music sets it.")
 			}
 			number
 		}
@@ -1430,7 +1430,7 @@ private struct TapTempoButton: View {
 			.accessibilityAddTraits(.isButton)
 			.accessibilityAction { feed.tap() }
 			.midiLearnable("TapTempo")	// MIDI Learn mode
-			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while it follows the music (Audio > Follow the Music) or Ableton Link, plain in Manual; an ear beside it while Follow the Music hears no beat yet. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, to follow the music or not, or to choose the Step of Tempo Up and Down and the Bend of Pitch Bend. Only choosing Manual turns Follow the Music off.")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour while Beat Sync (Audio > Beat Sync) or Ableton Link sets it, plain in Manual; an ear beside it while Beat Sync hears no beat yet. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, to choose Beat Sync or Manual, or to choose the Step of Tempo Up and Down and the Bend of Pitch Bend. Only choosing Manual turns Beat Sync off.")
 	}
 
 	/// A menu item that runs a closure
@@ -1451,7 +1451,7 @@ private struct TapTempoButton: View {
 		let menu = NSMenu()
 		menu.addItem(Item("Type Tempo…", type))
 		menu.addItem(.separator())
-		menu.addItem(Item("Follow the Music", on: feed.followsMusic) { feed.setFollow(true) })
+		menu.addItem(Item("Beat Sync", on: feed.followsMusic) { feed.setFollow(true) })
 		menu.addItem(Item("Manual", on: !feed.followsMusic) { feed.setFollow(false) })
 		// Tempo Up and Down's step, as the Modulation window's Step row sets
 		// it (the user's request, 2026-12-19)

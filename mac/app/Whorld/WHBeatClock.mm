@@ -233,7 +233,7 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 		t = _tempo;
 	}
 	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
-	[self changed];	// Follow the Music as it is (only Manual turns it off, 2026-12-18)
+	[self changed];	// Beat Sync as it is (only Manual turns it off, 2026-12-18)
 }
 
 - (BOOL)followsMusic { return _followsMusic; }
@@ -251,7 +251,7 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 	[self changed];
 }
 
-// a tap: Follow the Music as it is (only Manual turns it off, 2026-12-18)
+// a tap: Beat Sync as it is (only Manual turns it off, 2026-12-18)
 - (void)tap
 {
 	double	now = CACurrentMediaTime(), t;
@@ -346,7 +346,7 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 			return false;
 		}
 		// The beat heard again after the Tempo kept the beat alone (carried
-		// on through a break, or Manual before Follow the Music; the user's
+		// on through a break, or Manual before Beat Sync; the user's
 		// request, 2026-12-18): the tracker counts afresh as it finds the
 		// beat, so its beats are numbered to go on from the Tempo's count,
 		// to the nearest beat: the beat moves to the music's, the bars

@@ -12,7 +12,7 @@
 // follows: Tempo Modulation (Beat, Bar ... 32-Bar, the Beat LFO, the
 // oscillators locked to the beat), Origin Random, Auto Advance in beats and
 // bars, recordings in bars, Go on the beat. Ableton Link sets it while it
-// drives the beat; with Follow the Music, so does the beat Whorld hears;
+// drives the beat; with Beat Sync, so does the beat Whorld hears;
 // otherwise (Manual, or no beat heard) it keeps its own, tapped or typed.
 // Counted as Link's is: a running beat, and where the one is in it.
 
@@ -23,11 +23,11 @@ NS_ASSUME_NONNULL_BEGIN
 @interface WHBeatClock : NSObject
 @property (class, readonly) WHBeatClock *shared;
 /// BPM, kept in the settings (Beat_fTapTempo); a change keeps the beat's
-/// place. Setting it leaves Follow the Music as it is (the user's
+/// place. Setting it leaves Beat Sync as it is (the user's
 /// request, 2026-12-18: only choosing Manual turns it off): with it on and
 /// no beat heard, the Tempo holds until the music's beat is heard.
 @property (nonatomic) double tempo;
-/// Follow the Music (Beat_bFollowMusic, on by default): the beat Whorld hears
+/// Beat Sync (Beat_bFollowMusic, on by default): the beat Whorld hears
 /// sets the Tempo; off (Manual), it's ignored. Link sets it either way.
 @property (nonatomic) BOOL followsMusic;
 /// Pitch Bend (the user's design, 2026-12-17): while not 1, the beat runs
@@ -65,11 +65,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) BOOL following;
 @property (class, readonly) double minTempo, maxTempo;
 /// The clock drove the beat on the last frame: neither Link nor (with
-/// Follow the Music) the beat heard
+/// Beat Sync) the beat heard
 @property (readonly) BOOL drivesBeat;
 /// A tap: the beat lines up with it, and two or more taps in a row (each
-/// within 2 seconds of the last) set the tempo from their spacing. Follow
-/// the Music stays as it is (the user's request, 2026-12-18): with it on
+/// within 2 seconds of the last) set the tempo from their spacing. Beat
+/// Sync stays as it is (the user's request, 2026-12-18): with it on
 /// and no beat heard, the Tempo is tapped, and the music sets it again once
 /// its beat is heard
 - (void)tap;
@@ -92,7 +92,7 @@ NS_ASSUME_NONNULL_END
 #ifdef __cplusplus
 #include "whorld/Modulation.h"
 // After WHAudioInputRead and WHLinkRead: with Link driving the beat, or the
-// tracker's beat and Follow the Music, follows that beat and returns false
+// tracker's beat and Beat Sync, follows that beat and returns false
 // (no beat while Link is stopped); otherwise sets the sources' beat to the
 // clock's (as of now), the tracker's ignored, and returns true. Any thread.
 // Notes which, for drivesBeat. Any thread.

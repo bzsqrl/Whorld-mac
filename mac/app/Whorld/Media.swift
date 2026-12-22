@@ -763,7 +763,7 @@ extension AppModel {
 		open.allowedContentTypes = [.audio]
 		guard open.runModal() == .OK, let audio = open.url else { return }
 		var opts = AudioVideoExportOptions.load()
-		// the beat starts as it is live: Follow the Music finds it in the file, Manual
+		// the beat starts as it is live: Beat Sync finds it in the file, Manual
 		// sets the Tempo (2026-12-17); either can be changed here before the export
 		let clock = WHBeatClock.shared
 		opts.setTempo = !clock.followsMusic
@@ -1348,7 +1348,7 @@ struct AudioVideoExportView: View {
 				TextField("For (s)", value: $options.preroll, format: .number)
 			}
 			Toggle("Set the tempo (instead of finding the beat)", isOn: $options.setTempo)
-				.hoverTip("Starts as the Tempo is live: off while it follows the music, on at the Tempo while it's Manual.")
+				.hoverTip("Starts as the Tempo is live: off with Beat Sync on, on at the Tempo while it's Manual.")
 			if options.setTempo {
 				TextField("Tempo (BPM)", value: $options.tempo, format: .number)
 			}

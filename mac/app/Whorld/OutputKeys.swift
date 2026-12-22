@@ -152,7 +152,7 @@ final class OutputKeys {
 		}
 	}
 
-	/// a held action ends (Pitch Bend's key let go, or Follow the Music's)
+	/// a held action ends (Pitch Bend's key let go, or Beat Sync's)
 	private func endHeldAction() {
 		guard actionHeldCode != nil else { return }
 		let was = actionHeld

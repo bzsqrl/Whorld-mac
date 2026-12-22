@@ -184,7 +184,7 @@ final class KeyMap: ObservableObject {
 	/// with Command (Image menu); the brackets move the beat, as with
 	/// Command; Backslash taps the Tempo; comma and period bend the beat
 	/// (with Shift, step the Tempo); slash is Tempo Modulation (with
-	/// Shift, Audio); semicolon Follow the Music. A saved map keeps its
+	/// Shift, Audio); semicolon Beat Sync. A saved map keeps its
 	/// keys: only a new one, or Restore Defaults, starts with these.
 	static let standard: [KeyBinding] = [
 		KeyBinding("q", "RingGrowth"), KeyBinding("w", "RingSpacing"), KeyBinding("e", "LineWidth"),
@@ -548,7 +548,7 @@ enum KeyAction: String, CaseIterable {
 		case .originRandom: "Origin Random"
 		case .audioModulation: "Audio Modulation (⇧ Tempo)"
 		case .tempoModulation: "Tempo Modulation (⇧ Audio)"
-		case .followMusic: "Follow the Music"
+		case .followMusic: "Beat Sync"
 		case .tapTempo: "Tap Tempo or Align (⇧ Reset to 1.1)"
 		case .resetToOne: "Reset to 1.1"
 		case .pitchBendDown: "Bend Down or Later (⇧ Tempo Down or 10 ms Later)"
@@ -587,7 +587,7 @@ enum KeyAction: String, CaseIterable {
 		case .originRandom: "Random"
 		case .audioModulation: "Audio Mod ⇧Tempo"
 		case .tempoModulation: "Tempo Mod ⇧Audio"
-		case .followMusic: "Follow Music"
+		case .followMusic: "Beat Sync"
 		case .tapTempo: "Tap/Align ⇧1.1"
 		case .resetToOne: "Reset 1.1"
 		case .pitchBendDown: "Bend − ⇧Tempo −"
@@ -634,8 +634,8 @@ enum KeyAction: String, CaseIterable {
 		}
 	}
 
-	/// it acts while its key is held, and stops on the key's release (Follow
-	/// the Music: its key held turns it off, 2026-12-18)
+	/// it acts while its key is held, and stops on the key's release (Beat
+	/// Sync: its key held turns it off, 2026-12-18)
 	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp || self == .followMusic }
 
 	/// held, its key repeats it (as Step's Option-Space does)

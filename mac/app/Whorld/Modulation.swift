@@ -229,9 +229,9 @@ private struct ModTopBar: View {
 	}
 }
 
-/// The Tempo's row: its BPM (typed; in the accent colour while Follow the
-/// Music is on or Link sets it, as the Perform Bar's), Tap and Follow the
-/// Music ("Follow" here); the Step row under it has the rest
+/// The Tempo's row: its BPM (typed; in the accent colour while Beat Sync
+/// is on or Link sets it, as the Perform Bar's), Tap and Beat Sync ("Sync"
+/// here; Follow the Music until 2026-12-20); the Step row under it has the rest
 private struct TempoRow: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
 	@State private var text = ""
@@ -253,18 +253,18 @@ private struct TempoRow: View {
 			.onChange(of: focused) { if !focused { sync() } }
 			.onAppear { sync() }
 			.accessibilityLabel("Tempo")
-			.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour while it follows the music or Ableton Link, plain in Manual. Type it while Whorld keeps the beat: in Manual, or with Follow the Music on and no beat heard yet, when it holds until the music's beat is heard. MIDI and OSC's Tempo (/w/m/tp) set it too.")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour while Beat Sync or Ableton Link sets it, plain in Manual. Type it while Whorld keeps the beat: in Manual, or with Beat Sync on and no beat heard yet, when it holds until the music's beat is heard. MIDI and OSC's Tempo (/w/m/tp) set it too.")
 		Text("BPM").foregroundStyle(.secondary)
 		FlashButton { feed.tap() } label: { Text("Tap") }
 			.controlSize(.small)
 			.fixedSize()
 			.midiLearnable("TapTempo")	// MIDI Learn mode
-			.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. Follow the Music stays as it is: with no beat heard yet, the tapped Tempo holds until the music's beat is heard. While the music or Ableton Link sets the beat, it's Tap to Align instead, moving Live Offset. Audio > Tap Tempo (⇧⌘\\), the / key over the picture, OSC /w/tempo/tap.")
-		Toggle("Follow", isOn: Binding(get: { feed.followsMusic }, set: { feed.setFollow($0) }))
+			.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. Beat Sync stays as it is: with no beat heard yet, the tapped Tempo holds until the music's beat is heard. While the music or Ableton Link sets the beat, it's Tap to Align instead, moving Live Offset. Audio > Tap Tempo (⇧⌘\\), the / key over the picture, OSC /w/tempo/tap.")
+		Toggle("Sync", isOn: Binding(get: { feed.followsMusic }, set: { feed.setFollow($0) }))
 			.fixedSize()
-			.accessibilityLabel("Follow the Music")
+			.accessibilityLabel("Beat Sync")
 			.midiLearnable("FollowMusic")	// MIDI Learn mode
-			.hoverTip("Follow the Music: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Follow the Music, the Perform Bar's Tempo menu or holding ; turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
+			.hoverTip("Beat Sync: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Beat Sync, the Perform Bar's Tempo menu or holding ; turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
 	}
 
 	private func sync() { text = String(format: "%.1f", feed.tempo) }

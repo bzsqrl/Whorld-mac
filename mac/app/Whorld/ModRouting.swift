@@ -578,7 +578,7 @@ final class ModMap {
 			undo.unrecorded { tempoDepth = min(max(value, 0), 1) }
 		} else if kind == 11 {	// a tap
 			TapTempoFeed.shared.tap()
-		} else if kind == 12 {	// Follow the Music
+		} else if kind == 12 {	// Beat Sync
 			TapTempoFeed.shared.setFollow(value < 0 ? !WHBeatClock.shared.followsMusic : value != 0)
 		} else if kind == 13 {	// the Tempo, BPM (MIDI and OSC's Tempo, Master's until 2026-12-17)
 			TapTempoFeed.shared.set(value)

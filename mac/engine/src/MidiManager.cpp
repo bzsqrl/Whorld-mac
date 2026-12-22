@@ -240,7 +240,7 @@ void MidiManager::PushMiscTarget(int iMiscTarget, double fNormVal)
 	case MT_FollowMusic:
 		{
 			// the app's kinds (ModMap.osc): 0 Audio Modulation, 1 its depth,
-			// 9 Tempo Modulation, 10 its depth, 12 Follow the Music
+			// 9 Tempo Modulation, 10 its depth, 12 Beat Sync
 			Post	post;
 			post.type = Post::MODULATION;
 			bool	bDepth = iMiscTarget == MT_ModDepth || iMiscTarget == MT_TempoModDepth;
