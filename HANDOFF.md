@@ -732,6 +732,35 @@ What was learned, so it isn't measured again:
   one process differ, while separate processes match. In the app,
   `WHORLD_STATS=1` prints the stats line once a second on standard error.
 
+## Performance review and Automatic Quality (2026-12-21)
+
+- **Reviewed at 120 Hz full screen, M1 Max:** all 86 sample patches hold it
+  at full quality (boomer, the heaviest, 3.7 ms a frame); of 60 random
+  settings, 39 did, 11 more with the quality steps, 10 needed rings trimmed.
+- **Automatic Quality rewritten** (`AutoQuality`): goes straight to the first
+  step predicted to fit (from the frame's cost; when frames are missed, the
+  time between frames, as overlapped GPU times overstate it), reacts in a
+  quarter second to heavy misses, steps down for over 2% missed across 4 s,
+  ignores misses while frames are cheap, and comes back in one go. A new
+  patch gets one try at everything as set. Syphon's fixed-size drawing now
+  counts in the cost (not tried live with a Syphon client). Live, the same
+  heavy random patch: worst second 56 fps before, 92 to 101 after; about 9 s
+  to settle before, about 2 after, then one more dip of a second or two as
+  its rings built up; back to full quality 16 s before, 4 after.
+- **Memory given back** (`MetalRenderer::TrimMemory`, every 240 frames): most
+  of it was the GPU driver's, kept while the command queue lives, so a much
+  lighter patch gets a new queue; old ones are freed on another thread
+  (80 ms). Live: 1.1 GB, then 380 MB a few seconds after a light patch.
+- **A damaged patch's waveform number** no longer crashes the app
+  (`GetWaveformName`); the number is kept, and drawn as no wave.
+- **Suggested, not decided by the user:** antialiasing off as a quality step
+  (1.6 to 11 times faster on the six heaviest random settings); keeping motion
+  at full speed when frames are missed (stepping the engine without drawing,
+  under 0.3 ms a step; not what Windows does); counting refreshes the display
+  link skips (1 to 3 a second in the window, about 5 with boomer full screen,
+  "missed" says 0; callbacks arrive on time, so the cause is outside our
+  thread; not found yet).
+
 ## Open items
 
 - **Seamless loops: err a frame long.** The user asked whether a loop should
@@ -861,16 +890,11 @@ its settings (reading them is fine), never answer macOS permission prompts.
   (`PropertyChips.swift`); Beat Offset in `WHBeatClock` (`offsetMs`,
   `WHBeatClockOffset`), `Modulation.{h,cpp}` (`SetBeatOffset`) and
   `ShownBeat` (`AppModel+Cue.swift`).
-- Automatic Quality: `autoQualityRefresh:now:` and `AutoQualitySteps` in
-  `WHEngine.mm` (the steps, the half-second windows, the step-up
-  prediction, ring trimming's place and the minimum frame rate; the cap
-  reaches the engine through `_aqCapTarget` on the render thread); its
-  settings in `WhorldApp.swift` and Settings > Performance
-  (`Preferences.swift`); the engine's cap in `WhorldEngine.cpp`
-  (`SetRingCap`, `UpdateRingCap`, `RingKeep`), tested by
-  `RingTrimmingFadesRingsOutAndBack`. Resizing the Metal renderer:
-  `MetalRenderer::Resize`, used by the render loop's resize in
-  `WHEngine.mm`, tested by `MetalResizeMatchesANewRenderer`.
+- Automatic Quality: the engine library's `AutoQuality.{h,cpp}` decides
+  (windows, steps, predictions, ring trimming's place, the minimum frame
+  rate), tested against a simulated renderer in `test_autoquality`;
+  `autoQualityRefresh:now:` in `WHEngine.mm` feeds it and passes on what it
+  says; the cap itself is `WhorldEngine::SetRingCap`.
 - Ring building for the Metal renderer: `mac/renderer/gpu/Tessellator.cpp`
   (`FlattenFigure` with its `ClipRect` and `AddThinned`, `StrokeContours`,
   `SpanContours`), called from `MetalRenderer::Tessellate` with each
