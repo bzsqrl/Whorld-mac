@@ -809,9 +809,12 @@ What was learned, so it isn't measured again:
   Launch timing, Clear on patch change, Tempo step, Pitch bend and Reset to
   1.1 in Settings too; Geometry mode's list in a sheet. Tips on hover and
   Key Map in Panels stay in View only (the user's request, 2026-11-25).
-  Proposed, not decided: 3, a Playlist menu out of Image, View's panels in a
-  submenu, Take Snapshot at the top level, a Layouts heading, Key Map's files
-  in its panel; later, a search field in Settings.
+  Round 3 built (2026-12-22): a Playlist menu
+  (playing, Go and Cue, Launch Timing, Geometry Only, Clear on Patch Change,
+  the playlist's files) out of Image and File; View > Panels, with Show All
+  Panels from Window; Syphon beside Detach; File > Take Snapshot; a Layouts
+  heading. No shortcut changed. Key Map's files stay in File (the user's
+  choice). Proposed, not decided: a search field in Settings.
 - **Suggested, not decided by the user:** keeping motion at full speed when
   frames are missed (stepping the engine without drawing, under 0.3 ms a
   step; not what Windows does).

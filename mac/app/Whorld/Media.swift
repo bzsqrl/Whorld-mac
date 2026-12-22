@@ -2047,7 +2047,7 @@ struct LaunchTimingMenu: View {
 			}
 			.pickerStyle(.inline)
 			// each patch played starts on an empty screen (the user's
-			// request, 2026-12-18; the Image menu has it too, and
+			// request, 2026-12-18; the Playlist menu has it too, and
 			// since 2026-12-22 by the same name)
 			Toggle("Clear on Patch Change", isOn: $model.clearOnPatchChange)
 			Divider()
@@ -2077,7 +2077,7 @@ struct LaunchTimingMenu: View {
 		.menuStyle(.borderlessButton)
 		.fixedSize()
 		.accessibilityLabel("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? ", Clear" : ""))
-		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear on Patch Change (also in the Image menu) starts each patch on an empty screen; an eraser follows the timing while it's on.")
+		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear on Patch Change (also in the Playlist menu) starts each patch on an empty screen; an eraser follows the timing while it's on.")
 	}
 }
 
@@ -2102,8 +2102,8 @@ private struct PlaylistGeometryToggle: View {
 		.accessibilityLabel("Geometry Only")
 		.accessibilityValue(geometry ? "On" : "Off")
 		.hoverTip(geometry
-			? "Geometry mode, lit: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Image > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, lit, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Image > Geometry Only, ⌘G).")
+			? "Geometry mode, lit: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Playlist > Geometry Only, ⌘G)."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, lit, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Playlist > Geometry Only, ⌘G).")
 		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }
@@ -2225,7 +2225,7 @@ struct PlaylistPanel: View {
 			// whole list takes patches dragged from the Patches panel
 			.overlay {
 				if rows.isEmpty {
-					Text("Drag patches here from View > Patches, or click +")
+					Text("Drag patches here from View > Panels > Patches, or click +")
 						.font(.callout).foregroundStyle(.secondary)
 						.multilineTextAlignment(.center)
 						.padding()
@@ -2253,7 +2253,7 @@ struct PlaylistPanel: View {
 	}
 
 	/// the playlist's file bar, as the Patches panel's folder bar (the
-	/// user's request, 2026-11-25): File > Playlist's commands in a menu,
+	/// user's request, 2026-11-25): the Playlist menu's file commands in a menu,
 	/// the playlist's name (it was in the bottom bar), and its patch count
 	private func header(count: Int) -> some View {
 		HStack(spacing: 6) {
@@ -2277,7 +2277,7 @@ struct PlaylistPanel: View {
 			}
 			.menuStyle(.borderlessButton)
 			.fixedSize()
-			.hoverTip("New, Open, Save and Save As for the playlist (as File > Playlist: ⇧⌘N, ⇧⌘O, ⌥⌘S, ⌥⇧⌘S)")
+			.hoverTip("New, Open, Save and Save As for the playlist (as the Playlist menu: ⇧⌘N, ⇧⌘O, ⌥⌘S, ⌥⇧⌘S)")
 			Text(model.playlistTitle)
 				.lineLimit(1)
 				.truncationMode(.middle)

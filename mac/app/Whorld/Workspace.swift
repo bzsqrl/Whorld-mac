@@ -94,7 +94,7 @@ struct WorkspaceView: View {
 			if rows.isEmpty {
 				VStack(spacing: 8) {
 					Text("The output is in its own window.")
-					Text("Show panels from the View menu, or choose View > Detach to bring the output back.")
+					Text("Show panels from View > Panels, or choose View > Detach to bring the output back.")
 						.foregroundStyle(.secondary)
 				}
 				.frame(maxWidth: .infinity, maxHeight: .infinity)

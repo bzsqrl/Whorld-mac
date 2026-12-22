@@ -71,7 +71,7 @@ enum PanelID: String, CaseIterable, Codable, Identifiable {
 		case .properties:
 			"Drawing switches (Fill, Outline, Mirror and the rest), how the origin moves, and Random Phase."
 		case .playlist:
-			"The patches to play: double-click one or press Return, or step through them with ⌘↓ and ⌘↑ (Image > Next Patch, Previous Patch)."
+			"The patches to play: double-click one or press Return, or step through them with ⌘↓ and ⌘↑ (Playlist > Next Patch, Previous Patch)."
 		case .mapping:
 			"Which MIDI controls move which of Whorld's controls, and over what range. Turn on Learn to map one by moving it."
 		case .modulation:
@@ -1189,7 +1189,7 @@ final class LayoutModel: ObservableObject {
 		return true
 	}
 
-	/// Window > Show All Panels: every hidden panel goes to its region.
+	/// View > Panels > Show All Panels: every hidden panel goes to its region.
 	func showAll() {
 		for id in PanelID.allCases where !isShown(id) {
 			setShown(id, true)	// docked, or floating as it was (Modulation floats)

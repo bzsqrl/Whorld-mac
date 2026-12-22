@@ -155,7 +155,7 @@ extension AppModel {
 		}
 	}
 
-	/// Image > Random Patch (Command-/; the user's request, 2026-11-25): a
+	/// Playlist > Random Patch (Command-/; the user's request, 2026-11-25): a
 	/// random entry played now, never the playing one; Command plays, as
 	/// Command-Up and -Down, where Option cues
 	func playRandomPatch() {

@@ -612,7 +612,7 @@ struct PreferencesView: View {
 				Text("Patches move a step each frame, so the frame rate sets how fast they run.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
-			Section {	// the Image menu's and the Playlist's, here too (2026-12-22)
+			Section {	// the Playlist menu's and panel's, here too (2026-12-22)
 				Picker(selection: $launchTiming) {
 					ForEach(LaunchTiming.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
 				} label: {
@@ -625,7 +625,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Playing patches")
 			} footer: {
-				Text("Launch timing and Clear are also in the Playlist's Go menu and the Image menu.").font(.caption).foregroundStyle(.secondary)
+				Text("Launch timing and Clear are also in the Playlist menu and the Playlist panel's Go menu.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

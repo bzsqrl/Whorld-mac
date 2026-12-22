@@ -176,7 +176,7 @@ struct MappingPanel: View {
 					.lineLimit(1)
 					.truncationMode(.middle)
 					.layoutPriority(-1)
-					.hoverTip("Mappings are saved with the playlist (File > Playlist > Save Playlist, ⌥⌘S)")
+					.hoverTip("Mappings are saved with the playlist (Playlist > Save Playlist, ⌥⌘S)")
 				MidiInputMenu()	// the MIDI input, here too (as Settings > Connections; the user's request, 2026-11-26)
 			}
 			.padding(8)

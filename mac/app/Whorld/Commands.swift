@@ -18,7 +18,7 @@ struct WhorldCommands: Commands {
 	@Environment(\.openWindow) private var openWindow
 	@AppStorage(AudioSettings.linkKey) private var linkEnabled = false	// Audio > Ableton Link
 	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false	// Audio > Reset to 1.1 When Turned On
-	@AppStorage(LaunchTiming.key) private var launchTiming = 0	// Image > Cue > Launch Timing
+	@AppStorage(LaunchTiming.key) private var launchTiming = 0	// Playlist > Launch Timing
 	@AppStorage(KeyBadge.defaultsKey) private var keyBadges = false	// View > Show Key Map in Panels
 	@AppStorage(HoverTips.key) private var hoverTips = true	// View > Show Tips on Hover
 
@@ -97,25 +97,14 @@ struct WhorldCommands: Commands {
 			// Patch Author… is gone: the Save As dialog has the Author field
 			// (the user's request, 2026-11-19)
 			Divider()
-			// the playlist's files, from the Playlist menu (Windows' File >
-			// Playlist; the user's menu audit, 2026-11-18), in a submenu of
-			// their own (the user's request, 2026-11-19); same keys
-			Menu("Playlist") {
-				Button("New Playlist") { model.newPlaylist() }
-					.keyboardShortcut("n", modifiers: [.command, .shift])
-				Button("Open Playlist…") { model.openPlaylist() }
-					.keyboardShortcut("o", modifiers: [.command, .shift])
-				Button("Save Playlist") { model.savePlaylist() }
-					.keyboardShortcut("s", modifiers: [.command, .option])
-				Button("Save Playlist As…") { model.savePlaylistAs() }
-					.keyboardShortcut("s", modifiers: [.command, .option, .shift])
-			}
+			// out of the Snapshots submenu (the menu review, 2026-12-22): the one
+			// used while playing
+			Button("Take Snapshot…") { model.takeSnapshot() }
+				.keyboardShortcut("t")
 			// snapshots and movies, folded into File (they were menus of
 			// their own; the user's menu audit, 2026-11-18): important, not
 			// for a live set; their keys work from the submenus as before
 			Menu("Snapshots") {
-				Button("Take Snapshot…") { model.takeSnapshot() }
-					.keyboardShortcut("t")
 				Button("Load Snapshot…") { model.loadSnapshots() }
 					.keyboardShortcut("l")
 				Divider()
@@ -251,62 +240,10 @@ struct WhorldCommands: Commands {
 			// Ctrl+Delete) works too.
 			Button("Clear") { model.clear() }
 				.keyboardShortcut(.delete, modifiers: .shift)
-			// each patch played starts on an empty screen (the user's
-			// request, 2026-12-18; also in the Playlist's Go menu)
-			Toggle("Clear on Patch Change", isOn: Binding(get: { model.clearOnPatchChange },
-				set: { model.clearOnPatchChange = $0 }))
-			Divider()
-			// the playlist's next and previous patch, wrapping at the ends
-			// (were Command-Down and Command-Up over the picture only);
-			// a focused number box takes them instead (arrowOrStep)
-			Button("Next Patch") { Self.arrowOrStep(down: true) { model.stepPatch(1) } }
-				.keyboardShortcut(.downArrow, modifiers: .command)
-				.disabled(model.playlistPatches.isEmpty)
-			Button("Previous Patch") { Self.arrowOrStep(down: false) { model.stepPatch(-1) } }
-				.keyboardShortcut(.upArrow, modifiers: .command)
-				.disabled(model.playlistPatches.isEmpty)
-			// Command plays, Option cues (the user's paradigm, 2026-11-25)
-			Button("Random Patch") { model.playRandomPatch() }
-				.keyboardShortcut("/")
-				.disabled(model.playlistPatches.count < 2)
-			// play through the playlist (the Playlist panel's Play button;
-			// the user's request, 2026-11-20)
-			Toggle("Auto Advance", isOn: Binding(get: { e.autoAdvancing }, set: { model.setAutoAdvance($0) }))
-				.keyboardShortcut("p", modifiers: [.command, .shift])	// "play through"; ⌥⌘ is for showing and hiding (the user's pattern, 2026-11-27)
-				.disabled(model.playlistPatches.isEmpty && !e.autoAdvancing)
-			// V1's Edit > Patch Mode (Mac addition), one toggle: on, playing a
-			// patch changes only its geometry; off, everything (Full). Was a
-			// submenu on Shift-F and Shift-G, letters the key map uses (the
-			// user's menu audit, 2026-11-18)
-			toggle("Geometry Only", e.geometryMode) { model.setGeometryMode(!e.geometryMode) }
-				.keyboardShortcut("g")	// was Option-Command-G (the user's request, 2026-11-24; Whorld has no Find to need Find Next's ⌘G)
 			// the picture faded to black and back (the Perform Bar; the
 			// user's request, 2026-11-20)
 			toggle("Blackout", e.blackout) { model.setBlackout(!e.blackout) }
 				.keyboardShortcut("b")
-			// cue, then go (AppModel+Cue.swift; the user's design,
-			// 2026-11-25); their keys are OutputKeys', shown in the titles
-			// (a menu key would take Return and the arrows from text boxes)
-			Menu("Cue") {
-				Button("Go (Return)") { model.go() }
-				Button("Go Now (⌘Return)") { model.go(now: true) }
-				Divider()
-				Button("Cue Next (⌥↓)") { model.cueStep(1) }
-				Button("Cue Previous (⌥↑)") { model.cueStep(-1) }
-				Button("Cue 10 Down (⌥⇧↓)") { model.cueStep(10) }
-				Button("Cue 10 Up (⌥⇧↑)") { model.cueStep(-10) }
-				Button("Cue First (⇧⌥⌘↑)") { model.cue(0) }
-				Button("Cue Last (⇧⌥⌘↓)") { model.cue(model.playlistPatches.count - 1) }
-				Button("Cue Random (⌥/)") { model.cueRandom() }
-				Divider()
-				Button("Pads: Next Bank") { model.bankStep(1) }
-				Button("Pads: Previous Bank") { model.bankStep(-1) }
-				Divider()
-				Picker("Launch Timing", selection: $launchTiming) {
-					ForEach(LaunchTiming.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-				}
-			}
-			.disabled(model.playlistPatches.isEmpty)
 			Divider()
 			// Cmd-1 to Cmd-9, then Cmd-0, in the Properties' order (the
 			// user's request, 2026-11-24; before: Fill, Outline, Mirror,
@@ -361,6 +298,74 @@ struct WhorldCommands: Commands {
 			// user's request (2026-11-21) so its shortcut can be found.
 			toggle("Antialiasing", e.antialiasing) { model.toggle(.antialiasing) }
 				.keyboardShortcut("a", modifiers: [.command, .shift])	// ⌥⌘ is for showing and hiding (the user's pattern, 2026-11-27)
+		}
+
+		// playing the playlist, and its files, in a menu of its own (the menu
+		// review, 2026-12-22, the user's choice): out of Image and File
+		CommandMenu("Playlist") {
+			// the playlist's next and previous patch, wrapping at the ends
+			// (were Command-Down and Command-Up over the picture only);
+			// a focused number box takes them instead (arrowOrStep)
+			Button("Next Patch") { Self.arrowOrStep(down: true) { model.stepPatch(1) } }
+				.keyboardShortcut(.downArrow, modifiers: .command)
+				.disabled(model.playlistPatches.isEmpty)
+			Button("Previous Patch") { Self.arrowOrStep(down: false) { model.stepPatch(-1) } }
+				.keyboardShortcut(.upArrow, modifiers: .command)
+				.disabled(model.playlistPatches.isEmpty)
+			// Command plays, Option cues (the user's paradigm, 2026-11-25)
+			Button("Random Patch") { model.playRandomPatch() }
+				.keyboardShortcut("/")
+				.disabled(model.playlistPatches.count < 2)
+			// play through the playlist (the Playlist panel's Play button;
+			// the user's request, 2026-11-20)
+			Toggle("Auto Advance", isOn: Binding(get: { e.autoAdvancing }, set: { model.setAutoAdvance($0) }))
+				.keyboardShortcut("p", modifiers: [.command, .shift])	// "play through"; ⌥⌘ is for showing and hiding (the user's pattern, 2026-11-27)
+				.disabled(model.playlistPatches.isEmpty && !e.autoAdvancing)
+			Divider()
+			// cue, then go (AppModel+Cue.swift; the user's design,
+			// 2026-11-25); their keys are OutputKeys', shown in the titles
+			// (a menu key would take Return and the arrows from text boxes)
+			Button("Go (Return)") { model.go() }
+				.disabled(model.playlistPatches.isEmpty)
+			Button("Go Now (⌘Return)") { model.go(now: true) }
+				.disabled(model.playlistPatches.isEmpty)
+			Menu("Cue") {
+				Button("Cue Next (⌥↓)") { model.cueStep(1) }
+				Button("Cue Previous (⌥↑)") { model.cueStep(-1) }
+				Button("Cue 10 Down (⌥⇧↓)") { model.cueStep(10) }
+				Button("Cue 10 Up (⌥⇧↑)") { model.cueStep(-10) }
+				Button("Cue First (⇧⌥⌘↑)") { model.cue(0) }
+				Button("Cue Last (⇧⌥⌘↓)") { model.cue(model.playlistPatches.count - 1) }
+				Button("Cue Random (⌥/)") { model.cueRandom() }
+				Divider()
+				Button("Pads: Next Bank") { model.bankStep(1) }
+				Button("Pads: Previous Bank") { model.bankStep(-1) }
+			}
+			.disabled(model.playlistPatches.isEmpty)
+			Picker("Launch Timing", selection: $launchTiming) {
+				ForEach(LaunchTiming.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+			}
+			Divider()
+			// V1's Edit > Patch Mode (Mac addition), one toggle: on, playing a
+			// patch changes only its geometry; off, everything (Full). Was a
+			// submenu on Shift-F and Shift-G, letters the key map uses (the
+			// user's menu audit, 2026-11-18)
+			toggle("Geometry Only", e.geometryMode) { model.setGeometryMode(!e.geometryMode) }
+				.keyboardShortcut("g")	// was Option-Command-G (the user's request, 2026-11-24; Whorld has no Find to need Find Next's ⌘G)
+			// each patch played starts on an empty screen (the user's
+			// request, 2026-12-18; also in the Playlist's Go menu)
+			Toggle("Clear on Patch Change", isOn: Binding(get: { model.clearOnPatchChange },
+				set: { model.clearOnPatchChange = $0 }))
+			Divider()
+			// in File from 2026-11-18 to 2026-12-22; same keys
+			Button("New Playlist") { model.newPlaylist() }
+				.keyboardShortcut("n", modifiers: [.command, .shift])
+			Button("Open Playlist…") { model.openPlaylist() }
+				.keyboardShortcut("o", modifiers: [.command, .shift])
+			Button("Save Playlist") { model.savePlaylist() }
+				.keyboardShortcut("s", modifiers: [.command, .option])
+			Button("Save Playlist As…") { model.savePlaylistAs() }
+				.keyboardShortcut("s", modifiers: [.command, .option, .shift])
 		}
 
 		// Audio response in a menu of its own, apart from the picture (the
@@ -457,14 +462,40 @@ struct WhorldCommands: Commands {
 			}
 			.keyboardShortcut("d", modifiers: [.command, .shift])
 			.disabled(!model.hasOtherDisplay || model.isFullScreen)
+			// Syphon, the picture to other apps, with the other outputs since
+			// the menu review, 2026-12-22: on and off, and the size (out of Settings > Output, and in the
+			// stats strip too; the user's request, 2026-11-19)
+			Menu("Syphon") {
+				Toggle("Syphon Output", isOn: Binding(get: { model.syphonEnabled }, set: { model.setSyphonEnabled($0) }))
+					.keyboardShortcut("y", modifiers: [.command, .shift])	// "sYphon" (the user's shortcut review, 2026-11-24)
+				Divider()
+				Toggle("Match the Output", isOn: Binding(get: { model.syphonSize == nil }, set: { _ in model.setSyphonSize(nil) }))
+				ForEach(AppModel.syphonPresets.indices, id: \.self) { i in
+					let p = AppModel.syphonPresets[i]
+					let title = "\(p.width) × \(p.height)"	// a String, not localized: no thousands separators
+					Toggle(title, isOn: Binding(
+						get: { model.syphonSize.map { $0 == p } ?? false },
+						set: { _ in model.setSyphonSize(p) }))
+				}
+				let custom: (width: Int, height: Int)? = model.syphonSize.flatMap { s in AppModel.syphonPresets.contains { $0 == s } ? nil : s }
+				let customTitle: String = custom.map { "Custom Size (\($0.width) × \($0.height))…" } ?? "Custom Size…"
+				Toggle(customTitle, isOn: Binding(
+					get: { custom != nil }, set: { _ in model.askSyphonSize() }))
+			}
 			Divider()
 			// CMainFrame's ID_VIEW_BAR_ commands: show or hide a panel
-			ForEach(PanelID.allCases) { id in
-				Toggle(id.title, isOn: Binding(
-					get: { model.layout.isShown(id) },
-					set: { model.layout.setShown(id, $0) }))
-					// Option-Command 1 to 9, in this order (PanelID.shortcut)
-					.optionalShortcut(id.shortcut, modifiers: id.shortcutModifiers)
+			// (in a submenu since the menu review, 2026-12-22)
+			Menu("Panels") {
+				ForEach(PanelID.allCases) { id in
+					Toggle(id.title, isOn: Binding(
+						get: { model.layout.isShown(id) },
+						set: { model.layout.setShown(id, $0) }))
+						// Option-Command 1 to 9, in this order (PanelID.shortcut)
+						.optionalShortcut(id.shortcut, modifiers: id.shortcutModifiers)
+				}
+				Divider()
+				Button("Show All Panels") { model.showAllPanels() }
+					.keyboardShortcut("p", modifiers: [.command, .option])
 			}
 			// MIDI Learn mode (MidiLearn.swift), from anywhere; it shows the
 			// MIDI Mapping panel while on if it was hidden (the user's request,
@@ -506,25 +537,6 @@ struct WhorldCommands: Commands {
 			// user's request, 2026-11-19; out of Settings > Display)
 			Toggle("Automatic Quality", isOn: Binding(get: { model.autoQuality }, set: { model.autoQuality = $0 }))
 				.keyboardShortcut(";")
-			// on and off, and the size (out of Settings > Output, and in the
-			// stats strip too; the user's request, 2026-11-19)
-			Menu("Syphon") {
-				Toggle("Syphon Output", isOn: Binding(get: { model.syphonEnabled }, set: { model.setSyphonEnabled($0) }))
-					.keyboardShortcut("y", modifiers: [.command, .shift])	// "sYphon" (the user's shortcut review, 2026-11-24)
-				Divider()
-				Toggle("Match the Output", isOn: Binding(get: { model.syphonSize == nil }, set: { _ in model.setSyphonSize(nil) }))
-				ForEach(AppModel.syphonPresets.indices, id: \.self) { i in
-					let p = AppModel.syphonPresets[i]
-					let title = "\(p.width) × \(p.height)"	// a String, not localized: no thousands separators
-					Toggle(title, isOn: Binding(
-						get: { model.syphonSize.map { $0 == p } ?? false },
-						set: { _ in model.setSyphonSize(p) }))
-				}
-				let custom: (width: Int, height: Int)? = model.syphonSize.flatMap { s in AppModel.syphonPresets.contains { $0 == s } ? nil : s }
-				let customTitle: String = custom.map { "Custom Size (\($0.width) × \($0.height))…" } ?? "Custom Size…"
-				Toggle(customTitle, isOn: Binding(
-					get: { custom != nil }, set: { _ in model.askSyphonSize() }))
-			}
 		}
 
 		CommandGroup(before: .windowSize) {
@@ -532,9 +544,11 @@ struct WhorldCommands: Commands {
 			// Edit, Perform and the user's own on Control-Command-1 to 9,
 			// each remembering how it was left (NamedLayouts.swift)
 			let named = NamedLayouts.shared
-			ForEach(Array(named.items.enumerated()), id: \.element.id) { i, item in
-				Toggle(item.name, isOn: Binding(get: { named.active == item.id }, set: { _ in named.switchTo(item.id) }))
-					.optionalShortcut(NamedLayouts.shortcut(i), modifiers: [.command, .control])
+			Section("Layouts") {
+				ForEach(Array(named.items.enumerated()), id: \.element.id) { i, item in
+					Toggle(item.name, isOn: Binding(get: { named.active == item.id }, set: { _ in named.switchTo(item.id) }))
+						.optionalShortcut(NamedLayouts.shortcut(i), modifiers: [.command, .control])
+				}
 			}
 			Divider()
 			Button("Save Layout As…") { named.saveCurrentAs() }
@@ -545,9 +559,6 @@ struct WhorldCommands: Commands {
 			}
 			Button("Import Layout…") { model.importLayout() }
 			Button("Export Layout…") { model.exportLayout() }
-			Divider()
-			Button("Show All Panels") { model.showAllPanels() }
-				.keyboardShortcut("p", modifiers: [.command, .option])
 			Divider()
 		}
 	}

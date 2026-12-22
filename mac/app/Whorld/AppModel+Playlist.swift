@@ -297,7 +297,7 @@ extension AppModel {
 	// MARK: Auto-advance (Mac addition, the user's request, 2026-11-20)
 
 	/// Starts or stops playing through the playlist (the Playlist panel's
-	/// Play button, Image > Auto Advance, MIDI and OSC). Starting keeps the
+	/// Play button, Playlist > Auto Advance, MIDI and OSC). Starting keeps the
 	/// patch playing, or plays the selected one (else the first).
 	func setAutoAdvance(_ on: Bool) {
 		let n = engine.playlistPatches.count
@@ -374,7 +374,7 @@ extension AppModel {
 
 	/// The playlist's next (+1) or previous (-1) patch, wrapping around at
 	/// the ends; with none playing, the first or last. (A Mac addition:
-	/// Image > Next Patch and Previous Patch, Command-Down and Command-Up.)
+	/// Playlist > Next Patch and Previous Patch, Command-Down and Command-Up.)
 	func stepPatch(_ step: Int) {
 		let n = engine.playlistPatches.count
 		guard n > 0 else { return }

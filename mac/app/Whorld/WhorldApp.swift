@@ -184,7 +184,7 @@ final class AppModel: ObservableObject {
 			engine.curveTolerance = Self.curveTolerance(curveQuality)
 		}
 	}
-	/// Clear on Patch Change (Image menu, the Playlist's Go menu, a Key Map
+	/// Clear on Patch Change (Playlist menu, the Playlist's Go menu, a Key Map
 	/// action; the user's request, 2026-12-18): every patch played starts
 	/// on an empty screen, as if Clear were pressed with it. An app setting,
 	/// as the Go timing; not in patches or playlists.
@@ -1808,7 +1808,7 @@ struct WhorldApp: App {
 		.commandsRemoved()
 		.defaultSize(width: 1280, height: 760)	// the two-column layout
 
-		// View > Key Map (keys held over the picture; KeyMap.swift): a panel
+		// View > Panels > Key Map (keys held over the picture; KeyMap.swift): a panel
 		// since 2026-11-18, floating here (the window's id is its PanelID)
 		Window("Patches", id: PanelID.patches.rawValue) {
 			FloatingPanel(id: .patches).environmentObject(model).themed()

@@ -32,7 +32,7 @@ extension AppModel {
 		}
 	}
 
-	/// Window > Show All Panels: every panel in the workspace, and the
+	/// View > Panels > Show All Panels: every panel in the workspace, and the
 	/// workspace filling its display. A detached output stays where it is.
 	func showAllPanels() {
 		layout.showAll()

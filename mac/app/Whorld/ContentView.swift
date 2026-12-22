@@ -503,7 +503,7 @@ private struct StatsStripContent: View {
 				.stripTip(.patch)
 				.layoutPriority(2)
 			BarRule()
-			// Image > Geometry Only (the user's request, 2026-11-20), left of
+			// Playlist > Geometry Only (the user's request, 2026-11-20), left of
 			// Audio Modulation (2026-12-17)
 			GeometryToggle()
 				.barRank(5)
@@ -802,7 +802,7 @@ final class StripFeed {
 		patch = (place, name, count)
 		patchCanStep = canStep
 		var tip = place.isEmpty ? name : "\(name): patch \(place.replacingOccurrences(of: " / ", with: " of ")) in the playlist"
-		if canStep { tip += ". Click the left number for the previous patch (Image > Previous Patch, ⌘↑), the right for the next (Image > Next Patch, ⌘↓); or, with the pointer here, press ← or →." }
+		if canStep { tip += ". Click the left number for the previous patch (Playlist > Previous Patch, ⌘↑), the right for the next (Playlist > Next Patch, ⌘↓); or, with the pointer here, press ← or →." }
 		for w in views where w.view?.part == .patch { w.view?.toolTip = tip }
 		redraw(.patch)
 		if !readoutFresh {	// it shows the patch's name
@@ -1625,7 +1625,7 @@ private struct SyphonButton: View {
 	}
 }
 
-/// Image > Geometry Only in the stats strip, as the playlist panel shows it:
+/// Playlist > Geometry Only in the stats strip, as the playlist panel shows it:
 /// Full or Geom, a click for the other. Its own view, reading the playlist's
 /// change counter, so only it redraws when the mode changes (rarely; see
 /// StripText on the tooltips)
@@ -1651,8 +1651,8 @@ private struct GeometryToggle: View {
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
 		.hoverTip(geometry
-			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion. Click for Full mode (Image > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings chooses changes, by default its shape and motion (Image > Geometry Only, ⌘G).")
+			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion. Click for Full mode (Playlist > Geometry Only, ⌘G)."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings chooses changes, by default its shape and motion (Playlist > Geometry Only, ⌘G).")
 		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }
@@ -1866,7 +1866,7 @@ struct StripText: NSViewRepresentable {
 			guard inside else { return }
 			switch part {
 			case .tempo: ModMap.markDownbeat()	// Audio > Reset to 1.1
-			case .patch: AppModel.shared.stepPatch(side)	// Image > Previous / Next Patch
+			case .patch: AppModel.shared.stepPatch(side)	// Playlist > Previous / Next Patch
 			case .readout: StripFeed.shared.revealReadout()	// its control, or the patch in the Playlist
 			default: StripFeed.shared.toggleStatsPopover(from: self)
 			}
