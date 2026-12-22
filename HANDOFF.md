@@ -757,9 +757,16 @@ What was learned, so it isn't measured again:
   (1.6 to 11 times faster on the six heaviest random settings); keeping motion
   at full speed when frames are missed (stepping the engine without drawing,
   under 0.3 ms a step; not what Windows does); counting refreshes the display
-  link skips (1 to 3 a second in the window, about 5 with boomer full screen,
-  "missed" says 0; callbacks arrive on time, so the cause is outside our
-  thread; not found yet).
+  link skips. Those (1 to 4 a second in the window) are macOS's: a bare test
+  app changing a color has them too, and Whorld with no drawing at all. Full
+  screen with nothing over the picture has none (2026-12-22).
+- **A file opened in full screen** (2026-12-22): SwiftUI brought the main
+  window up over the picture, which also brought the skips (the review's
+  "about 5 a second with boomer full screen"). Every window scene now has
+  `.handlesExternalEvents(matching: [])` (on the main one alone, SwiftUI
+  shows the next scene, Parameters), and `application(_:open:)` brings the
+  main window up itself, except in full screen. A new Window scene needs the
+  modifier too.
 
 ## Open items
 
