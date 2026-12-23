@@ -16,6 +16,7 @@
 #include "whorld/Random.h"
 #include "whorld/WhorldEngine.h"
 
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
