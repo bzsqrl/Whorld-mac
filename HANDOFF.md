@@ -17,10 +17,32 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-21)
+## Where things stand (2026-12-22)
 
-- **Nothing uncommitted** in Whorld or GLim; everything below is pushed,
-  each Whorld commit with an entry on the user's audit page.
+- **Shortcuts round 1 (22 and 23 December), committed.** A
+  plain key over the picture does what it does with Command: `\` Reset to
+  1.1, `/` Tap Tempo (neither has a Shift version), `;` Tempo Modulation (Shift Audio), `'`
+  Beat Sync (a toggle, no hold; these two swapped after the user played), `=` Origin Random (Shift Drag). Automatic
+  Quality has no shortcut. Saved Key Maps keep their keys.
+- **Round 2, agreed with the user, not started: one beat source** (Link,
+  Sync or Manual) in place of the separate Link and Beat Sync switches.
+  - If the source drops out, Whorld's own clock holds the tempo; it never
+    falls over to the other source. Manual stays connected to Link.
+  - `'` is Manual or the last source; Shift-`'` swaps Link and Sync (in
+    Manual it picks which `'` returns to, shown as "Next: Link").
+  - One icon beside the BPM (where the ear is): following, waiting, or
+    stopped (Link's Start/Stop sync); click toggles, right-click chooses.
+    The same three-way choice in the Modulation window and Audio menu.
+    The metronome and note stay Tempo and Audio Modulation's own switches;
+    the source never switches them.
+  - Back to Link: its beat at once, the bar count as near as possible.
+  - x2 and /2 in the BPM's right-click menu; "No audio input" in Sync's tip.
+  - First launch Sync; remembered; old settings with both on become Link;
+    MIDI and OSC Beat Sync keep working, plus a control for the source;
+    audio-reactive export with Link finds the beat in the file.
+  - After rc.3, if wanted: Tempo Modulation easing out in real silence.
+- Everything below is pushed, each Whorld commit with an entry on the
+  user's audit page.
 - **Six Whorld commits on 21 December** (each state built on its own; ctest
   21 of 21 on the last; checked in isolated copies):
   - **337576a:** Live Offset (`ModMatrix::SetLiveOffset`, `WHBeatClock`
@@ -31,8 +53,7 @@ checked). Update the "Where things stand" section when you stop again.
     later and earlier (held), 10 ms steps (Shift), Tap to Align; both bend
     keys at once: Live Offset 0. **Follow the Music made sticky:** only
     choosing Manual turns it off; taps, typing and steps leave it on; `;`
-    pressed turns it on, held half a second gives Manual
-    (`TapTempoFeed.followKeyDown/Up`). The Perform Bar's Tempo is in the
+    a plain on/off toggle since 22 December (a hold for Manual before). The Perform Bar's Tempo is in the
     accent colour while following, plain in Manual, with an ear while no
     beat is heard yet (no Manual badge: the user's choice). **The
     Modulation window narrower** before Hearing folds (it now stays side by

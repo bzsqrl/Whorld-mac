@@ -284,9 +284,11 @@ struct WhorldCommands: Commands {
 			Button("Origin Park") { model.setOriginMotion(.park) }
 				.keyboardShortcut("-", modifiers: [.command, .shift])
 			toggle("Origin Drag", e.originMotion == .drag) { model.toggleOriginDrag() }
-				.keyboardShortcut("=")	// Windows' Ctrl+D, Cmd-D, dropped (the user's request, 2026-11-21)
+				// Random on the plain key, to switch in and out of it while
+				// playing (the user's choice, 2026-12-22; the other way round before)
+				.keyboardShortcut("=", modifiers: [.command, .shift])	// Windows' Ctrl+D, Cmd-D, dropped (the user's request, 2026-11-21)
 			toggle("Origin Random", e.originMotion == .random) { model.toggleOriginRandom() }
-				.keyboardShortcut("=", modifiers: [.command, .shift])	// Windows' Ctrl+R, Cmd-R, dropped (2026-11-21)
+				.keyboardShortcut("=")	// Windows' Ctrl+R, Cmd-R, dropped (2026-11-21)
 			Divider()
 			toggle("Zoom Center", e.zoomCenter) { model.toggle(.zoomCenter) }
 				// Windows' Shift+W until the user's menu audit (2026-11-18):
@@ -377,15 +379,16 @@ struct WhorldCommands: Commands {
 			// off, as two kinds (the user's request, 2026-12-17): Audio, the
 			// rows on Sound and Hits; Tempo, the rows on Beat and Bars
 			toggle("Audio Modulation", ModMap.shared.audioOn) { ModMap.shared.switchAudio(!ModMap.shared.audioOn) }
-				.keyboardShortcut("'")	// with the beat keys, Command [ ] \ (the user's request, 2026-11-19; was Command-8)
+				.keyboardShortcut(";", modifiers: [.command, .shift])
 			toggle("Tempo Modulation", ModMap.shared.tempoOn) { ModMap.shared.switchTempo(!ModMap.shared.tempoOn) }
-				.keyboardShortcut("'", modifiers: [.command, .shift])
+				.keyboardShortcut(";")	// the plain key: used more than Audio (the user's choice, 2026-12-22)
 			// turning it on resets the count too (the user's request, 2026-12-09)
 			Toggle("Reset to 1.1 When Turned On", isOn: $resetOnModOn)
 			Divider()
 			// the Tempo (2026-12-17): the music sets it, or it's yours
 			Toggle("Beat Sync", isOn: Binding(get: { TapTempoFeed.shared.followsMusic },
 				set: { TapTempoFeed.shared.setFollow($0) }))
+				.keyboardShortcut("'")	// as its key over the picture (the user's design, 2026-12-22)
 			// a tap sets the Tempo, or aligns the beat while the music sets it
 			// (Beat Sync as it is, 2026-12-18; a right-click on the
 			// Perform Bar's Tempo types it)
@@ -533,10 +536,10 @@ struct WhorldCommands: Commands {
 				NotificationCenter.default.post(name: HoverTips.changed, object: nil)
 			}))
 				.keyboardShortcut("i", modifiers: [.command, .option])
-			// the strip's Auto; beside Audio Modulation's Command-' (the
-			// user's request, 2026-11-19; out of Settings > Display)
+			// the strip's Auto (the user's request, 2026-11-19; out of
+			// Settings > Display); no shortcut since 2026-12-22 (Command-; is
+			// Tempo Modulation)
 			Toggle("Automatic Quality", isOn: Binding(get: { model.autoQuality }, set: { model.autoQuality = $0 }))
-				.keyboardShortcut(";")
 		}
 
 		CommandGroup(before: .windowSize) {

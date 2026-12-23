@@ -182,9 +182,10 @@ final class KeyMap: ObservableObject {
 	/// Tempo (its own keys below) and Origin X and Y (dragging on the
 	/// picture). The digits, Minus and Equals do what the same key does
 	/// with Command (Image menu); the brackets move the beat, as with
-	/// Command; Backslash taps the Tempo; comma and period bend the beat
-	/// (with Shift, step the Tempo); slash is Tempo Modulation (with
-	/// Shift, Audio); semicolon Beat Sync. A saved map keeps its
+	/// Command; Backslash is Reset to 1.1; comma
+	/// and period bend the beat (with Shift, step the Tempo); slash taps
+	/// it; semicolon is Tempo Modulation (with
+	/// Shift, Audio), the apostrophe Beat Sync. A saved map keeps its
 	/// keys: only a new one, or Restore Defaults, starts with these.
 	static let standard: [KeyBinding] = [
 		KeyBinding("q", "RingGrowth"), KeyBinding("w", "RingSpacing"), KeyBinding("e", "LineWidth"),
@@ -201,13 +202,15 @@ final class KeyMap: ObservableObject {
 		KeyBinding("1", action: .fill), KeyBinding("2", action: .outline), KeyBinding("3", action: .xray),
 		KeyBinding("4", action: .mirror), KeyBinding("5", action: .convex), KeyBinding("6", action: .reverse),
 		KeyBinding("7", action: .invertColor), KeyBinding("8", action: .rotateHue), KeyBinding("9", action: .loopHue),
-		KeyBinding("0", action: .randomPhase), KeyBinding("-", action: .originCenter), KeyBinding("=", action: .originDrag),
+		KeyBinding("0", action: .randomPhase), KeyBinding("-", action: .originCenter), KeyBinding("=", action: .originRandom),
 		// the beat keys (the user's design, 2026-12-18): , . / bend, step and
 		// tap the Tempo, or Live Offset while the music or Link sets the beat;
-		// \\ and | Tempo and Audio Modulation (/ and \\ swapped)
-		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .tempoModulation),
+		// the rest as with Command (the user's design, 2026-12-22): \\ Reset to
+		// 1.1, ; Tempo Modulation (Shift Audio), ' Beat Sync
+		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .resetToOne),
 		KeyBinding(",", action: .pitchBendDown), KeyBinding(".", action: .pitchBendUp),
-		KeyBinding("/", action: .tapTempo), KeyBinding(";", action: .followMusic),
+		KeyBinding("/", action: .tapTempo), KeyBinding(";", action: .tempoModulation),
+		KeyBinding("'", action: .followMusic),
 	]
 
 	// MARK: Targets
@@ -501,7 +504,7 @@ final class ViewAnchor {
 /// pointer over the picture or the swipe pad, a key with an action does it
 /// once, on the press, as the menu item the same key has with Command (the
 /// digits, Minus and Equals at first). With Shift, Origin Center's key is
-/// Park and Origin Drag's is Random, as the menu's Shift-Command keys.
+/// Park and Origin Random's is Drag, as the menu's Shift-Command keys.
 /// Settings > Input > Action keys turns them off. (OutputKeys.takes)
 enum KeyAction: String, CaseIterable {
 	case fill, outline, xray, mirror, convex, reverse, invertColor, rotateHue, loopHue, randomPhase
@@ -545,11 +548,11 @@ enum KeyAction: String, CaseIterable {
 		case .originCenter: "Origin Center (⇧ Park)"
 		case .originDrag: "Origin Drag (⇧ Random)"
 		case .originPark: "Origin Park"
-		case .originRandom: "Origin Random"
+		case .originRandom: "Origin Random (⇧ Drag)"
 		case .audioModulation: "Audio Modulation (⇧ Tempo)"
 		case .tempoModulation: "Tempo Modulation (⇧ Audio)"
 		case .followMusic: "Beat Sync"
-		case .tapTempo: "Tap Tempo or Align (⇧ Reset to 1.1)"
+		case .tapTempo: "Tap Tempo or Align"
 		case .resetToOne: "Reset to 1.1"
 		case .pitchBendDown: "Bend Down or Later (⇧ Tempo Down or 10 ms Later)"
 		case .pitchBendUp: "Bend Up or Earlier (⇧ Tempo Up or 10 ms Earlier)"
@@ -584,11 +587,11 @@ enum KeyAction: String, CaseIterable {
 		case .originCenter: "Center ⇧Park"
 		case .originDrag: "Drag ⇧Random"
 		case .originPark: "Park"
-		case .originRandom: "Random"
+		case .originRandom: "Random ⇧Drag"
 		case .audioModulation: "Audio Mod ⇧Tempo"
 		case .tempoModulation: "Tempo Mod ⇧Audio"
 		case .followMusic: "Beat Sync"
-		case .tapTempo: "Tap/Align ⇧1.1"
+		case .tapTempo: "Tap/Align"
 		case .resetToOne: "Reset 1.1"
 		case .pitchBendDown: "Bend − ⇧Tempo −"
 		case .pitchBendUp: "Bend + ⇧Tempo +"
@@ -616,27 +619,26 @@ enum KeyAction: String, CaseIterable {
 	}
 
 	/// with Shift: the second of the menu's pair (Shift-Command-Minus is
-	/// Park, Shift-Command-Equals Random); nil: Shift does nothing
+	/// Park, Shift-Command-Equals Drag); nil: Shift does nothing
 	var shifted: KeyAction? {
 		switch self {
 		case .originCenter: .originPark
-		case .originDrag: .originRandom
+		case .originDrag: .originRandom	// a map from before 2026-12-22
+		case .originRandom: .originDrag
 		case .cueNext: .cueNextTen
 		case .cuePrevious: .cuePreviousTen
 		case .beatForward: .barForward
 		case .beatBack: .barBack
 		case .audioModulation: .tempoModulation
 		case .tempoModulation: .audioModulation
-		case .tapTempo: .resetToOne
 		case .pitchBendDown: .tempoDown
 		case .pitchBendUp: .tempoUp
 		default: nil
 		}
 	}
 
-	/// it acts while its key is held, and stops on the key's release (Beat
-	/// Sync: its key held turns it off, 2026-12-18)
-	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp || self == .followMusic }
+	/// it acts while its key is held, and stops on the key's release
+	var isHeld: Bool { self == .pitchBendDown || self == .pitchBendUp }
 
 	/// held, its key repeats it (as Step's Option-Space does)
 	var repeats: Bool { self == .tempoDown || self == .tempoUp }
@@ -656,9 +658,7 @@ enum KeyAction: String, CaseIterable {
 			let map = ModMap.shared
 			map.switchTempo(!map.tempoOn)
 			StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off"))
-		case .followMusic:	// on with a press, off only with a hold (2026-12-18)
-			let key = KeyMap.shared.bindings.first { $0.keyAction == .followMusic }?.keyLabel
-			TapTempoFeed.shared.followKeyDown(key.map { $0 == "—" ? "the key" : $0 } ?? "the key")
+		case .followMusic: TapTempoFeed.shared.setFollow(!TapTempoFeed.shared.followsMusic)
 		case .tapTempo: TapTempoFeed.shared.tap()	// or Tap to Align (the beat keys)
 		case .resetToOne:
 			ModMap.markDownbeat()

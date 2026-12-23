@@ -209,7 +209,7 @@ private struct ModTopBar: View {
 			.fixedSize()	// its label on one line
 			.accessibilityLabel("Audio Modulation")
 			.midiLearnable("ModOn")	// MIDI Learn mode
-			.hoverTip("Audio Modulation: the rows on Sound (Level, the bands, Brightness) and Hits (Hit, Kick, Hats) on or off. Audio > Audio Modulation (⌘'), the note in the Perform Bar, OSC /w/mod/on.")
+			.hoverTip("Audio Modulation: the rows on Sound (Level, the bands, Brightness) and Hits (Hit, Kick, Hats) on or off. Audio > Audio Modulation (⇧⌘;), the note in the Perform Bar, OSC /w/mod/on.")
 		depthSlider(map.audioDepth, label: "Audio Depth", tag: "ModDepth", tip: "Scales every audio row at once. OSC /w/mod/depth.") { map.audioDepth = $0 }
 	}
 
@@ -219,7 +219,7 @@ private struct ModTopBar: View {
 		.fixedSize()
 		.accessibilityLabel("Tempo Modulation")
 		.midiLearnable("TempoModOn")	// MIDI Learn mode
-		.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⇧⌘'), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
+		.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⌘;), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
 		depthSlider(map.tempoDepth, label: "Tempo Depth", tag: "TempoModDepth", tip: "Scales every tempo row at once. OSC /w/tempo/depth.") { map.tempoDepth = $0 }
 	}
 
@@ -282,7 +282,7 @@ private struct TempoRow: View {
 			.fixedSize()
 			.accessibilityLabel("Beat Sync")
 			.midiLearnable("FollowMusic")	// MIDI Learn mode
-			.hoverTip("Beat Sync: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Beat Sync, the Perform Bar's Tempo menu or holding ; turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
+			.hoverTip("Beat Sync: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Beat Sync (⌘', or ' over the picture) or the Perform Bar's Tempo menu turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
 	}
 
 	private func sync() { text = String(format: "%.1f", feed.tempo) }

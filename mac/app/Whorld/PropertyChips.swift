@@ -174,8 +174,8 @@ enum OriginChoice: CaseIterable {
 		switch self {
 		case .center: "Origin Center (⌘−): the rings' center in the middle of the picture"
 		case .park: "Origin Park (⇧⌘−): the origin stays where it is"
-		case .drag: "Origin Drag (⌘=): the origin follows the mouse"
-		case .random: "Origin Random (⇧⌘=): the origin jumps on the beat, as often as the Origin Rate menu beside it says"
+		case .drag: "Origin Drag (⇧⌘=): the origin follows the mouse"
+		case .random: "Origin Random (⌘=): the origin jumps on the beat, as often as the Origin Rate menu beside it says"
 		}
 	}
 

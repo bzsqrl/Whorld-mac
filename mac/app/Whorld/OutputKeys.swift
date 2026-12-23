@@ -152,17 +152,12 @@ final class OutputKeys {
 		}
 	}
 
-	/// a held action ends (Pitch Bend's key let go, or Beat Sync's)
+	/// a held action ends (Pitch Bend's key let go)
 	private func endHeldAction() {
 		guard actionHeldCode != nil else { return }
-		let was = actionHeld
 		actionHeldCode = nil
 		actionHeld = nil
-		if was == .followMusic {
-			TapTempoFeed.shared.followKeyUp()
-		} else {
-			TapTempoFeed.shared.endBend()
-		}
+		TapTempoFeed.shared.endBend()
 	}
 
 	/// true: the key event is this feature's (not passed on)

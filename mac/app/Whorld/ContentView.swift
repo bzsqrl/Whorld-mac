@@ -526,7 +526,7 @@ private struct StatsStripContent: View {
 			// docked where it was last, else floating (the user's request,
 			// 2026-11-24)
 			.overlay(SecondaryClickReset { model.layout.reveal(.modulation) })
-			.hoverTip("Audio Modulation on or off, lit while on: the rows on Sound and Hits (Audio > Audio Modulation, ⌘'). Right-click for the Modulation panel.")
+			.hoverTip("Audio Modulation on or off, lit while on: the rows on Sound and Hits (Audio > Audio Modulation, ⇧⌘;). Right-click for the Modulation panel.")
 			.midiLearnable("ModOn")	// MIDI Learn mode
 			.barRank(8)
 			// Audio > Tempo Modulation (the user's request, 2026-12-17): a
@@ -546,7 +546,7 @@ private struct StatsStripContent: View {
 			.fixedSize()
 			.layoutPriority(2)
 			.overlay(SecondaryClickReset { model.layout.reveal(.modulation) })
-			.hoverTip("Tempo Modulation on or off, lit while on: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat (Audio > Tempo Modulation, ⇧⌘'). The Tempo runs either way. The dot flashes on each beat; faint while off. Right-click for the Modulation panel.")
+			.hoverTip("Tempo Modulation on or off, lit while on: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat (Audio > Tempo Modulation, ⌘;). The Tempo runs either way. The dot flashes on each beat; faint while off. Right-click for the Modulation panel.")
 			.midiLearnable("TempoModOn")	// MIDI Learn mode
 			.barRank(8)
 			// the bar and beat and the locked tempo, BPM ("3.2 · 120"): a
@@ -1185,41 +1185,9 @@ private struct LayoutMenuButton: View {
 
 	/// Beat Sync, or Manual
 	func setFollow(_ on: Bool) {
-		followHold?.cancel()
-		followHold = nil
 		WHBeatClock.shared.followsMusic = on
 		poll()
 		StripFeed.shared.setReadout(on ? "Beat Sync  On" : "Beat Sync  Off: Manual")
-	}
-
-	// The Beat Sync key (; at first; the user's request, 2026-12-18):
-	// a press turns it on; turning it off takes a hold, so a slip of the
-	// finger from the beat keys below it doesn't
-	static let followHoldSeconds = 0.5
-	private var followHold: DispatchWorkItem?
-
-	/// the key pressed: on at once, or off if it's still held in a moment
-	func followKeyDown(_ key: String) {
-		followHold?.cancel()
-		followHold = nil
-		guard WHBeatClock.shared.followsMusic else { setFollow(true); return }
-		StripFeed.shared.setReadout("Hold " + key + " for Manual…")
-		let w = DispatchWorkItem { [weak self] in
-			guard let self, self.followHold != nil else { return }
-			self.followHold = nil
-			self.setFollow(false)
-			StripFeed.shared.setReadout("Manual  (" + key + " for Beat Sync)")
-		}
-		followHold = w
-		DispatchQueue.main.asyncAfter(deadline: .now() + Self.followHoldSeconds, execute: w)
-	}
-
-	/// the key let go: too soon, and it stays on
-	func followKeyUp() {
-		guard let w = followHold else { return }
-		w.cancel()
-		followHold = nil
-		StripFeed.shared.setReadout("Beat Sync  On")
 	}
 
 	// Tempo Up and Down, and Pitch Bend (Key Map actions; the user's design,
@@ -1587,8 +1555,8 @@ private struct AutoQualityToggle: View {
 		// Render quality and the rest are
 		.overlay(SecondaryClickReset { openPerformanceSettings() })
 		.accessibilityLabel("Automatic Quality")
-		.hoverTip(AppModel.autoQualityLine(on: on, feed.detail) + (on ? ". Click to turn it off (View > Automatic Quality, ⌘;)."
-			: ". Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, then turns antialiasing off, and trims rings (View > Automatic Quality, ⌘;).")
+		.hoverTip(AppModel.autoQualityLine(on: on, feed.detail) + (on ? ". Click to turn it off (View > Automatic Quality)."
+			: ". Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, then turns antialiasing off, and trims rings (View > Automatic Quality).")
 			+ " Right-click for Settings > Performance (Render quality).")
 	}
 
