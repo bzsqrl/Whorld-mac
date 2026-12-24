@@ -24,7 +24,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) NSInteger peers;		// other Link apps in the session
 @property (readonly) double tempo;			// the session's, BPM
 @property (readonly) BOOL playing;			// the session's transport (with Start/Stop sync)
-/// Link drives the beat now (enabled, with peers, or lately: see reconnecting)
+/// Link is the beat source chosen (WHBeatClock.source, 2026-12-23). In
+/// Manual or Beat Sync it can stay connected, its beat left alone
+@property (nonatomic) BOOL followed;
+/// Link drives the beat now (followed, with peers, or lately: see reconnecting)
 @property (readonly) BOOL drivesBeat;
 /// The last peer went (a network drop): the beat keeps going on Link's own
 /// timeline for up to 30 s, and Link's networking restarts every 10 s,
@@ -39,6 +42,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// The count moved by whole bars (Link's beat within the bar is the
 /// session's, so not by beats): a move, which rows don't fire on
 - (void)nudgeBars:(NSInteger)bars;
+/// Link followed again after another beat: its count moved by whole bars to
+/// go on from `count` as near as it can (the beat within the bar is the
+/// session's), unless the session has just started playing (Start/Stop
+/// sync), which is the one. Returns `position` in the count moved.
+- (double)alignCount:(double)count position:(double)position;
 /// nudges so far (any thread)
 - (uint32_t)moves;
 /// Called on the main thread when peers, tempo or the transport change.

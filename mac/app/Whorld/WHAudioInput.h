@@ -110,6 +110,10 @@ typedef struct {
 - (void)shiftHalfBeat;
 /// Half Beat Back (-1) or Forward (+1), as steps (BeatTracker::ShiftHalfBeats).
 - (void)shiftHalfBeats:(NSInteger)halves;
+/// The beat heard taken at twice the tempo (1) or half (-1), and held there
+/// (BeatTracker::ScaleTempo); and whether it can be, from a tempo
+- (void)scaleTempo:(NSInteger)octave;
++ (BOOL)canScaleTempo:(double)tempo octave:(NSInteger)octave;
 
 // A movie's sound (PORT_PLAN Phase 10.3): the input's first two chosen
 // channels (one: on both sides), raw, into a 24-bit WAV, from the movie's

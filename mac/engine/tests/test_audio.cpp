@@ -758,6 +758,55 @@ TEST(AlignBeatsMovesTheCountFromTheLock) {
 	CHECK(bt.GetBeatInBar() >= 0);
 }
 
+TEST(TempoTakenAtDoubleOrHalf) {
+	// kicks at 80 BPM, taken at 160 and back: the count keeps its place since
+	// the one, and the tracker holds the tempo chosen though its own estimate
+	// says otherwise; a different tempo is then found afresh
+	std::vector<float>	a = Sine(440, 0.02, 70);
+	for (double t : Grid(80, 0.5, 44.5))
+		AddKick(a, static_cast<size_t>(t * 48000), 0.7);
+	for (double t : Grid(110, 45, 69.5))
+		AddKick(a, static_cast<size_t>(t * 48000), 0.7);
+	AudioAnalyzer	an;
+	an.Reset(48000);
+	const BeatTracker&	bt = an.GetBeatTracker();
+	size_t	i = 0;
+	auto	until = [&](auto done) {
+		for (; i + 512 <= a.size() && !done(); i += 512)
+			an.Process(&a[i], 512);
+	};
+	an.ScaleTempo(1);	// no tempo yet: nothing
+	CHECK_EQ(an.GetSources().nBeatMoves, 0u);
+	until([&] { return i >= 48000 * 14 && bt.IsLocked() && bt.GetPhase() > 0.55 && bt.GetPhase() < 0.7; });
+	CHECK_NEAR(bt.GetTempo(), 80, 1);
+	double	fPos = bt.GetBeatPosition();
+	an.ScaleTempo(-1);	// 40: out of its range
+	CHECK_NEAR(bt.GetTempo(), 80, 1);
+	uint32_t	nMoves = bt.GetMoves();
+	an.ScaleTempo(1);
+	CHECK_NEAR(bt.GetTempo(), 160, 2);
+	CHECK_NEAR(bt.GetBeatPosition(), 2 * fPos, 0.01);
+	CHECK_EQ(bt.GetMoves(), nMoves + 1);
+	double	fAt = bt.GetBeatPosition();
+	size_t	iAt = i;
+	until([&] { return i >= iAt + 48000 * 12; });
+	CHECK(bt.IsLocked());
+	CHECK_NEAR(bt.GetTempo(), 160, 2);	// held
+	CHECK_NEAR(bt.GetBeatPosition() - fAt, (i - iAt) / 48000.0 * 160 / 60, 0.2);
+	fPos = bt.GetBeatPosition();
+	an.ScaleTempo(-1);	// and back
+	CHECK_NEAR(bt.GetTempo(), 80, 1);
+	CHECK_NEAR(bt.GetBeatPosition(), fPos / 2, 0.01);
+	an.ScaleTempo(1);
+	until([&] { return i >= 48000 * 64; });
+	CHECK(bt.IsLocked());
+	CHECK_NEAR(bt.GetTempo(), 110, 2);	// the new music's, not 220 or 55
+	CHECK(BeatTracker::CanScaleTempo(70, 1));
+	CHECK(BeatTracker::CanScaleTempo(140, -1));
+	CHECK(!BeatTracker::CanScaleTempo(120, 1));
+	CHECK(!BeatTracker::CanScaleTempo(120, -1));
+}
+
 TEST(ResetBarsKeepsTheBeat) {
 	// the nearest bar becomes bar 1 of the phrase; the beat within the bar
 	// stays (Mark Downbeat would move it)

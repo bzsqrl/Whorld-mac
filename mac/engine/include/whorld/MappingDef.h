@@ -146,6 +146,9 @@ MAPPINGDEF_MISC_TARGET(TempoModOn,		BOOL)
 MAPPINGDEF_MISC_TARGET(TempoModDepth,	RANGE)
 MAPPINGDEF_MISC_TARGET(TapTempo,		ACTION)
 MAPPINGDEF_MISC_TARGET(FollowMusic,		BOOL)
+// where the beat comes from (2026-12-23): Manual, Beat Sync or Ableton
+// Link, a third of the range each; the app's
+MAPPINGDEF_MISC_TARGET(BeatSource,		RANGE)
 
 #undef MAPPINGDEF_MISC_TARGET
 #endif // MAPPINGDEF_MISC_TARGET

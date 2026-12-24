@@ -18,13 +18,18 @@
 #include <vector>
 
 static NSString *const kTempoKey = @"Beat_fTapTempo";
-static NSString *const kFollowKey = @"Beat_bFollowMusic";
+static NSString *const kSourceKey = @"Beat_sSource", *const kLastSourceKey = @"Beat_sLastSource";
+static NSString *const kOldFollowKey = @"Beat_bFollowMusic", *const kOldLinkKey = @"Link_bEnabled";	// before 2026-12-23
+static NSString *const kSourceNames[] = {@"manual", @"sync", @"link"};	// WHBeatSource
 static NSString *const kOffsetKey = @"Beat_fOffsetMs";
 static const double kMaxOffsetMs = 300;
 static const double kDefaultTempo = 120, kMinTempo = 20, kMaxTempo = 300;
 static const double kTapGap = 2.0;	// seconds: a longer pause starts a new run of taps
 static const size_t kTapsKept = 8;
 static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
+
+// who drives the beat
+enum { kOwn, kHeard, kLink, kLinkStopped };
 
 @implementation WHBeatClock {
 	std::mutex	_mutex;
@@ -37,7 +42,9 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 	std::atomic<uint32_t>	_moves;
 	std::atomic<bool>	_driving;
 	std::atomic<bool>	_following;
-	std::atomic<bool>	_followsMusic;
+	std::atomic<int>	_source;		// WHBeatSource
+	std::atomic<int>	_lastSource;
+	int		_driver;		// who drove the beat on the last frame (render thread): kOwn...
 	std::atomic<double>	_offsetMs;	// Beat Offset
 	// the beat found again after the Tempo carried on (2026-12-18): the
 	// tracker's count is moved on by _align beats to go on from the Tempo's;
@@ -77,8 +84,18 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 		_moves = 0;
 		_driving = false;
 		_following = false;
-		id	f = [NSUserDefaults.standardUserDefaults objectForKey:kFollowKey];
-		_followsMusic = f ? [f boolValue] : true;
+		_driver = kOwn;
+		NSUserDefaults	*d = NSUserDefaults.standardUserDefaults;
+		int	nSource = [WHBeatClock sourceNamed:[d stringForKey:kSourceKey]];
+		if (nSource < 0) {	// the two switches before, Link first, as it was
+			id	f = [d objectForKey:kOldFollowKey];
+			nSource = [d boolForKey:kOldLinkKey] ? WHBeatSourceLink
+				: !f || [f boolValue] ? WHBeatSourceSync : WHBeatSourceManual;
+		}
+		_source = nSource;
+		int	nLast = [WHBeatClock sourceNamed:[d stringForKey:kLastSourceKey]];
+		_lastSource = nSource != WHBeatSourceManual ? nSource : nLast > 0 ? nLast : WHBeatSourceSync;
+		[WHLink shared].followed = nSource == WHBeatSourceLink;
 		double	o = [NSUserDefaults.standardUserDefaults doubleForKey:kOffsetKey];
 		_offsetMs = std::isfinite(o) ? std::min(std::max(o, -kMaxOffsetMs), kMaxOffsetMs) : 0;
 		_align = 0;
@@ -233,25 +250,65 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 		t = _tempo;
 	}
 	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
-	[self changed];	// Beat Sync as it is (only Manual turns it off, 2026-12-18)
+	[self changed];	// the source as it is (2026-12-18)
 }
 
-- (BOOL)followsMusic { return _followsMusic; }
++ (int)sourceNamed:(NSString *)name
+{
+	for (int i = 0; i < 3; i++) {
+		if ([name isEqualToString:kSourceNames[i]])
+			return i;
+	}
+	return -1;
+}
+
+- (WHBeatSource)source { return static_cast<WHBeatSource>(_source.load()); }
+- (WHBeatSource)lastSource { return static_cast<WHBeatSource>(_lastSource.load()); }
 - (BOOL)following { return _following; }
 
-- (void)setFollowsMusicQuietly:(BOOL)follow
+- (void)setSource:(WHBeatSource)source
 {
-	if (_followsMusic.exchange(follow) != (bool)follow)
-		[NSUserDefaults.standardUserDefaults setBool:follow forKey:kFollowKey];
-}
-
-- (void)setFollowsMusic:(BOOL)follow
-{
-	[self setFollowsMusicQuietly:follow];
+	if (source < WHBeatSourceManual || source > WHBeatSourceLink)
+		return;
+	_source = static_cast<int>(source);
+	[WHLink shared].followed = source == WHBeatSourceLink;
+	[NSUserDefaults.standardUserDefaults setObject:kSourceNames[source] forKey:kSourceKey];
+	if (source != WHBeatSourceManual)
+		self.lastSource = source;
 	[self changed];
 }
 
-// a tap: Beat Sync as it is (only Manual turns it off, 2026-12-18)
+- (void)setLastSource:(WHBeatSource)source
+{
+	if (source != WHBeatSourceSync && source != WHBeatSourceLink)
+		return;
+	_lastSource = static_cast<int>(source);
+	[NSUserDefaults.standardUserDefaults setObject:kSourceNames[source] forKey:kLastSourceKey];
+	[self changed];
+}
+
+- (void)scaleTempo:(NSInteger)octave
+{
+	double	t;
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		double	r = octave > 0 ? 2 : 0.5;
+		if (octave == 0 || _tempo * r < kMinTempo || _tempo * r > kMaxTempo)
+			return;
+		double	now = CACurrentMediaTime();
+		double	fPos = ([self beatAt:now] - _one) * r;	// the same place since the one
+		[self setTempoLocked:_tempo * r at:now];
+		_baseBeat = fPos;
+		_one = 0;
+		_taps.clear();
+		t = _tempo;
+	}
+	_moves++;
+	[NSUserDefaults.standardUserDefaults setDouble:t forKey:kTempoKey];
+	[self changed];
+}
+
+// a tap: the source as it is (only choosing another changes it, 2026-12-18)
 - (void)tap
 {
 	double	now = CACurrentMediaTime(), t;
@@ -329,13 +386,19 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 // render thread
 - (bool)read:(whorld::ModSources&)sources
 {
-	bool	bLink = [WHLink shared].drivesBeat;
+	// Link's, if WHLinkRead set them this time (asking Link again could give
+	// another answer, as the source changes)
+	bool	bLink = sources.nBeatMoves >= 0x80000000u;
 	bool	bHeard = sources.bBeat && sources.fTempo > 0;	// Link's, or the tracker's
-	bool	bFollow = bLink || (_followsMusic && bHeard);
-	bool	bDrive = !bFollow;
-	bool	bChanged = _driving.exchange(bDrive) != bDrive;
-	bChanged |= _following.exchange(bFollow && bHeard) != (bFollow && bHeard);
+	int		nDriver = bLink ? (bHeard ? kLink : kLinkStopped)
+		: _source == WHBeatSourceSync && bHeard ? kHeard : kOwn;
+	bool	bFollow = nDriver != kOwn;
+	_driving = !bFollow;
+	_following = nDriver == kLink || nDriver == kHeard;
 	std::lock_guard<std::mutex>	lock(_mutex);
+	int		nWas = _driver;
+	bool	bChanged = nWas != nDriver;
+	_driver = nDriver;
 	double	now = CACurrentMediaTime();
 	if (!bHeard)
 		_align = 0;
@@ -350,8 +413,11 @@ static const double kMaxLive = 0.5;	// Live Offset's reach, beats either way
 		// request, 2026-12-18): the tracker counts afresh as it finds the
 		// beat, so its beats are numbered to go on from the Tempo's count,
 		// to the nearest beat: the beat moves to the music's, the bars
-		// stay where they were (an earlier Reset to 1.1 holds). Not Link's
-		// count, which is the session's.
+		// stay where they were (an earlier Reset to 1.1 holds). Link's beat
+		// within the bar is the session's, so its count goes on from ours by
+		// whole bars, the nearest (the user's choice, 2026-12-23).
+		if (bChanged && bLink && nWas != kLinkStopped)
+			sources.fBeatPos = [[WHLink shared] alignCount:[self beatAt:now] - _one position:sources.fBeatPos];
 		if (bChanged && !bLink) {
 			double	fCount = [self beatAt:now] - _one;
 			int64_t	k = std::llround(fCount - sources.fBeatPos);

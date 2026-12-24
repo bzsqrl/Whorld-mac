@@ -168,7 +168,7 @@ enum ControlCatalog {
 			]),
 			// as the Audio menu
 			Group(title: "Audio", parts: [Part(items: others(["ModOn", "ModDepth", "TempoModOn", "TempoModDepth",
-				"TapTempo", "FollowMusic", "MarkDownbeat", "ResetBars",
+				"TapTempo", "BeatSource", "FollowMusic", "MarkDownbeat", "ResetBars",
 				"BeatBack", "BeatForward", "BarBack", "BarForward", "HalfBeat"]))]),
 			Group(title: "Output", parts: [Part(items: others(["Blackout", "RecordMovie"]))]),
 		]

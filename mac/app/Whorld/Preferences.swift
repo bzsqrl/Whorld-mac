@@ -936,11 +936,10 @@ struct PreferencesView: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			Section {	// also the Audio menu and the Modulation window
-				Toggle(isOn: $linkEnabled) {
-					InfoLabel("Ableton Link", info: "Keeps time with Ableton Live and other Link apps on this Mac or the network: while the session has other apps, its tempo, beats and bars drive Whorld's beat, in place of the one it hears in the music.")
+				Toggle(isOn: Binding(get: { linkEnabled }, set: { TapTempoFeed.shared.switchLink($0) })) {
+					InfoLabel("Ableton Link", info: "Connects to Ableton Live and other Link apps on this Mac or the network, and makes Link the beat's source: the session's tempo, beats and bars. Choosing Sync or Manual later leaves it connected, so Link is back at once; turn it off here to disconnect.")
 					LinkStatus()
 				}
-				.onChange(of: linkEnabled) { _, on in WHLink.shared.enabled = on }
 				Toggle(isOn: $linkSync) {
 					InfoLabel("Start/Stop sync", info: "Beats only while the Link session plays (Ableton Live's transport, for one).")
 				}
@@ -949,7 +948,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Ableton Link")
 			} footer: {
-				Text("The beat, shared with other music apps. Also in the Audio menu and the Modulation window.").font(.caption).foregroundStyle(.secondary)
+				Text("The beat, shared with other music apps. The beat's source, Link, Sync or Manual, is in the Audio menu, the Modulation window and the Perform Bar.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

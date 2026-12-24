@@ -788,10 +788,10 @@ extension AppModel {
 		open.allowedContentTypes = [.audio]
 		guard open.runModal() == .OK, let audio = open.url else { return }
 		var opts = AudioVideoExportOptions.load()
-		// the beat starts as it is live: Beat Sync finds it in the file, Manual
+		// the beat starts as it is live: Beat Sync (or Link) finds it in the file, Manual
 		// sets the Tempo (2026-12-17); either can be changed here before the export
 		let clock = WHBeatClock.shared
-		opts.setTempo = !clock.followsMusic
+		opts.setTempo = clock.source == .manual
 		if opts.setTempo { opts.tempo = (clock.tempo * 10).rounded() / 10 }
 		let viewSize = engine.viewSize
 		let host = NSHostingView(rootView: AccessoryState(opts, onChange: { opts = $0 }) {

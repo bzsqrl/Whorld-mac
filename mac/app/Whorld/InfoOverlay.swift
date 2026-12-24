@@ -129,7 +129,8 @@ final class InfoOverlay {
 		let map = ModMap.shared, clock = WHBeatClock.shared
 		var audio = (map.audioOn ? "Audio on" : "Audio off") + " · " + (map.tempoOn ? "Tempo on" : "Tempo off")
 		audio += String(format: " · %.1f BPM", clock.tempo)
-		audio += WHLink.shared.drivesBeat ? " Link" : clock.following ? " heard" : clock.followsMusic ? "" : " Manual"
+		let beat = TapTempoFeed.shared
+		audio += " " + TapTempoFeed.name(beat.source) + (beat.state == .waiting ? " (waiting)" : beat.state == .stopped ? " (stopped)" : "")
 		let place = StripFeed.shared.beat.place
 		if !place.isEmpty { audio += " · " + place }
 		var tags: [String] = []

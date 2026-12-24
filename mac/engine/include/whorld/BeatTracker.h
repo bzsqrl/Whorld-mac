@@ -85,6 +85,16 @@ public:
 	// count, so the bars stay in step through a break (WHBeatClock).
 	// Unlocked, nothing.
 	void	AlignBeats(int64_t nBeats);
+	// Half or double tempo corrected (the user's request, 2026-12-23): the
+	// beat found is taken at twice the tempo (+1) or half (-1), the place in
+	// the count since the one kept, and held there while the music keeps that
+	// tempo (an estimate an octave off is read at the tempo chosen), until a
+	// different tempo is taken, or Reset. Only to a tempo the tracker can
+	// follow (its range, a little over): else, or before a tempo is found,
+	// nothing, and false. A move.
+	bool	ScaleTempo(int nOctave);
+	// whether ScaleTempo could, from a tempo (BPM)
+	static bool	CanScaleTempo(double fTempo, int nOctave);
 	uint32_t	GetMoves() const { return m_nMoves; }
 	int		GetBeatInBar() const;	// 0 to 3, the beat just counted (-1 before any)
 	// beats since the one, continuous (as the beats are shifted), while locked
@@ -119,6 +129,7 @@ private:
 	int64_t	m_iBeat = -1;		// the last beat counted, numbered from the one (-1: none yet)
 	int64_t	m_nMarkHop = -1;	// MarkDownbeat while unlocked: the hop it came in (-1: none)
 	double	m_fUserShift = 0;	// ShiftHalfBeat(s): beats (0 or 0.5) the beats come after the tracker's
+	bool	m_bHoldOctave = false;	// ScaleTempo's choice, while the music keeps its tempo
 	uint32_t	m_nMoves = 0;	// NudgeBeats and ShiftHalfBeat so far
 	uint32_t	m_aSpanCount[SPANS] = {};
 

@@ -657,6 +657,7 @@ NSString *RateText(double fRate)
 	std::atomic<int>	_nudgeBeats;	// beats to nudge, added up
 	std::atomic<int64_t>	_alignBeats;	// beats to align the count by, added up (WHBeatClock)
 	std::atomic<int>	_halfBeats;		// half-beat shifts asked for (toggles)
+	std::atomic<int>	_scaleTempo;	// octaves the beat heard is to be taken up or down
 	std::atomic<int>	_halfSteps;		// half beats back (-) or forward (+) asked for
 	// analysis thread → readers
 	TripleBuffer	_forRender;
@@ -765,6 +766,7 @@ NSString *RateText(double fRate)
 		_resetBars = false;
 		_nudgeBeats = 0;
 		_alignBeats = 0;
+		_scaleTempo = 0;
 		_halfBeats = 0;
 		_halfSteps = 0;
 		_settingsChanged = true;
@@ -883,6 +885,8 @@ NSString *RateText(double fRate)
 			analyzer.ShiftHalfBeat();
 		if (int n = _halfSteps.exchange(0))
 			analyzer.ShiftHalfBeats(n);
+		if (int n = _scaleTempo.exchange(0))
+			analyzer.ScaleTempo(n);
 		uint64_t	nBefore = analyzer.GetAnalysisCount();
 		size_t	n;
 		while ((n = _ring->Pop(chunk.data(), chunk.size())) > 0)
@@ -958,6 +962,17 @@ NSString *RateText(double fRate)
 {
 	_halfSteps += static_cast<int>(halves);
 	dispatch_semaphore_signal(_sem);
+}
+
+- (void)scaleTempo:(NSInteger)octave
+{
+	_scaleTempo += static_cast<int>(octave);
+	dispatch_semaphore_signal(_sem);
+}
+
++ (BOOL)canScaleTempo:(double)tempo octave:(NSInteger)octave
+{
+	return whorld::BeatTracker::CanScaleTempo(tempo, static_cast<int>(octave));
 }
 
 - (void)shiftHalfBeat

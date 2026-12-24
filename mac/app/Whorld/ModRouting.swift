@@ -579,7 +579,16 @@ final class ModMap {
 		} else if kind == 11 {	// a tap
 			TapTempoFeed.shared.tap()
 		} else if kind == 12 {	// Beat Sync
-			TapTempoFeed.shared.setFollow(value < 0 ? !WHBeatClock.shared.followsMusic : value != 0)
+			// on: Beat Sync; off: Manual, unless Link is the source (it was
+			// a switch of its own, which left Link as it was)
+			let now = WHBeatClock.shared.source
+			if value < 0 ? now != .sync : value != 0 {
+				TapTempoFeed.shared.setSource(.sync)
+			} else if now == .sync {
+				TapTempoFeed.shared.setSource(.manual)
+			}
+		} else if kind == 14 {	// the beat's source: 0 Manual, 1 Beat Sync, 2 Link (2026-12-23)
+			if let s = WHBeatSource(rawValue: Int(min(max(value.isFinite ? value : 0, 0), 2))) { TapTempoFeed.shared.setSource(s) }
 		} else if kind == 13 {	// the Tempo, BPM (MIDI and OSC's Tempo, Master's until 2026-12-17)
 			TapTempoFeed.shared.set(value)
 		}

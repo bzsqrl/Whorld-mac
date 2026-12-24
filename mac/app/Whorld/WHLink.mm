@@ -48,6 +48,8 @@ double Now()
 	int64_t	_startMicros;	// when the session last started playing, as last seen (Start/Stop sync)
 	std::atomic<bool>	_enabled;
 	std::atomic<bool>	_startStopSync;
+	std::atomic<bool>	_followed;
+	double	_startSeen;		// when it was seen (Now())
 	std::atomic<double>	_lostAt;	// when the last peer went (Now()), 0 if not lost
 	NSTimer	*_retryTimer;			// main thread
 }
@@ -68,6 +70,8 @@ double Now()
 		_startMicros = 0;
 		_enabled = false;
 		_startStopSync = false;
+		_followed = false;
+		_startSeen = -1e9;
 		_lostAt = 0;
 		_link = std::make_unique<ableton::Link>(120.0);	// not joined until enabled
 		__weak WHLink	*weakSelf = self;
@@ -143,6 +147,9 @@ double Now()
 		_changeHandler();
 }
 
+- (BOOL)followed { return _followed.load(); }
+- (void)setFollowed:(BOOL)followed { _followed = followed; }
+
 - (BOOL)startStopSync { return _startStopSync.load(); }
 
 - (void)setStartStopSync:(BOOL)sync
@@ -158,7 +165,7 @@ double Now()
 - (BOOL)playing { return _link->captureAppSessionState().isPlaying(); }
 - (BOOL)drivesBeat
 {
-	if (!_enabled)
+	if (!_enabled || !_followed)
 		return NO;
 	if (_link->numPeers() > 0)
 		return YES;
@@ -186,6 +193,7 @@ double Now()
 			int64_t	nStart = state.timeForIsPlaying().count();
 			if (nStart != _startMicros) {
 				_startMicros = nStart;
+				_startSeen = Now();
 				double	fStart = state.beatAtTime(state.timeForIsPlaying(), kQuantum);
 				_oneOffset = std::fmod(std::round(fStart / kQuantum) * kQuantum, 128.0);
 			}
@@ -242,6 +250,18 @@ double Now()
 	// a bar on: the one a bar earlier (positions count from it)
 	_oneOffset = std::fmod(std::fmod(_oneOffset - static_cast<double>(bars) * kQuantum, 128.0) + 128.0, 128.0);
 	_moves++;
+}
+
+- (double)alignCount:(double)count position:(double)position
+{
+	std::lock_guard<std::mutex>	lock(_offsetMutex);
+	if (_startStopSync && Now() - _startSeen < 1)
+		return position;	// counted from where the session has just started playing
+	double	fBars = std::round((count - position) / kQuantum);
+	double	fOne = std::fmod(std::fmod(_oneOffset - fBars * kQuantum, 128.0) + 128.0, 128.0);
+	position += _oneOffset - fOne;
+	_oneOffset = fOne;
+	return position;
 }
 
 - (uint32_t)moves

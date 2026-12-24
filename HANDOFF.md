@@ -17,29 +17,30 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-22)
+## Where things stand (2026-12-24)
 
 - **Shortcuts round 1 (22 and 23 December), committed.** A
   plain key over the picture does what it does with Command: `\` Reset to
   1.1, `/` Tap Tempo (neither has a Shift version), `;` Tempo Modulation (Shift Audio), `'`
   Beat Sync (a toggle, no hold; these two swapped after the user played), `=` Origin Random (Shift Drag). Automatic
   Quality has no shortcut. Saved Key Maps keep their keys.
-- **Round 2, agreed with the user, not started: one beat source** (Link,
-  Sync or Manual) in place of the separate Link and Beat Sync switches.
+- **Round 2 (built 23 December, committed 24 December): one beat
+  source** (Link, Sync or Manual) in place of the separate Link and Beat Sync
+  switches.
+  - `WHBeatClock.source` and `lastSource` (`Beat_sSource`, `Beat_sLastSource`;
+    migrated from `Link_bEnabled` and `Beat_bFollowMusic`, both on: Link).
+    `WHLink.drivesBeat` also needs `followed` now. `TapTempoFeed`
+    (`ContentView.swift`) has the app's side: `setSource`, `toggleSource`,
+    `swapSource`, `switchLink`, `scale`, and `state` for the icon.
   - If the source drops out, Whorld's own clock holds the tempo; it never
-    falls over to the other source. Manual stays connected to Link.
+    falls over to the other source. Manual stays connected to Link. The
+    bar count carries on across a change, to the nearest bar.
   - `'` is Manual or the last source; Shift-`'` swaps Link and Sync (in
     Manual it picks which `'` returns to, shown as "Next: Link").
-  - One icon beside the BPM (where the ear is): following, waiting, or
-    stopped (Link's Start/Stop sync); click toggles, right-click chooses.
-    The same three-way choice in the Modulation window and Audio menu.
-    The metronome and note stay Tempo and Audio Modulation's own switches;
-    the source never switches them.
-  - Back to Link: its beat at once, the bar count as near as possible.
-  - x2 and /2 in the BPM's right-click menu; "No audio input" in Sync's tip.
-  - First launch Sync; remembered; old settings with both on become Link;
-    MIDI and OSC Beat Sync keep working, plus a control for the source;
-    audio-reactive export with Link finds the beat in the file.
+  - x2 and /2 in the BPM's menu (`BeatTracker::ScaleTempo`, 70 to 180 BPM).
+  - MIDI and OSC: `BeatSource`, `/w/tempo/source` (0 Manual, 1 Sync, 2 Link).
+  - Checked in isolated copies with a kick on BlackHole and a small Link
+    peer; not with Ableton Live itself.
   - After rc.3, if wanted: Tempo Modulation easing out in real silence.
 - Everything below is pushed, each Whorld commit with an entry on the
   user's audit page.

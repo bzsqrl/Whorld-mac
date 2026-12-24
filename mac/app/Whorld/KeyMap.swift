@@ -185,7 +185,8 @@ final class KeyMap: ObservableObject {
 	/// Command; Backslash is Reset to 1.1; comma
 	/// and period bend the beat (with Shift, step the Tempo); slash taps
 	/// it; semicolon is Tempo Modulation (with
-	/// Shift, Audio), the apostrophe Beat Sync. A saved map keeps its
+	/// Shift, Audio), the apostrophe the beat's source: Manual
+	/// or back (with Shift, Link or Beat Sync). A saved map keeps its
 	/// keys: only a new one, or Restore Defaults, starts with these.
 	static let standard: [KeyBinding] = [
 		KeyBinding("q", "RingGrowth"), KeyBinding("w", "RingSpacing"), KeyBinding("e", "LineWidth"),
@@ -206,7 +207,7 @@ final class KeyMap: ObservableObject {
 		// the beat keys (the user's design, 2026-12-18): , . / bend, step and
 		// tap the Tempo, or Live Offset while the music or Link sets the beat;
 		// the rest as with Command (the user's design, 2026-12-22): \\ Reset to
-		// 1.1, ; Tempo Modulation (Shift Audio), ' Beat Sync
+		// 1.1, ; Tempo Modulation (Shift Audio), ' the beat's source
 		KeyBinding("[", action: .beatBack), KeyBinding("]", action: .beatForward), KeyBinding("\\", action: .resetToOne),
 		KeyBinding(",", action: .pitchBendDown), KeyBinding(".", action: .pitchBendUp),
 		KeyBinding("/", action: .tapTempo), KeyBinding(";", action: .tempoModulation),
@@ -512,7 +513,7 @@ enum KeyAction: String, CaseIterable {
 	case clear, pause, zoomCenter, antialiasing, audioModulation, snapshotPrevious, snapshotNext
 	// the Tempo (the user's design, 2026-12-17): Pitch Bend acts while its
 	// key is held; Tempo Up and Down repeat while held
-	case tempoModulation, followMusic, tapTempo, resetToOne, pitchBendDown, pitchBendUp, tempoDown, tempoUp
+	case tempoModulation, followMusic, swapSource, tapTempo, resetToOne, pitchBendDown, pitchBendUp, tempoDown, tempoUp
 	// the playlist and the show (the user's choice, 2026-12-10): none in
 	// the standard map, for the user to place (Blackout on one key is
 	// easily pressed by accident in front of an audience)
@@ -551,7 +552,8 @@ enum KeyAction: String, CaseIterable {
 		case .originRandom: "Origin Random (⇧ Drag)"
 		case .audioModulation: "Audio Modulation (⇧ Tempo)"
 		case .tempoModulation: "Tempo Modulation (⇧ Audio)"
-		case .followMusic: "Beat Sync"
+		case .followMusic: "Follow or Manual (⇧ Link or Sync)"
+		case .swapSource: "Link or Sync"
 		case .tapTempo: "Tap Tempo or Align"
 		case .resetToOne: "Reset to 1.1"
 		case .pitchBendDown: "Bend Down or Later (⇧ Tempo Down or 10 ms Later)"
@@ -590,7 +592,8 @@ enum KeyAction: String, CaseIterable {
 		case .originRandom: "Random ⇧Drag"
 		case .audioModulation: "Audio Mod ⇧Tempo"
 		case .tempoModulation: "Tempo Mod ⇧Audio"
-		case .followMusic: "Beat Sync"
+		case .followMusic: "Follow ⇧Link/Sync"
+		case .swapSource: "Link/Sync"
 		case .tapTempo: "Tap/Align"
 		case .resetToOne: "Reset 1.1"
 		case .pitchBendDown: "Bend − ⇧Tempo −"
@@ -631,6 +634,7 @@ enum KeyAction: String, CaseIterable {
 		case .beatBack: .barBack
 		case .audioModulation: .tempoModulation
 		case .tempoModulation: .audioModulation
+		case .followMusic: .swapSource	// the beat's source (2026-12-23)
 		case .pitchBendDown: .tempoDown
 		case .pitchBendUp: .tempoUp
 		default: nil
@@ -658,7 +662,8 @@ enum KeyAction: String, CaseIterable {
 			let map = ModMap.shared
 			map.switchTempo(!map.tempoOn)
 			StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off"))
-		case .followMusic: TapTempoFeed.shared.setFollow(!TapTempoFeed.shared.followsMusic)
+		case .followMusic: TapTempoFeed.shared.toggleSource()
+		case .swapSource: TapTempoFeed.shared.swapSource()
 		case .tapTempo: TapTempoFeed.shared.tap()	// or Tap to Align (the beat keys)
 		case .resetToOne:
 			ModMap.markDownbeat()

@@ -317,11 +317,11 @@ TEST(MappingDefaultsAndNames) {
 	// Mark Downbeat, Modulation On, Modulation Depth, Geometry Mode, Reset Bar Count, the
 	// beat and bar steps, Half Beat, Auto Advance, Blackout, and cue then go's Go, Go Now,
 	// Cue Next and Previous, Bank Up and Down and Pad 1 to 16, XRay, Record Movie, and
-	// Tempo Modulation, Tempo Depth, Tap Tempo and Beat Sync;
+	// Tempo Modulation, Tempo Depth, Tap Tempo, Beat Sync and Beat Source;
 	// then the oscillators of the master properties, Hue and the globals,
 	// then every oscillator's on/off (the parameters' too)
-	CHECK_EQ(int(MB::MISC_TARGETS), 60);
-	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 60
+	CHECK_EQ(int(MB::MISC_TARGETS), 61);
+	CHECK_EQ(int(MB::TARGETS), WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 61
 		+ WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT
 		+ WhorldBase::PARAM_COUNT + WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_RecordMovie), std::string("Record Movie"));
@@ -337,6 +337,9 @@ TEST(MappingDefaultsAndNames) {
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_TapTempo), int(MB::TT_ACTION));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_FollowMusic), int(MB::TT_BOOL));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_FollowMusic));
+	CHECK_EQ(MB::GetTargetName(MB::TARGET_BeatSource), std::string("Beat Source"));
+	CHECK_EQ(MB::GetTargetType(MB::TARGET_BeatSource), int(MB::TT_RANGE));
+	CHECK(MB::IsMacOnlyTarget(MB::TARGET_BeatSource));
 	CHECK_EQ(MB::GetTargetType(MB::TARGET_ModOn), int(MB::TT_BOOL));
 	CHECK(MB::IsMacOnlyTarget(MB::TARGET_ModDepth));
 	CHECK_EQ(MB::GetTargetName(MB::TARGET_MarkDownbeat), std::string("Reset to 1.1"));
@@ -479,6 +482,7 @@ TEST(ModulationTargets) {
 	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 8, MB::TARGET_TempoModDepth));
 	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 45, MB::TARGET_TapTempo));
 	maps.push_back(MakeMapping(MIDI_CVM_NOTE_ON, 0, 46, MB::TARGET_FollowMusic));
+	maps.push_back(MakeMapping(MIDI_CVM_CONTROL, 0, 9, MB::TARGET_BeatSource));
 	mgr.m_midiMaps.SetArray(maps);
 	using Post = MidiManager::Post;
 	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 40, 100));
@@ -516,6 +520,10 @@ TEST(ModulationTargets) {
 	post(NOTE_ON, 45, 0);	// its release: nothing
 	CHECK(sink.posts.empty());
 	CHECK_EQ(post(NOTE_ON, 46, 100).iVal, 12);	// Beat Sync
+	CHECK_EQ(post(CONTROL, 9, 0).iVal, 14);	// Beat Source: a third each
+	CHECK_EQ(post(CONTROL, 9, 0).fVal, 0.0);
+	CHECK_EQ(post(CONTROL, 9, 64).fVal, 1.0);
+	CHECK_EQ(post(CONTROL, 9, 127).fVal, 2.0);
 	sink.Clear();
 	mgr.OnMidiEvent(MakeMidiMsg(NOTE_ON, 0, 43, 100));	// Reset Bar Count, on a press
 	CHECK_EQ(sink.posts.size(), size_t(1));
@@ -775,7 +783,7 @@ TEST(MacOnlyMappingsHaveTheirOwnSection) {
 TEST(OscillatorTargets) {
 	// Mac addition (2026-12-08): one per master property, Hue and global,
 	// after every other target, each with Wave, Amp, Freq and PW
-	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_FollowMusic) + 1);
+	CHECK_EQ(int(MB::TARGET_OSC_FIRST), int(MB::TARGET_BeatSource) + 1);
 	CHECK_EQ(int(MB::OSC_TARGETS), WhorldBase::MASTER_COUNT + 1 + WhorldBase::GLOBAL_COUNT);
 	for (int t = MB::TARGET_OSC_FIRST; t < MB::TARGET_SWITCH_FIRST; t++) {
 		CHECK(MB::IsMacOnlyTarget(t));

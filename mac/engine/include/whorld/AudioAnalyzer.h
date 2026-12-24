@@ -79,6 +79,7 @@ public:
 	void	AlignBeats(int64_t nBeats) { m_beat.AlignBeats(nBeats); }
 	void	ShiftHalfBeat() { m_beat.ShiftHalfBeat(); }
 	void	ShiftHalfBeats(int nHalves) { m_beat.ShiftHalfBeats(nHalves); }
+	void	ScaleTempo(int nOctave) { m_beat.ScaleTempo(nOctave); }
 	size_t	GetWindowSize() const { return m_nWindow; }
 	size_t	GetHopSize() const { return m_nHop; }
 	double	GetSampleRate() const { return m_fSampleRate; }

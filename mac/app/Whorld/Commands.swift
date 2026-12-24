@@ -16,7 +16,6 @@ import SwiftUI
 struct WhorldCommands: Commands {
 	let model: AppModel	// not observed: MenuRefresh says when to refresh
 	@Environment(\.openWindow) private var openWindow
-	@AppStorage(AudioSettings.linkKey) private var linkEnabled = false	// Audio > Ableton Link
 	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false	// Audio > Reset to 1.1 When Turned On
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0	// Playlist > Launch Timing
 	@AppStorage(KeyBadge.defaultsKey) private var keyBadges = false	// View > Show Key Map in Panels
@@ -48,6 +47,11 @@ struct WhorldCommands: Commands {
 		} else {
 			step()
 		}
+	}
+
+	/// one of the beat's sources, ticked while it's the one
+	private func source(_ title: String, _ s: WHBeatSource) -> some View {
+		toggle(title, TapTempoFeed.shared.source == s) { TapTempoFeed.shared.setSource(s) }
 	}
 
 	/// A menu item with a standard check mark, reading its state from the
@@ -385,12 +389,22 @@ struct WhorldCommands: Commands {
 			// turning it on resets the count too (the user's request, 2026-12-09)
 			Toggle("Reset to 1.1 When Turned On", isOn: $resetOnModOn)
 			Divider()
-			// the Tempo (2026-12-17): the music sets it, or it's yours
-			Toggle("Beat Sync", isOn: Binding(get: { TapTempoFeed.shared.followsMusic },
-				set: { TapTempoFeed.shared.setFollow($0) }))
-				.keyboardShortcut("'")	// as its key over the picture (the user's design, 2026-12-22)
+			// where the beat comes from, one of three (the user's design,
+			// 2026-12-23; Ableton Link and Beat Sync were switches of their own)
+			Section("Beat Source") {
+				source("Ableton Link", .link)
+				source("Beat Sync", .sync)
+				source("Manual", .manual)
+			}
+			// as their key over the picture: Manual or back, and the other
+			// source (in Manual, which one is next)
+			Button("Follow or Manual") { TapTempoFeed.shared.toggleSource() }
+				.keyboardShortcut("'")
+			Button("Swap Link and Sync") { TapTempoFeed.shared.swapSource() }
+				.keyboardShortcut("'", modifiers: [.command, .shift])
+			Divider()
 			// a tap sets the Tempo, or aligns the beat while the music sets it
-			// (Beat Sync as it is, 2026-12-18; a right-click on the
+			// (the source as it is, 2026-12-18; a right-click on the
 			// Perform Bar's Tempo types it)
 			Button("Tap Tempo") { TapTempoFeed.shared.tap() }
 				.keyboardShortcut("\\", modifiers: [.command, .shift])
@@ -418,13 +432,6 @@ struct WhorldCommands: Commands {
 				.keyboardShortcut("[", modifiers: [.command, .option])
 			Button("Half Beat Forward") { ModMap.shiftHalfBeats(1) }
 				.keyboardShortcut("]", modifiers: [.command, .option])
-			Divider()
-			// the Modulation panel's switches, kept in step with them: the
-			// setting is Link_bEnabled (the panel's AppStorage)
-			Toggle("Ableton Link", isOn: Binding(get: { linkEnabled }, set: {
-				linkEnabled = $0
-				WHLink.shared.enabled = $0
-			}))
 			// the Modulation panel is View > Modulation (⌥⌘7), with the
 			// others (here too until 2026-11-19, the user's request)
 		}

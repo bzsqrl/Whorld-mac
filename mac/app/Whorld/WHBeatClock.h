@@ -11,25 +11,40 @@
 // beat clock for the app, always running, which everything timed in beats
 // follows: Tempo Modulation (Beat, Bar ... 32-Bar, the Beat LFO, the
 // oscillators locked to the beat), Origin Random, Auto Advance in beats and
-// bars, recordings in bars, Go on the beat. Ableton Link sets it while it
-// drives the beat; with Beat Sync, so does the beat Whorld hears;
-// otherwise (Manual, or no beat heard) it keeps its own, tapped or typed.
+// bars, recordings in bars, Go on the beat. It has one source (the user's
+// design, 2026-12-23): Ableton Link, the beat Whorld hears (Beat Sync), or
+// none (Manual). While the source gives no beat it keeps its own, tapped or
+// typed, and never turns to the other source.
 // Counted as Link's is: a running beat, and where the one is in it.
 
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Where the beat comes from (the numbers are OSC's /w/tempo/source)
+typedef NS_ENUM(NSInteger, WHBeatSource) {
+	WHBeatSourceManual = 0,	// Whorld's own, tapped or typed
+	WHBeatSourceSync = 1,	// Beat Sync: the beat Whorld hears
+	WHBeatSourceLink = 2,	// Ableton Link
+};
+
 @interface WHBeatClock : NSObject
 @property (class, readonly) WHBeatClock *shared;
 /// BPM, kept in the settings (Beat_fTapTempo); a change keeps the beat's
-/// place. Setting it leaves Beat Sync as it is (the user's
-/// request, 2026-12-18: only choosing Manual turns it off): with it on and
-/// no beat heard, the Tempo holds until the music's beat is heard.
+/// place. Setting it leaves the source as it is (the user's request,
+/// 2026-12-18): with no beat from it, the Tempo holds until there is one.
 @property (nonatomic) double tempo;
-/// Beat Sync (Beat_bFollowMusic, on by default): the beat Whorld hears
-/// sets the Tempo; off (Manual), it's ignored. Link sets it either way.
-@property (nonatomic) BOOL followsMusic;
+/// The beat's source, kept in the settings (Beat_sSource; Beat Sync at
+/// first). Until 2026-12-23 Link and Beat Sync were separate switches
+/// (Link_bEnabled, Beat_bFollowMusic), Link first: read so once. Choosing
+/// Link doesn't join its network (TapTempoFeed.setSource does)
+@property (nonatomic) WHBeatSource source;
+/// Link or Beat Sync, the last one chosen: what Manual goes back to
+/// (Beat_sLastSource). Set on its own in Manual, to pick the next
+@property (nonatomic) WHBeatSource lastSource;
+/// The Tempo doubled (1) or halved (-1), the place in the count since the
+/// one kept; for Whorld's own beat (WHAudioInput scales the one it hears)
+- (void)scaleTempo:(NSInteger)octave;
 /// Pitch Bend (the user's design, 2026-12-17): while not 1, the beat runs
 /// at the Tempo times this (1.04: 4% faster), leaving the Tempo as it is,
 /// so letting go leaves the beat earlier or later. Only while the clock
@@ -64,14 +79,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// The music or Link sets the Tempo now (on the last frame)
 @property (readonly) BOOL following;
 @property (class, readonly) double minTempo, maxTempo;
-/// The clock drove the beat on the last frame: neither Link nor (with
-/// Beat Sync) the beat heard
+/// The clock drove the beat on the last frame: Manual, or no beat from the source
 @property (readonly) BOOL drivesBeat;
 /// A tap: the beat lines up with it, and two or more taps in a row (each
-/// within 2 seconds of the last) set the tempo from their spacing. Beat
-/// Sync stays as it is (the user's request, 2026-12-18): with it on
-/// and no beat heard, the Tempo is tapped, and the music sets it again once
-/// its beat is heard
+/// within 2 seconds of the last) set the tempo from their spacing. The
+/// source stays as it is (the user's request, 2026-12-18): it sets the
+/// Tempo again once it has a beat
 - (void)tap;
 /// beats since the one (main thread, for the meter and the bar)
 - (double)beatPosition;
@@ -82,7 +95,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// The count moved by whole beats, or half beats (moves, which rows don't fire on)
 - (void)nudgeBeats:(NSInteger)beats;
 - (void)shiftHalfBeats:(NSInteger)halves;
-/// Called on the main thread when the tempo is set by hand, Follow changes,
+/// Called on the main thread when the tempo is set by hand, the source changes,
 /// or whether it drives the beat or follows
 @property (nonatomic, copy, nullable) void (^changeHandler)(void);
 @end
@@ -91,8 +104,8 @@ NS_ASSUME_NONNULL_END
 
 #ifdef __cplusplus
 #include "whorld/Modulation.h"
-// After WHAudioInputRead and WHLinkRead: with Link driving the beat, or the
-// tracker's beat and Beat Sync, follows that beat and returns false
+// After WHAudioInputRead and WHLinkRead: with a beat from the source chosen
+// (Link's, or the tracker's with Beat Sync), follows it and returns false
 // (no beat while Link is stopped); otherwise sets the sources' beat to the
 // clock's (as of now), the tracker's ignored, and returns true. Any thread.
 // Notes which, for drivesBeat. Any thread.

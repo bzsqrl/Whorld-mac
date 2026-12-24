@@ -1193,7 +1193,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_modHasLast = true;
 	whorld::ModSources	src;
 	WHAudioInputRead(src);
-	WHLinkRead(src);	// Ableton Link, while it has peers, drives the beat instead of the tracker
+	WHLinkRead(src);	// Ableton Link, while it's the source and has peers, drives the beat instead of the tracker
 	WHBeatClockRead(src);	// and with neither, Tap Tempo's clock (2026-12-17)
 	whorld::ModOutput	out;
 	_modulator.SetBeatOffset(WHBeatClockOffset());	// Beat Offset: the rows and Origin Random
@@ -2473,13 +2473,15 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 				continue;
 			}
 			// the Tempo in BPM, exactly (2026-12-17; /w/m/tp is a control's 0 to 1)
-			if (msg.path == std::string(whorld::OscRemote::PREFIX) + "/tempo/bpm") {
+			// and the beat's source, 0 Manual, 1 Beat Sync, 2 Link (2026-12-23)
+			bool	bSource = msg.path == std::string(whorld::OscRemote::PREFIX) + "/tempo/source";
+			if (bSource || msg.path == std::string(whorld::OscRemote::PREFIX) + "/tempo/bpm") {
 				if (!msg.args.empty() && msg.args[0].IsNumber()) {
-					double	fBpm = msg.args[0].Number();
+					double	fVal = msg.args[0].Number();
 					dispatch_async(dispatch_get_main_queue(), ^{
 						WHEngine	*strong = weakSelf;
 						if (strong.modulationOscHandler)
-							strong.modulationOscHandler(13, fBpm);
+							strong.modulationOscHandler(bSource ? 14 : 13, fVal);
 					});
 				}
 				continue;
@@ -2687,7 +2689,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	[self oscSend:p + "/mod/depth" arg:OscArg::Float(afDepth[0])];
 	[self oscSend:p + "/tempo/modon" arg:OscArg::Float(abOn[1] ? 1 : 0)];	// Tempo Modulation (2026-12-17)
 	[self oscSend:p + "/tempo/depth" arg:OscArg::Float(afDepth[1])];
-	[self oscSend:p + "/tempo/follow" arg:OscArg::Float([WHBeatClock shared].followsMusic ? 1 : 0)];
+	[self oscSend:p + "/tempo/follow" arg:OscArg::Float([WHBeatClock shared].source == WHBeatSourceSync ? 1 : 0)];
+	[self oscSend:p + "/tempo/source" arg:OscArg::Float([WHBeatClock shared].source)];	// 0 Manual, 1 Beat Sync, 2 Link
 }
 
 - (BOOL)oscListening

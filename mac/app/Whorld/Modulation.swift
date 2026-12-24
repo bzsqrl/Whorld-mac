@@ -68,7 +68,10 @@ enum AudioSettings {
 		input.hitThreshold = d.double(forKey: hitThresholdKey)
 		selectInput()
 		WHLink.shared.startStopSync = d.bool(forKey: linkSyncKey)
-		WHLink.shared.enabled = d.bool(forKey: linkKey)
+		// connected as it was, or if it's the beat's source
+		let link = d.bool(forKey: linkKey) || WHBeatClock.shared.source == .link
+		if link { d.set(true, forKey: linkKey) }
+		WHLink.shared.enabled = link
 	}
 
 	@MainActor static func selectInput() {
@@ -247,9 +250,9 @@ private struct ModTopBar: View {
 	}
 }
 
-/// The Tempo's row: its BPM (typed; in the accent colour while Beat Sync
-/// is on or Link sets it, as the Perform Bar's), Tap and Beat Sync ("Sync"
-/// here; Follow the Music until 2026-12-20); the Step row under it has the rest
+/// The Tempo's row: its BPM (typed; in the accent colour with Link or Beat
+/// Sync, as the Perform Bar's) and Tap; the Beat row above it has where the
+/// beat comes from, the Step row under it the rest
 private struct TempoRow: View {
 	@ObservedObject private var feed = TapTempoFeed.shared
 	@State private var text = ""
@@ -263,7 +266,7 @@ private struct TempoRow: View {
 		TextField("", text: $text)
 			.multilineTextAlignment(.trailing)
 			.monospacedDigit()
-			.foregroundStyle(feed.followsMusic || feed.following ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+			.foregroundStyle(feed.source != .manual ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 			.frame(width: 56)
 			.focused($focused)
 			.onSubmit { if let v = Double(text.trimmingCharacters(in: .whitespaces)) { feed.set(v) }; sync() }
@@ -271,21 +274,38 @@ private struct TempoRow: View {
 			.onChange(of: focused) { if !focused { sync() } }
 			.onAppear { sync() }
 			.accessibilityLabel("Tempo")
-			.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour while Beat Sync or Ableton Link sets it, plain in Manual. Type it while Whorld keeps the beat: in Manual, or with Beat Sync on and no beat heard yet, when it holds until the music's beat is heard. MIDI and OSC's Tempo (/w/m/tp) set it too.")
+			.hoverTip("The Tempo, BPM, which everything timed in beats follows: Tempo Modulation, Origin Random, Auto Advance in beats and bars, recordings in bars. In the accent colour with Link or Beat Sync, plain in Manual. Type it while Whorld keeps the beat: in Manual, or while there's no beat from Link or the music yet, when it holds until there is. MIDI and OSC's Tempo (/w/m/tp) set it too.")
 		Text("BPM").foregroundStyle(.secondary)
 		FlashButton { feed.tap() } label: { Text("Tap") }
 			.controlSize(.small)
 			.fixedSize()
 			.midiLearnable("TapTempo")	// MIDI Learn mode
-			.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. Beat Sync stays as it is: with no beat heard yet, the tapped Tempo holds until the music's beat is heard. While the music or Ableton Link sets the beat, it's Tap to Align instead, moving Live Offset. Audio > Tap Tempo (⇧⌘\\), the / key over the picture, OSC /w/tempo/tap.")
-		Toggle("Sync", isOn: Binding(get: { feed.followsMusic }, set: { feed.setFollow($0) }))
-			.fixedSize()
-			.accessibilityLabel("Beat Sync")
-			.midiLearnable("FollowMusic")	// MIDI Learn mode
-			.hoverTip("Beat Sync: on, the beat Whorld hears sets the Tempo; when the music stops, it carries on at that tempo. Off (Manual), the music's beat is ignored and the Tempo is yours; only this, Audio > Beat Sync (⌘', or ' over the picture) or the Perform Bar's Tempo menu turns it off (tapping and typing don't). Ableton Link sets it either way. OSC /w/tempo/follow.")
+			.hoverTip("Click in time, two taps or more, to set the Tempo; the beat lands on your last tap. The beat's source stays as it is: with no beat from it yet, the tapped Tempo holds until there is one. While the music or Ableton Link sets the beat, it's Tap to Align instead, moving Live Offset. Audio > Tap Tempo (⇧⌘\\), the / key over the picture, OSC /w/tempo/tap.")
 	}
 
 	private func sync() { text = String(format: "%.1f", feed.tempo) }
+}
+
+/// Where the beat comes from, one of three: the Perform Bar's icon and the
+/// Audio menu's Beat Source (the user's design, 2026-12-23)
+private struct BeatSourcePicker: View {
+	@ObservedObject private var feed = TapTempoFeed.shared
+
+	var body: some View {
+		Picker("", selection: Binding(get: { feed.source }, set: { feed.setSource($0) })) {
+			Text("Link").tag(WHBeatSource.link)
+			Text("Sync").tag(WHBeatSource.sync)
+			Text("Manual").tag(WHBeatSource.manual)
+		}
+		.pickerStyle(.segmented)
+		.labelsHidden()
+		.fixedSize()
+		.accessibilityLabel("Beat source")
+		.midiLearnable("BeatSource")	// MIDI Learn mode
+		.hoverTip("Where the beat comes from. Link: Ableton Live and other Link apps on this Mac or the network, their tempo, beats and bars"
+			+ (feed.source == .link ? " (now: " + feed.sourceNote + ")" : "")
+			+ ". Sync (Beat Sync): the beat Whorld hears. Manual: Whorld's own, tapped or typed. While Link or the music gives no beat, Whorld keeps the last tempo, in step; it never turns to the other by itself. Audio > Follow or Manual (⌘', or ' over the picture) and Swap Link and Sync (⇧⌘'), OSC /w/tempo/source.")
+	}
 }
 
 /// The Tempo's second row, "Step" (the user's request, 2026-12-18, for a
@@ -362,8 +382,6 @@ private struct AudioInputSection: View {
 	// and this one lists the audio devices as it draws
 
 	private var input: WHAudioInput { .shared }
-
-	private var linkStatus: String { AudioSettings.linkStatus }
 
 	var body: some View {
 		let devices = WHAudioInput.devices
@@ -471,21 +489,18 @@ private struct AudioInputSection: View {
 				}
 				.hoverTip("How readily a sound counts as a hit (Hit, Kick, Hats): left, fewer, only the clear ones; right, more.")
 			}
+			// where the beat comes from (the user's design, 2026-12-23: one of
+			// three; Ableton Link and Beat Sync had switches of their own)
 			GridRow {
-				Text("Ableton Link")
+				Text("Beat")
 				HStack(spacing: 14) {
-					Toggle(linkEnabled ? "Enabled" : "Disabled", isOn: $linkEnabled)
-						.toggleStyle(.switch)
-						.controlSize(.small)
-						.accessibilityLabel("Ableton Link")
+					BeatSourcePicker()
 					Toggle("Start/Stop sync", isOn: $linkSync)
 						.disabled(!linkEnabled)
-						.hoverTip("Beats only while the Link session plays (Ableton Live's transport, for one).")
+						.hoverTip("With Link: beats only while the Link session plays (Ableton Live's transport, for one).")
 				}
-				.hoverTip("Keeps time with Ableton Live and other Link apps on this Mac or the network: while the session has other apps, its tempo, beats and bars drive Beat and the bars, in place of the beat Whorld hears in the music." + (linkEnabled ? " Now: " + linkStatus + "." : ""))
 			}
-			// the Tempo (the user's request, 2026-12-17): typed or tapped,
-			// and whether the music sets it
+			// the Tempo (the user's request, 2026-12-17): typed or tapped
 			GridRow {
 				Text("Tempo")
 				TempoRow()
@@ -530,7 +545,6 @@ private struct AudioInputSection: View {
 		.onChange(of: rangeDb) { _, v in input.rangeDb = v }
 		.onChange(of: autoLevel) { _, v in input.autoLevel = v }
 		.onChange(of: hitThreshold) { _, v in input.hitThreshold = v }
-		.onChange(of: linkEnabled) { _, v in WHLink.shared.enabled = v }
 		.onChange(of: linkSync) { _, v in WHLink.shared.startStopSync = v }
 	}
 
@@ -876,7 +890,7 @@ private final class MeterFeed {
 		var bar = -1, beat = -1	// 0 to 31, 0 to 3; -1: no count
 		if let link {
 			if let b = link.beat {
-				bar = ((b / 4) % 32 + 32) % 32
+				bar = (b >> 2) & 31	// (rounds down below 0 too)
 				beat = (b % 4 + 4) % 4
 			}
 		} else if let b = heard {
@@ -910,14 +924,14 @@ private final class MeterFeed {
 		if !link.drivesBeat, WHBeatClock.shared.drivesBeat {	// Tap Tempo's clock, with no beat heard (2026-12-17)
 			let clock = WHBeatClock.shared
 			let beat = Int(clock.shifted(clock.beatPosition(), tempo: clock.tempo).rounded(.down))
-			let inBar = ((beat % 4) + 4) % 4, bar = (((beat / 4) % 32) + 32) % 32
-			return (beat, String(format: "%@%.1f BPM · bar %d · beat %d", clock.followsMusic ? "" : "Manual · ", clock.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
+			let inBar = beat & 3, bar = (beat >> 2) & 31	// (rounds down below 0 too)
+			return (beat, String(format: "%@%.1f BPM · bar %d · beat %d", clock.source != .manual ? "" : "Manual · ", clock.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
 		}
 		guard link.drivesBeat else { return nil }
 		var pos = 0.0
 		guard link.beatPosition(&pos) else { return (nil, "Ableton Link · stopped") }
 		let beat = Int(WHBeatClock.shared.shifted(pos, tempo: link.tempo).rounded(.down))
-		let inBar = ((beat % 4) + 4) % 4, bar = (((beat / 4) % 32) + 32) % 32	// (pos may be just below 0)
+		let inBar = beat & 3, bar = (beat >> 2) & 31	// (pos may be below 0)
 		return (beat, String(format: "Link · %.1f BPM · bar %d · beat %d", link.tempo, bar + 1, inBar + 1) + ShownBeat.offsetText)
 	}
 }

@@ -77,6 +77,7 @@ void BeatTracker::Reset(double fHopRate)
 	m_iBeat = -1;
 	m_nMarkHop = -1;
 	m_fUserShift = 0;
+	m_bHoldOctave = false;
 	m_nMoves = 0;
 	std::fill(std::begin(m_aSpanCount), std::end(m_aSpanCount), 0u);
 	m_fJumpHops = 0;
@@ -154,6 +155,37 @@ void BeatTracker::ShiftHalfBeats(int nHalves)
 		m_fUserShift -= std::floor(m_fUserShift);
 	}
 	m_nMoves++;
+}
+
+bool BeatTracker::CanScaleTempo(double fTempo, int nOctave)
+{
+	const double	kSlop = 1.03;	// a tempo at the range's end, found a little over
+	double	f = nOctave > 0 ? fTempo * 2 : fTempo / 2;
+	return nOctave != 0 && f >= kMinBpm / kSlop && f <= kMaxBpm * kSlop;
+}
+
+bool BeatTracker::ScaleTempo(int nOctave)
+{
+	if (m_fPeriod <= 0 || !CanScaleTempo(GetTempo(), nOctave))
+		return false;
+	double	r = nOctave > 0 ? 2 : 0.5;	// beats now to a beat before
+	double	fPhase = GetPhase();
+	m_fPeriod /= r;
+	m_fUserShift *= r;
+	m_fUserShift -= std::floor(m_fUserShift);
+	if (m_iBeat >= 0) {	// the same place since the one, in the new beats
+		double	fPos = (static_cast<double>(m_iBeat) + fPhase) * r;
+		m_iBeat = static_cast<int64_t>(std::floor(fPos));
+		// the clock to match (16: kept above 0, whatever the shifts)
+		m_fClock = fPos - std::floor(fPos) - kOnsetDelayHops / m_fPeriod + m_fUserShift + 16;
+	} else {
+		m_fClock *= r;
+	}
+	m_bHoldOctave = true;
+	m_nCandidate = 0;
+	m_fJumpHops = 0;
+	m_nMoves++;
+	return true;
 }
 
 void BeatTracker::MarkDownbeat()
@@ -330,6 +362,14 @@ void BeatTracker::EstimateTempo()
 		if (fDen < 0)
 			fLag += std::clamp(0.5 * (a - c) / fDen, -0.5, 0.5);
 	}
+	if (m_bHoldOctave && m_fPeriod > 0) {	// ScaleTempo's: an octave off is the tempo chosen
+		for (double r : {0.5, 2.0}) {
+			if (std::fabs(fLag * r / m_fPeriod - 1) < kTempoTolerance) {
+				fLag *= r;
+				break;
+			}
+		}
+	}
 	if (m_fPeriod <= 0) {
 		m_fPeriod = fLag;
 		m_fClock = 0;
@@ -346,6 +386,7 @@ void BeatTracker::EstimateTempo()
 		}
 		if (m_nCandidate >= kTempoConfirm) {
 			m_fPeriod = m_fCandidate;
+			m_bHoldOctave = false;	// other music: found afresh
 			m_nCandidate = 0;
 		}
 	}

@@ -250,6 +250,15 @@ void MidiManager::PushMiscTarget(int iMiscTarget, double fNormVal)
 			m_sink.PostToMain(post);
 		}
 		break;
+	case MT_BeatSource:	// kind 14: 0 Manual, 1 Beat Sync, 2 Ableton Link
+		{
+			Post	post;
+			post.type = Post::MODULATION;
+			post.iVal = 14;
+			post.fVal = std::clamp(std::floor(fNormVal * 3), 0.0, 2.0);
+			m_sink.PostToMain(post);
+		}
+		break;
 	case MT_TapTempo:	// a tap: kind 11, on a press
 		if (fNormVal > 0) {
 			Post	post;

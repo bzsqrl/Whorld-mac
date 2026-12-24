@@ -128,6 +128,7 @@ const char* const	kMiscName[] = {
 	"tempo/depth",	// TempoModDepth
 	"tempo/tap",	// TapTempo
 	"tempo/follow",	// FollowMusic
+	"tempo/source",	// BeatSource (the app takes it before the table: 0, 1 or 2)
 };
 static_assert(sizeof(kMiscName) / sizeof(kMiscName[0]) == MappingBase::MISC_TARGETS, "a name per miscellaneous target");
 
