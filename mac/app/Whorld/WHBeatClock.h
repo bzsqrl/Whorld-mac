@@ -90,6 +90,9 @@ typedef NS_ENUM(NSInteger, WHBeatSource) {
 - (double)beatPosition;
 /// The next beat is "the one", 1.1, or the last if it was less than 100 ms ago.
 - (void)markDownbeat;
+/// The count and the tempo of a source about to be followed (a move), so that
+/// it's followed at this place in the count: just before the source is set
+- (void)takeCount:(double)position tempo:(double)tempo;
 /// The nearest bar becomes bar 1, keeping the beat within the bar
 - (void)resetBars;
 /// The count moved by whole beats, or half beats (moves, which rows don't fire on)

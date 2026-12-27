@@ -325,13 +325,21 @@ final class ModMap {
 
 	/// Tempo Modulation on or off, as switchAudio. Turned on, with Audio >
 	/// Reset to 1.1 When Turned On, it's Reset to 1.1 too: the next beat is
-	/// 1.1 (the user's request, 2026-12-09, for the one switch then)
-	func switchTempo(_ on: Bool) {
-		let wasOn = tempoOn
+	/// 1.1 (the user's request, 2026-12-09, for the one switch then). With
+	/// Audio > Follow the Beat When Turned On, Manual gives way to the source
+	/// last used, if it has a beat (the user's idea, 2026-12-27): true then,
+	/// and the readout has said so
+	@discardableResult func switchTempo(_ on: Bool) -> Bool {
+		let d = UserDefaults.standard
+		let turnedOn = on && !tempoOn
+		let reset = turnedOn && d.bool(forKey: AudioSettings.resetOnKey)
+		let followed = turnedOn && d.bool(forKey: AudioSettings.followOnKey) && TapTempoFeed.shared.followLast(reset: reset)
 		tempoOn = on
-		if on && !wasOn && UserDefaults.standard.bool(forKey: AudioSettings.resetOnKey) {
-			Self.markDownbeat()
+		if reset && !followed { Self.markDownbeat() }
+		if followed {
+			StripFeed.shared.setReadout("Beat: " + TapTempoFeed.name(WHBeatClock.shared.source) + "  ·  Tempo Modulation On")	// the news first: a narrow bar cuts the rest
 		}
+		return followed
 	}
 	/// what an import skipped, for the window to say
 	var notice: String?

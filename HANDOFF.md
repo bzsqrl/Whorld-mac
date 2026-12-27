@@ -17,7 +17,7 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-24)
+## Where things stand (2026-12-27)
 
 - **Shortcuts round 1 (22 and 23 December), committed.** A
   plain key over the picture does what it does with Command: `\` Reset to
@@ -42,6 +42,15 @@ checked). Update the "Where things stand" section when you stop again.
   - Checked in isolated copies with a kick on BlackHole and a small Link
     peer; not with Ableton Live itself.
   - After rc.3, if wanted: Tempo Modulation easing out in real silence.
+- **Audio > Follow the Beat When Turned On** (27 December, the user's idea;
+  `Audio_bFollowOnModOn`, off at first; also in Settings > Input): turning
+  Tempo Modulation on in Manual goes back to the source last used, if it has a
+  beat at that moment (`TapTempoFeed.followLast`). With Reset to 1.1 When
+  Turned On, Whorld's own count takes the new one before the source changes
+  (`WHBeatClock.takeCount`), since a followed source is numbered to go on from
+  it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
+  within .01 of a beat), then tried by the user in their own copy. The
+  isolated checks left Link out (it would have joined the user's real session).
 - Everything below is pushed, each Whorld commit with an entry on the
   user's audit page.
 - **Six Whorld commits on 21 December** (each state built on its own; ctest

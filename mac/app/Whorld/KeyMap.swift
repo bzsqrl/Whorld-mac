@@ -660,8 +660,7 @@ enum KeyAction: String, CaseIterable {
 			StripFeed.shared.setReadout("Audio Modulation  " + (map.audioOn ? "On" : "Off"))
 		case .tempoModulation:
 			let map = ModMap.shared
-			map.switchTempo(!map.tempoOn)
-			StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off"))
+			if !map.switchTempo(!map.tempoOn) { StripFeed.shared.setReadout("Tempo Modulation  " + (map.tempoOn ? "On" : "Off")) }
 		case .followMusic: TapTempoFeed.shared.toggleSource()
 		case .swapSource: TapTempoFeed.shared.swapSource()
 		case .tapTempo: TapTempoFeed.shared.tap()	// or Tap to Align (the beat keys)

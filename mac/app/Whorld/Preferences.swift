@@ -455,6 +455,7 @@ struct PreferencesView: View {
 	@AppStorage(AudioSettings.linkKey) private var linkEnabled = false
 	@AppStorage(AudioSettings.linkSyncKey) private var linkSync = false
 	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false
+	@AppStorage(AudioSettings.followOnKey) private var followOnModOn = false
 	@AppStorage(TapTempoFeed.stepKey) private var tempoStep = 1.0
 	@AppStorage(TapTempoFeed.bendKey) private var tempoBend = 4.0
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0
@@ -825,10 +826,13 @@ struct PreferencesView: View {
 				Toggle(isOn: $resetOnModOn) {
 					InfoLabel("Reset to 1.1 when turned on", info: "Turning Tempo Modulation on starts the count at bar 1, beat 1, as Audio › Reset to 1.1 would: turn it on just before the one.")
 				}
+				Toggle(isOn: $followOnModOn) {
+					InfoLabel("Follow the beat when turned on", info: "Turning Tempo Modulation on in Manual goes back to Ableton Link or Beat Sync, the last one used, if it has a beat at that moment. If not, it stays in Manual, at your Tempo. Turning it off leaves the beat's source as it is.")
+				}
 			} header: {
 				Text("Tempo keys and count")
 			} footer: {
-				Text("Also Step and Bend in the Modulation window, and Audio › Reset to 1.1 When Turned On.").font(.caption).foregroundStyle(.secondary)
+				Text("Also Step and Bend in the Modulation window, and Audio › Reset to 1.1 and Follow the Beat When Turned On.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

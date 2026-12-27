@@ -17,6 +17,7 @@ struct WhorldCommands: Commands {
 	let model: AppModel	// not observed: MenuRefresh says when to refresh
 	@Environment(\.openWindow) private var openWindow
 	@AppStorage(AudioSettings.resetOnKey) private var resetOnModOn = false	// Audio > Reset to 1.1 When Turned On
+	@AppStorage(AudioSettings.followOnKey) private var followOnModOn = false	// Audio > Follow the Beat When Turned On
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0	// Playlist > Launch Timing
 	@AppStorage(KeyBadge.defaultsKey) private var keyBadges = false	// View > Show Key Map in Panels
 	@AppStorage(HoverTips.key) private var hoverTips = true	// View > Show Tips on Hover
@@ -388,6 +389,8 @@ struct WhorldCommands: Commands {
 				.keyboardShortcut(";")	// the plain key: used more than Audio (the user's choice, 2026-12-22)
 			// turning it on resets the count too (the user's request, 2026-12-09)
 			Toggle("Reset to 1.1 When Turned On", isOn: $resetOnModOn)
+			// and leaves Manual for the source last used, if it has a beat (the user's idea, 2026-12-27)
+			Toggle("Follow the Beat When Turned On", isOn: $followOnModOn)
 			Divider()
 			// where the beat comes from, one of three (the user's design,
 			// 2026-12-23; Ableton Link and Beat Sync were switches of their own)

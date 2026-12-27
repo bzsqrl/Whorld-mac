@@ -350,6 +350,18 @@ enum { kOwn, kHeard, kLink, kLinkStopped };
 	_one = fSince < whorld::BeatTracker::kMarkGraceSeconds ? std::floor(fBeat) : std::ceil(fBeat);
 }
 
+- (void)takeCount:(double)position tempo:(double)tempo
+{
+	{
+		std::lock_guard<std::mutex>	lock(_mutex);
+		[self setTempoLocked:tempo at:CACurrentMediaTime()];
+		_baseBeat = position;
+		_one = 0;
+		_taps.clear();
+	}
+	_moves++;
+}
+
 - (void)resetBars
 {
 	std::lock_guard<std::mutex>	lock(_mutex);

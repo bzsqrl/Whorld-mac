@@ -49,11 +49,12 @@ enum AudioSettings {
 	static let linkKey = "Link_bEnabled"
 	static let linkSyncKey = "Link_bStartStopSync"
 	static let resetOnKey = "Audio_bResetOnModOn"	// Audio > Reset to 1.1 When Turned On (2026-12-09)
+	static let followOnKey = "Audio_bFollowOnModOn"	// Audio > Follow the Beat When Turned On (2026-12-27)
 
 	static func register() {
 		UserDefaults.standard.register(defaults: [
 			inputKey: "", firstKey: 0, countKey: 0, gainKey: 0.0, rangeKey: 36.0, autoLevelKey: false, hitThresholdKey: 4.0, linkKey: false, linkSyncKey: false,
-			resetOnKey: false,
+			resetOnKey: false, followOnKey: false,
 		])
 	}
 
@@ -222,7 +223,7 @@ private struct ModTopBar: View {
 		.fixedSize()
 		.accessibilityLabel("Tempo Modulation")
 		.midiLearnable("TempoModOn")	// MIDI Learn mode
-		.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⌘;), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1.")
+		.hoverTip("Tempo Modulation: the rows on Beat, Bars and the Beat LFO, and the oscillators locked to the beat, on or off. The Tempo keeps running either way, so they come back in step. Audio > Tempo Modulation (⌘;), the metronome in the Perform Bar, OSC /w/tempo/modon. With Audio > Reset to 1.1 When Turned On, turning it on makes the next beat 1.1; with Follow the Beat When Turned On, it goes from Manual to Link or Sync, the last one used, if that has a beat.")
 		depthSlider(map.tempoDepth, label: "Tempo Depth", tag: "TempoModDepth", tip: "Scales every tempo row at once. OSC /w/tempo/depth.") { map.tempoDepth = $0 }
 	}
 

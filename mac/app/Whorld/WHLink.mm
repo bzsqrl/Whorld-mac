@@ -213,10 +213,19 @@ double Now()
 	return b;
 }
 
+- (BOOL)hasBeat
+{
+	return self.peers > 0 && (!_startStopSync || self.playing);
+}
+
 - (void)markDownbeat
 {
-	if (!self.drivesBeat)
-		return;
+	if (self.drivesBeat)
+		[self markOne];
+}
+
+- (double)markOne
+{
 	auto	state = _link->captureAppSessionState();
 	double	fBeat = state.beatAtTime(_link->clock().micros(), kQuantum);
 	double	fSince = (fBeat - std::floor(fBeat)) * 60 / state.tempo();	// seconds since the last beat
@@ -227,6 +236,10 @@ double Now()
 	// only its place within the 32-bar phrase matters
 	double	fOne = fSince < whorld::BeatTracker::kMarkGraceSeconds ? std::floor(fBeat) : std::ceil(fBeat);
 	_oneOffset = std::fmod(fOne, 128.0);
+	// a start (Start/Stop sync) not read yet, as Link wasn't followed: this one counts instead
+	if (_startStopSync && state.isPlaying())
+		_startMicros = state.timeForIsPlaying().count();
+	return fBeat - fOne;
 }
 
 - (void)resetBars

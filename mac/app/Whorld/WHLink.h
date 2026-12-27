@@ -37,6 +37,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)beatPosition:(double *)position;
 /// The next beat is "the one", 1.1, or the last if it was less than 100 ms ago.
 - (void)markDownbeat;
+/// markDownbeat without following Link yet: for Reset to 1.1 as it's about to be
+/// followed (Audio > Follow the Beat When Turned On). Returns the beat's place in the new count.
+- (double)markOne;
+/// Other apps are there and there's a beat now, followed or not
+@property (readonly) BOOL hasBeat;
 // The nearest bar becomes bar 1, keeping the beat within the bar
 - (void)resetBars;
 /// The count moved by whole bars (Link's beat within the bar is the

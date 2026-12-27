@@ -1206,7 +1206,7 @@ private struct LayoutMenuButton: View {
 
 	// The beat's source (the user's design, 2026-12-23): Ableton Link, Beat
 	// Sync or Manual, one at a time. It doesn't touch Tempo or Audio
-	// Modulation, nor do they it.
+	// Modulation, nor do they it, but for Follow the Beat When Turned On.
 
 	static func name(_ s: WHBeatSource) -> String {
 		switch s {
@@ -1231,6 +1231,31 @@ private struct LayoutMenuButton: View {
 	func toggleSource() {
 		let c = WHBeatClock.shared
 		setSource(c.source == .manual ? c.lastSource : .manual)
+	}
+
+	/// Audio > Follow the Beat When Turned On: from Manual, back to the source
+	/// last used, if it has a beat now (the tracker listens in Manual too, and
+	/// Link stays connected); false, and nothing changed, if not. With `reset`,
+	/// the source's next beat is 1.1, or its last if less than 100 ms ago: set
+	/// in Whorld's own count before the source, since the source's count goes
+	/// on from it once it's followed (a mark on the source would be moved).
+	func followLast(reset: Bool) -> Bool {
+		let c = WHBeatClock.shared
+		guard c.source == .manual else { return false }
+		if c.lastSource == .link {
+			let link = WHLink.shared
+			guard link.hasBeat else { return false }
+			if reset { c.takeCount(link.markOne(), tempo: link.tempo) }
+		} else {
+			let r = WHAudioInput.shared.reading()
+			guard r.beatLocked.boolValue, r.beatInBar >= 0, r.tempo > 0 else { return false }
+			if reset {
+				let since = r.beatPos - r.beatPos.rounded(.down)	// beats since its last
+				c.takeCount(since * 60 / Double(r.tempo) < 0.1 ? since : since - 1, tempo: Double(r.tempo))
+			}
+		}
+		setSource(c.lastSource)
+		return true
 	}
 
 	/// With Shift: Link and Beat Sync swapped. In Manual, only which of them
