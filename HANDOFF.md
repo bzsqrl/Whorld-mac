@@ -51,6 +51,21 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Bend** (27 December, the user's idea): Pitch Bend for
+  any Key Map control. Its key held, a swipe with Control, or ← → held (a
+  fifth of the range), pushes the control away; let go and it springs back
+  over a quarter beat. Control and a swipe with no key bends Zoom.
+  - `whorld::Bender` (`Modulation.h`) adds offsets to `ModOutput` after the
+    rows, so the patch never changes; `WHEngine bendTarget:`; the app's side
+    is `Bend` in `OutputKeys.swift` and `AppModel.bend` and `bendRoom`.
+  - A hold that has bent bends all its swipes, and the rest of a swipe after
+    the key is let go does nothing (it would zoom, and stay).
+  - Not bendable: the Tempo, an oscillator's Frequency and Pulse Width.
+  - Checked in an isolated copy with key and swipe events made in the app;
+    then the user tried it and said it works (they didn't say whether that
+    included a movie).
+  - Ideas put to the user, not built: Return keeps a bend; a choice of glide
+    and arrow amount; plain ← → for Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the
   user's audit page.
 - **Six Whorld commits on 21 December** (each state built on its own; ctest

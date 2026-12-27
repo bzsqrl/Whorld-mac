@@ -18,14 +18,18 @@ import SwiftUI
 /// Keys held over the picture (Mac addition): while a key in the key map
 /// (KeyMap.swift) is held with the pointer over the output (docked,
 /// detached or full screen), a trackpad swipe up or down, or the mouse
-/// wheel, moves that key's control instead of zooming. Plain keys only:
-/// with Shift, Command, Control or Option they're shortcuts (Shift-Space
-/// is Pause, Command-S Save...), and with the pointer elsewhere they
+/// wheel, moves that key's control instead of zooming. Shift, Option and
+/// Command make it coarser or finer, and Control makes it a Bend (below);
+/// a key pressed with Command is a shortcut (Command-S Save...), and with the pointer elsewhere they
 /// type as usual.
 @MainActor
 final class OutputKeys {
 
-	private(set) var held: String?
+	private(set) var held: String? {
+		didSet { if held != oldValue { bend.end() } }	// the key let go, or another
+	}
+	/// Bend: the held key's control pushed away until the key's let go
+	let bend = Bend()
 	/// the cheat sheet's key went down here, so its repeats and key-up are taken too
 	private var sheetKeyTaken = false
 	private var heldCode: CGKeyCode = 0
@@ -211,6 +215,17 @@ final class OutputKeys {
 			if !isRepeat { AppModel.shared.deleteMappings() }
 			return true
 		}
+		// ← → with a Key Map key held: Bend (the user's request, 2026-12-27),
+		// its control pushed down or up while the arrow is held, whatever
+		// the pointer is over by then. Before the cue's ← →, just below.
+		if code == 123 || code == 124 {
+			if up {
+				if bend.arrowUp(code) { return true }
+			} else if let b = heldTarget {
+				if !isRepeat { bend.arrowDown(code, b, NSEvent.ModifierFlags(rawValue: modifiers)) }
+				return true
+			}
+		}
 		// keys of their own over the picture (the user's choices,
 		// 2026-12-10), with the action keys' conditions and switch: Delete
 		// (or Forward Delete) clears, as Shift-Delete does anywhere; Down and
@@ -346,11 +361,9 @@ final class OutputKeys {
 		// the pointer may be over it): the key is the new one, not a hold
 		// a hold starts plain, or with Shift or Option already down (the
 		// ladder's coarse and fine steps; the user's report, 2026-11-24:
-		// Shift first, then the key, zoomed instead), never with Command or
-		// Control, which make the key a shortcut
-		let ok: Set<UInt> = [0, NSEvent.ModifierFlags.shift.rawValue, NSEvent.ModifierFlags.option.rawValue,
-			NSEvent.ModifierFlags([.shift, .option]).rawValue]
-		guard ok.contains(modifiers), KeyMap.shared.capturing == nil, KeyMap.shared.binding(for: key) != nil else { return false }
+		// Shift first, then the key, zoomed instead), or Control (Bend's,
+		// 2026-12-27), never with Command, which makes the key a shortcut
+		guard modifiers & NSEvent.ModifierFlags.command.rawValue == 0, KeyMap.shared.capturing == nil, KeyMap.shared.binding(for: key) != nil else { return false }
 		guard Self.pointerOverOutput() else { return false }
 		held = key
 		heldCode = code
@@ -419,6 +432,118 @@ final class OutputKeys {
 			v = view.superview
 		}
 		return PerformBarAreaView.under(p, in: w)?.output
+	}
+}
+
+/// Bend (the user's request, 2026-12-27): Pitch Bend for any control in the
+/// Key Map. With its key held over the picture, a swipe with Control, or ←
+/// → held, pushes the control away from its value; let go of the key (or
+/// the arrow) and it springs back over a quarter beat (whorld::Bender). It
+/// sits on top of the patch, as modulation does: nothing is edited, and
+/// there's nothing to undo. Once a hold has bent, all its swipes bend, so
+/// letting go of Control first doesn't leave a change behind. With no key
+/// held, Control bends what a swipe there moves, Zoom, until it's let go.
+@MainActor
+final class Bend {
+	/// how far an arrow pushes, of the slider's travel, times the modifiers' step
+	static let arrowAmount = 0.2
+
+	private var binding: KeyBinding?
+	private var isZoom = false	// no key: Control alone holds it
+	private var swiped = 0.0	// the swipes' part of the offset, slider travel
+	private var pushed = 0.0	// the arrow's
+	private var arrows: [CGKeyCode: Double] = [:]	// the arrows down, and how far each pushes
+	private var latest: CGKeyCode = 0
+	private var timer: Timer?
+	private var lastWheel = Date.distantPast	// the last wheel event of a bend, or of the swipe that made it
+
+	var isOn: Bool { binding != nil }
+
+	/// A swipe or the wheel over the picture; true if it was Bend's.
+	/// `target`: the held key's control, if any; `delta` up positive.
+	func wheel(_ target: KeyBinding?, by delta: Double, control: Bool) -> Bool {
+		let now = Date()
+		if !isOn {
+			// the rest of a swipe whose bend has ended does nothing: it would
+			// zoom, and that would stay
+			if target == nil, now.timeIntervalSince(lastWheel) < 0.15 {
+				lastWheel = now
+				return true
+			}
+			guard control else { return false }
+			guard start(target) else { return true }	// it can't bend: nothing moves
+		}
+		lastWheel = now
+		guard let b = binding else { return true }
+		let room = AppModel.shared.bendRoom(b)
+		swiped = min(max(swiped + delta * b.speed, room.lowerBound), room.upperBound)	// so turning back acts at once
+		apply(glide: false)
+		return true
+	}
+
+	func arrowDown(_ code: CGKeyCode, _ target: KeyBinding, _ flags: NSEvent.ModifierFlags) {
+		guard isOn || start(target) else { return }
+		arrows[code] = (code == 124 ? 1 : -1) * Self.arrowAmount * ModifierLadder.factor(flags) * target.speed
+		latest = code
+		pushed = arrows[code] ?? 0
+		apply(glide: false)
+	}
+
+	/// true: the arrow was pushing
+	func arrowUp(_ code: CGKeyCode) -> Bool {
+		guard arrows.removeValue(forKey: code) != nil else { return false }
+		if code == latest, let other = arrows.first {	// the other's still down
+			latest = other.key
+			pushed = other.value
+			apply(glide: false)
+		} else if arrows.isEmpty {
+			pushed = 0
+			apply(glide: true)
+		}
+		return true
+	}
+
+	/// let go: back to the control's own value
+	func end() {
+		timer?.invalidate()
+		timer = nil
+		guard let b = binding else { return }
+		swiped = 0
+		pushed = 0
+		arrows = [:]
+		apply(glide: true)
+		binding = nil
+		isZoom = false
+	}
+
+	private func start(_ target: KeyBinding?) -> Bool {
+		let b = target ?? KeyBinding("", "Zoom")
+		guard AppModel.shared.canBend(b) else {
+			AppModel.shared.showCannotBend(b)
+			return false
+		}
+		binding = b
+		isZoom = target == nil
+		// a key-up can be missed (OutputKeys.heldTarget), and Control has
+		// none: ask the keyboard, so nothing stays bent
+		let t = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
+			MainActor.assumeIsolated {
+				let bend = AppModel.shared.outputKeys.bend
+				if bend.isZoom {
+					if !NSEvent.modifierFlags.contains(.control) { bend.end() }
+				} else {
+					_ = AppModel.shared.outputKeys.heldTarget	// ends it, if the key is up
+				}
+			}
+		}
+		RunLoop.main.add(t, forMode: .common)
+		timer = t
+		return true
+	}
+
+	private func apply(glide: Bool) {
+		guard let b = binding else { return }
+		AppModel.shared.bend(b, by: swiped + pushed, glide: glide)
 	}
 }
 

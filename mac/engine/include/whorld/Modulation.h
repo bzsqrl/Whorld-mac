@@ -174,6 +174,8 @@ struct ModOutput {
 	double	aXOscAmp[MappingBase::OSC_TARGETS] = {};
 
 	void	Clear() { *this = ModOutput(); }
+	// adds an offset to a target (ModRow::IsModulatable), and says something moves
+	void	Add(int iTarget, int iProp, double fOffset);
 };
 
 class Modulator {
@@ -272,6 +274,34 @@ private:
 	void	StepSyncs(const ModSources& src, double dt, ModOutput& out);
 	static double	Smooth(double fEnv, double fTarget, double dt, double fTime);
 	static double	Shape(int nCurve, double x, double fThreshold);
+};
+
+// Bend (Mac addition, the user's request, 2026-12-27): a control pushed
+// away from its value while a key is held, which springs back when it's let
+// go: Pitch Bend for the picture. An offset on top of the patch, as a
+// modulation row's (slider travel; added to theirs), so the patch never
+// changes. Several can be on their way back at once.
+class Bender {
+public:
+	static constexpr double	kGlideBeats = 0.25;	// springing back takes this long, at the Tempo
+	static constexpr double	kFollow = 0.02;	// seconds: a swipe's clicks smoothed (time constant)
+	// Where a target's bend goes next: fOffset, 0 for its own value; bGlide:
+	// over kGlideBeats, eased (let go), else at once but for kFollow
+	void	Set(int iTarget, int iProp, double fOffset, bool bGlide);
+	// One frame: dt in seconds, the Tempo in BPM (120 if it isn't known)
+	void	Step(double dt, double fTempo, ModOutput& out);
+	bool	IsBending() const { return !m_aBend.empty(); }
+
+private:
+	struct Bend {
+		int		iTarget, iProp;
+		double	fPos = 0;		// the offset now
+		double	fTo = 0;		// and where it's going
+		bool	bGlide = false;
+		double	fFrom = 0;		// a glide's start
+		double	fGlide = 0;		// and how far along it is, 0 to 1
+	};
+	std::vector<Bend>	m_aBend;
 };
 
 } // namespace whorld

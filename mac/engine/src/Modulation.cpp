@@ -383,27 +383,75 @@ void Modulator::Step(const ModSources& src, double dt, ModOutput& out)
 		int	nKind = KindOf(row);
 		if (!ModRow::IsModulatable(row.iTarget, row.iProp) || !m_abOn[nKind])
 			continue;
-		out.bActive = true;
 		double	fOffset = (row.bCentered ? st.fLevel - 0.5 : st.fLevel) * row.fAmount * m_afDepth[nKind];
-		if (row.iTarget < MappingBase::PARAM_COUNT) {	// rows on one target add up
-			if (row.iProp == MappingBase::PARAM_PROP_Global)
-				out.aGlobal[row.iTarget] += fOffset;
-			else if (row.iProp == MappingBase::PARAM_PROP_Amp)
-				out.aAmp[row.iTarget] += fOffset;
-			else
-				out.aParam[row.iTarget] += fOffset;
-		} else if (row.iTarget < MappingBase::TARGET_Speed + MappingBase::MASTER_COUNT) {
-			out.aMaster[row.iTarget - MappingBase::TARGET_Speed] += fOffset;
-		} else if (row.iTarget == MappingBase::TARGET_Hue) {
-			out.fHue += fOffset;
-		} else if (row.iTarget == MappingBase::TARGET_OriginX) {
-			out.fOriginX += fOffset;
-		} else if (row.iTarget == MappingBase::TARGET_OriginY) {
-			out.fOriginY += fOffset;
-		} else if (MappingBase::IsOscTarget(row.iTarget)) {	// Mac: an extra oscillator's Amplitude
-			out.aXOscAmp[row.iTarget - MappingBase::TARGET_OSC_FIRST] += fOffset;
+		out.Add(row.iTarget, row.iProp, fOffset);	// rows on one target add up
+	}
+}
+
+void ModOutput::Add(int iTarget, int iProp, double fOffset)
+{
+	if (!ModRow::IsModulatable(iTarget, iProp))
+		return;
+	bActive = true;
+	if (iTarget < MappingBase::PARAM_COUNT) {
+		if (iProp == MappingBase::PARAM_PROP_Global)
+			aGlobal[iTarget] += fOffset;
+		else if (iProp == MappingBase::PARAM_PROP_Amp)
+			aAmp[iTarget] += fOffset;
+		else
+			aParam[iTarget] += fOffset;
+	} else if (iTarget < MappingBase::TARGET_Speed + MappingBase::MASTER_COUNT) {
+		aMaster[iTarget - MappingBase::TARGET_Speed] += fOffset;
+	} else if (iTarget == MappingBase::TARGET_Hue) {
+		fHue += fOffset;
+	} else if (iTarget == MappingBase::TARGET_OriginX) {
+		fOriginX += fOffset;
+	} else if (iTarget == MappingBase::TARGET_OriginY) {
+		fOriginY += fOffset;
+	} else if (MappingBase::IsOscTarget(iTarget)) {	// Mac: an extra oscillator's Amplitude
+		aXOscAmp[iTarget - MappingBase::TARGET_OSC_FIRST] += fOffset;
+	}
+}
+
+void Bender::Set(int iTarget, int iProp, double fOffset, bool bGlide)
+{
+	if (!ModRow::IsModulatable(iTarget, iProp))
+		return;
+	auto	it = std::find_if(m_aBend.begin(), m_aBend.end(),
+		[&](const Bend& b) { return b.iTarget == iTarget && b.iProp == iProp; });
+	if (it == m_aBend.end()) {
+		if (!fOffset)
+			return;	// nothing to bring back
+		Bend	b;
+		b.iTarget = iTarget;
+		b.iProp = iProp;
+		it = m_aBend.insert(m_aBend.end(), b);
+	}
+	it->fTo = fOffset;
+	it->bGlide = bGlide;
+	it->fFrom = it->fPos;
+	it->fGlide = 0;
+}
+
+void Bender::Step(double dt, double fTempo, ModOutput& out)
+{
+	double	fGlideTime = kGlideBeats * 60 / (fTempo > 0 ? fTempo : 120);
+	for (Bend& b : m_aBend) {
+		if (b.bGlide) {
+			b.fGlide = std::min(b.fGlide + dt / fGlideTime, 1.0);
+			double	f = b.fGlide * b.fGlide * (3 - 2 * b.fGlide);	// eased at both ends
+			b.fPos = b.fGlide < 1 ? b.fFrom + (b.fTo - b.fFrom) * f : b.fTo;
+		} else {
+			b.fPos += (b.fTo - b.fPos) * (1 - std::exp(-dt / kFollow));
+			if (std::fabs(b.fTo - b.fPos) < 1e-6)
+				b.fPos = b.fTo;
 		}
 	}
+	// home again: gone, so with none the picture is drawn exactly as without
+	m_aBend.erase(std::remove_if(m_aBend.begin(), m_aBend.end(),
+		[](const Bend& b) { return !b.fTo && !b.fPos; }), m_aBend.end());
+	for (const Bend& b : m_aBend)
+		out.Add(b.iTarget, b.iProp, b.fPos);
 }
 
 } // namespace whorld

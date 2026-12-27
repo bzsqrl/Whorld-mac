@@ -49,9 +49,10 @@ enum ModifierLadder {
 
 	/// a swipe's or the wheel's multiple for these modifiers (Command-Shift:
 	/// coarse). Not the arrows' normal step: swipes and the wheel have their
-	/// own speed (Trackpad sensitivity).
+	/// own speed (Trackpad sensitivity). Control isn't a step: over the
+	/// picture it makes a swipe a Bend (OutputKeys, 2026-12-27).
 	static func factor(_ flags: NSEvent.ModifierFlags) -> Double {
-		switch flags.intersection([.shift, .command, .option, .control]) {
+		switch flags.intersection([.shift, .command, .option]) {
 		case [.command]: return finest
 		case [.option]: return fine
 		case [.shift], [.shift, .command]: return coarse
@@ -1152,10 +1153,11 @@ final class ModMarkers {
 			return
 		}
 		shown = true
-		let targeted = state.modulating ? Self.targetedControls() : []
+		// a Bend (2026-12-27) modulates too, with the rows' kinds off or on
+		let targeted = state.modulating ? Self.targetedControls(running: true) : []
 		for s in sliders.allObjects {
 			guard let target = s.markerTarget, s.isShowing else { continue }
-			let modulated = targeted.contains(target)
+			let modulated = targeted.contains(target) || (state.modulating && isMoved(target, state, e))
 			if showOsc, let osc = oscillatorBand(target, state, e) {
 				s.band = osc.band
 				s.markerPosition = osc.marker
@@ -1225,11 +1227,23 @@ final class ModMarkers {
 		return (min(a, b)...max(a, b), pos(fast ? center : center + out * amp))
 	}
 
-	/// The controls the modulation rows that are on move (not actions)
-	static func targetedControls() -> Set<Target> {
+	/// whether something moves it this frame, a row or a Bend
+	private func isMoved(_ target: Target, _ state: WHModState, _ e: WHEngine) -> Bool {
+		switch target {
+		case .param(let i): return state.paramOffsets[i].doubleValue != 0
+		case .global(let i): return state.globalOffsets[i].doubleValue != 0
+		case .master(let i): return state.masterOscAmps[i].doubleValue == 0 && state.masterValues[i].doubleValue != e.masterValue(i)
+		case .hue: return state.hueOffset != 0
+		}
+	}
+
+	/// The controls the modulation rows that are on move (not actions);
+	/// `running`: only the rows whose kind, Audio or Tempo Modulation, is on
+	static func targetedControls(running: Bool = false) -> Set<Target> {
 		var set = Set<Target>()
 		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
 		for r in ModMap.shared.rows where r.on && !r.isAction && r.isKnown {
+			if running, !(WHModRow.isTempoSource(r.source) ? ModMap.shared.tempoOn : ModMap.shared.audioOn) { continue }
 			let i = WHMappingInfo.target(forTag: r.target)
 			if i >= 0 && i < nParams {
 				if r.prop == WHParamProperty.val.rawValue {

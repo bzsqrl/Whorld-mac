@@ -344,6 +344,10 @@ typedef struct {
 // Beat, Bars and the Beat LFO; the locks) each on or off, with its depth
 // (the user's request, 2026-12-17)
 - (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs audioOn:(BOOL)audioOn tempoOn:(BOOL)tempoOn audioDepth:(double)audioDepth tempoDepth:(double)tempoDepth;
+/// Bend (whorld::Bender, 2026-12-27): a mapping target's column pushed away
+/// from its value, in slider travel, on top of the patch, which doesn't
+/// change; 0 is its own value. Glide: over a quarter beat (let go).
+- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glide:(BOOL)glide;
 /// each row's level after its curve, 0 to 1, as of the last frame (meters)
 @property (nonatomic, readonly) NSArray<NSNumber *> *modulationLevels;
 /// actions the rows fired (bits, 1 << whorld::ModActions::ACT_*), on the main thread

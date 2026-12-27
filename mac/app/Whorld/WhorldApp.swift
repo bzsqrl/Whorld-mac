@@ -1260,7 +1260,15 @@ final class AppModel: ObservableObject {
 		if momentum && (outputKeys.held != nil || outputKeys.lastWheelWasKeyed) {
 			return	// no coasting after a key swipe, nor turning into zoom when the key lifts
 		}
-		if let target = outputKeys.heldTarget {
+		let target = outputKeys.heldTarget
+		// with Control, a Bend: the control springs back when it's let go
+		// (Bend in OutputKeys.swift; the user's request, 2026-12-27)
+		let up = (inverted ? -delta : delta) * ModifierLadder.factor(NSEvent.modifierFlags)
+		if !momentum, outputKeys.bend.wheel(target, by: up, control: NSEvent.modifierFlags.contains(.control)) {
+			outputKeys.lastWheelWasKeyed = true	// no coasting
+			return
+		}
+		if let target {
 			outputKeys.lastWheelWasKeyed = true
 			// finer or coarser with the modifiers, as on the panels (ModifierLadder)
 			let d = delta * ModifierLadder.factor(NSEvent.modifierFlags)
@@ -1315,6 +1323,82 @@ final class AppModel: ObservableObject {
 		case .end: adjust(b, by: up ? 1 : -1, scaled: false)
 		case .by(let f): adjust(b, by: (up ? 1 : -1) * 0.01 * f)
 		}
+	}
+
+	// Bend (OutputKeys.swift; the user's request, 2026-12-27)
+
+	/// whether an offset can move it: as a Modulation row's target, but not
+	/// the app's Tempo, which Pitch Bend's keys bend
+	func canBend(_ b: KeyBinding) -> Bool {
+		guard let t = b.targetIndex else { return false }
+		return t != WHMappingInfo.paramTargetCount + MasterProp.tempo.rawValue && WHModRow.isModulatableTarget(t, prop: b.prop)
+	}
+
+	func showCannotBend(_ b: KeyBinding) {
+		StripFeed.shared.setReadout(b.displayName + "  can't bend", key: b.keyLabel)
+	}
+
+	/// a control's place along its slider, 0 to 1, if it has ends to stop at
+	private func bendPlace(_ b: KeyBinding) -> Double? {
+		guard let t = b.targetIndex else { return nil }
+		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
+		if t < nParams {
+			switch WHParamProperty(rawValue: b.prop) {
+			case .val:
+				let ci = WHControls.paramControl(t, column: 0), lo = Double(ci.rangeMin), hi = Double(ci.rangeMax)
+				return hi > lo ? (WHControls.paramPosition(t, value: engine.paramValue(t, property: .val)) - lo) / (hi - lo) : nil
+			case .global:
+				let ci = WHControls.globalControl(t), lo = Double(ci.rangeMin), hi = Double(ci.rangeMax)
+				return hi > lo ? (WHControls.globalPosition(t, value: engine.paramValue(t, property: .global)) - lo) / (hi - lo) : nil
+			default: return nil
+			}
+		}
+		if t < nParams + nMaster {
+			return WHControls.masterNorm01(t - nParams, value: engine.masterValue(t - nParams))
+		}
+		switch b.target {
+		case "OriginX": return engine.liveOrigin.x
+		case "OriginY": return engine.liveOrigin.y
+		default: return nil
+		}
+	}
+
+	/// how far it can bend each way: to its slider's ends, or a whole
+	/// slider's travel where there are none (Hue goes round)
+	func bendRoom(_ b: KeyBinding) -> ClosedRange<Double> {
+		guard let at = bendPlace(b) else { return -1...1 }
+		return min(-at, 0)...max(1 - at, 0)
+	}
+
+	/// bends it, the readout showing where it is (or, let go, its own value)
+	func bend(_ b: KeyBinding, by offset: Double, glide: Bool) {
+		guard let t = b.targetIndex else { return }
+		let room = bendRoom(b)
+		let d = min(max(offset, room.lowerBound), room.upperBound)
+		engine.bendTarget(t, prop: b.prop, by: d, glide: glide)
+		let shown: String
+		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
+		if d == 0 {
+			adjust(b, by: 0, apply: false)
+			return
+		} else if t < nParams, let at = bendPlace(b) {
+			let isVal = b.prop == WHParamProperty.val.rawValue
+			let ci = isVal ? WHControls.paramControl(t, column: 0) : WHControls.globalControl(t)
+			let pos = Double(ci.rangeMin) + (at + d) * Double(ci.rangeMax - ci.rangeMin)
+			let value = isVal ? WHControls.paramValue(t, position: pos) : WHControls.globalValue(t, position: pos)
+			shown = paramText((value * 1000).rounded() / 1000, ci)	// three decimals, as the boxes
+		} else if t >= nParams, t < nParams + nMaster, let at = bendPlace(b) {
+			shown = masterText(t - nParams, WHControls.masterDenorm01(t - nParams, value: at + d))
+		} else if b.target == "Hue" {
+			shown = hueText((engine.hue + d * 360 + 720).truncatingRemainder(dividingBy: 360)) + "°"
+		} else if let at = bendPlace(b) {
+			shown = String(format: "%.3f", at + d)
+		} else {	// an Amplitude: no slider, so how far
+			shown = String(format: "%+.0f%%", d * 100)
+		}
+		// "Bend" only in the full text: a narrow bar cuts a longer one's value
+		let short = t < nParams ? Self.shortParamTitle(t, WHParamProperty(rawValue: b.prop) ?? .val) : b.displayName
+		StripFeed.shared.setReadout(short + "  " + shown, full: "Bend " + b.displayName + "  " + shown, key: b.keyLabel)
 	}
 
 	private func adjust(_ b: KeyBinding, by delta: Double, apply: Bool = true, scaled: Bool = true) {

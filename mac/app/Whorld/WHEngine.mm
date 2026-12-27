@@ -518,6 +518,13 @@ public:
 	double	_modDepths[2];
 	bool	_modChanged;
 	std::vector<double>	_modLevels;	// from the render thread, for meters
+	struct BendChange {
+		int		iTarget, iProp;
+		double	fOffset;
+		bool	bGlide;
+	};
+	std::vector<BendChange>	_bendChanges;	// for the render thread (bendTarget)
+	whorld::Bender	_bender;	// render thread
 	whorld::DPoint	_cursor;
 	double	_statRenderSum;
 	int		_statFrames;
@@ -1170,6 +1177,14 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_cv.notify_one();
 }
 
+- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glide:(BOOL)glide
+{
+	std::lock_guard<std::mutex>	lock(_mutex);
+	_bendChanges.push_back({(int)target, (int)prop, offset, (bool)glide});
+	_frameRequested = true;	// as modulation rows
+	_cv.notify_one();
+}
+
 - (NSArray<NSNumber *> *)modulationLevels
 {
 	std::lock_guard<std::mutex>	lock(_mutex);
@@ -1203,6 +1218,16 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 		_modulator.SetLiveOffset(fLive, nJumps);
 	}
 	_modulator.Step(src, dt, out);
+	{	// Bend, on top of the rows (2026-12-27)
+		std::vector<BendChange>	aChange;
+		{
+			std::lock_guard<std::mutex>	lock(_mutex);
+			aChange.swap(_bendChanges);
+		}
+		for (const BendChange& c : aChange)
+			_bender.Set(c.iTarget, c.iProp, c.fOffset, c.bGlide);
+		_bender.Step(dt, src.fTempo, out);
+	}
 	_engine->SetModulation(out);
 	_modulating = true;
 	{

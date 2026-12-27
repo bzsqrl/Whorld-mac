@@ -936,6 +936,118 @@ TEST(ExtraOscillatorAmplitudeModulates) {
 	CHECK_EQ(eng->GetExtraOscAmp(Patch::OSC_Master, MB::MASTER_Zoom), 0.5);
 }
 
+// Bend
+
+TEST(BendHoldsAndSpringsBack) {
+	Bender	b;
+	const double	dt = 1.0 / 120;
+	auto	step = [&](int nFrames, double fTempo) {
+		ModOutput	out;
+		for (int i = 0; i < nFrames; i++) {
+			out.Clear();
+			b.Step(dt, fTempo, out);
+		}
+		return out;
+	};
+	b.Set(MB::TARGET_Speed, 0, 0, true);	// nothing bent: nothing to bring back
+	CHECK(!b.IsBending());
+	CHECK(!step(1, 120).bActive);
+	b.Set(MB::TARGET_Speed, 0, 0.4, false);
+	double	fFirst = step(1, 120).aMaster[MB::MASTER_Speed];
+	CHECK(fFirst > 0 && fFirst < 0.4);	// smoothed, not a jump
+	CHECK_EQ(step(240, 120).aMaster[MB::MASTER_Speed], 0.4);	// and held for as long as it's held
+	// let go: a quarter beat at 120 BPM is 0.125 s, 15 frames, halfway at 7.5
+	b.Set(MB::TARGET_Speed, 0, 0, true);
+	double	fPrev = 0.4;
+	for (int i = 0; i < 14; i++) {
+		double	f = step(1, 120).aMaster[MB::MASTER_Speed];
+		CHECK(f < fPrev && f > 0);	// only ever nearer
+		if (i == 6)
+			CHECK(f > 0.2);
+		if (i == 7)
+			CHECK(f < 0.2);
+		fPrev = f;
+	}
+	step(2, 120);
+	CHECK(!b.IsBending());
+	CHECK(!step(1, 120).bActive);
+	// at 60 BPM it takes twice as long
+	b.Set(MB::TARGET_Speed, 0, 0.4, false);
+	step(240, 60);
+	b.Set(MB::TARGET_Speed, 0, 0, true);
+	step(28, 60);
+	CHECK(b.IsBending());
+	step(4, 60);
+	CHECK(!b.IsBending());
+}
+
+TEST(BendsOverlapAndAddToModulation) {
+	// one on its way back while the next is held; a bend caught again before
+	// it's home goes on from where it is; both on top of what rows add
+	Bender	b;
+	const double	dt = 1.0 / 120;
+	ModOutput	out;
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, false);
+	for (int i = 0; i < 240; i++) {
+		out.Clear();
+		b.Step(dt, 120, out);
+	}
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0, true);
+	b.Set(MB::TARGET_Hue, 0, -0.25, false);
+	for (int i = 0; i < 7; i++) {
+		out.Clear();
+		out.Add(MB::TARGET_Hue, 0, 0.1);
+		b.Step(dt, 120, out);
+	}
+	double	fMid = out.aParam[MB::PARAM_StarFactor];
+	CHECK(fMid > 0.2 && fMid < 0.35);
+	CHECK(out.fHue < 0);
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, false);
+	out.Clear();
+	b.Step(dt, 120, out);
+	CHECK(out.aParam[MB::PARAM_StarFactor] > fMid);
+	for (int i = 0; i < 240; i++) {
+		out.Clear();
+		out.Add(MB::TARGET_Hue, 0, 0.1);
+		b.Step(dt, 120, out);
+	}
+	CHECK_NEAR(out.fHue, -0.15, 1e-9);
+	// a column no offset can move, and a target that isn't one: ignored
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Freq, 0.5, false);
+	b.Set(-1, 0, 0.5, false);
+	out.Clear();
+	b.Step(dt, 120, out);
+	CHECK_EQ(out.aParam[MB::PARAM_StarFactor], 0.5);
+}
+
+TEST(BendLeavesThePatchAlone) {
+	auto	eng = MakeEngine();
+	Patch	p = StillPatch();
+	eng->OnSetPatch(p);
+	RunFrames(*eng, 2);
+	double	fSpeed = eng->GetPatch().m_master.fSpeed;
+	Bender	b;
+	auto	run = [&](int nFrames) {
+		for (int i = 0; i < nFrames; i++) {
+			ModOutput	out;
+			b.Step(1.0 / 60, 120, out);
+			eng->SetModulation(out);
+			RunFrames(*eng, 1);
+		}
+	};
+	b.Set(MB::TARGET_Speed, 0, 0.2, false);
+	run(60);
+	CHECK(eng->GetEffectiveMaster().fSpeed > fSpeed);
+	CHECK_EQ(eng->GetPatch().m_master.fSpeed, fSpeed);
+	b.Set(MB::TARGET_Speed, 0, 5, false);	// not past the slider's end
+	run(60);
+	CHECK_NEAR(eng->GetEffectiveMaster().fSpeed, Controls::MasterDenorm01(MB::MASTER_Speed, 1), 1e-9);
+	b.Set(MB::TARGET_Speed, 0, 0, true);
+	run(30);
+	CHECK_EQ(eng->GetEffectiveMaster().fSpeed, fSpeed);
+	CHECK(!eng->IsModulationActive());
+}
+
 // Engine
 
 TEST(ZeroModulationIsBitIdentical) {
