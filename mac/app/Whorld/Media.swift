@@ -2170,6 +2170,12 @@ struct PlaylistPanel: View {
 			.onChange(of: columns) { _, c in StoredColumns.save(c, Self.columnsKey) }
 			.contextMenu(forSelectionType: Int.self) { sel in
 				Button("Play") { playSelected() }
+				// as in the Patches panel (the user's request, 2026-12-28); not
+				// for missing ones
+				let paths = model.playlistPatches
+				let files = sel.sorted().compactMap { paths.indices.contains($0) ? model.resolvedPatchPath(paths[$0]) : nil }
+				Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(files) }
+					.disabled(files.isEmpty)
 				Button("Remove from Playlist") { model.deletePatches() }	// the files stay
 				// missing patches (dimmed): locate one, or search a folder
 				// for all of them (the user's request, 2026-11-22)
