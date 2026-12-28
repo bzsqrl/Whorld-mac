@@ -277,6 +277,15 @@ final class OutputKeys {
 				return true
 			}
 		}
+		// Delete (or Forward Delete) with a Key Map key held: its control back
+		// to its saved value, as a right-click then (the user's idea,
+		// 2026-12-28). Whatever the modifiers, which the hand may still hold
+		// from a swipe: Shift-Delete would put the whole patch back. Before
+		// the picture's and the lists' Delete.
+		if !up, code == 51 || code == 117, heldTarget != nil {
+			if !isRepeat { _ = AppModel.shared.resetHeldKeyControl() }
+			return true
+		}
 		// keys of their own over the picture (the user's choices,
 		// 2026-12-10), with the action keys' conditions and switch: Delete
 		// (or Forward Delete) clears, as Option-Delete does anywhere; Down and

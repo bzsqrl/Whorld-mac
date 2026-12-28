@@ -1548,6 +1548,7 @@ final class AppModel: ObservableObject {
 	/// patch as loaded (opened, played from the playlist, or new) or last saved.
 	/// With no key held, what a swipe there moves (wheel) goes back the same
 	/// way: Zoom (Damping with Shift until 2026-11-24; the user's requests, 2026-11-21).
+	/// Delete with the key held does the same (OutputKeys, 2026-12-28).
 	/// Returns false with another modifier held, so the click goes on as usual.
 	func resetHeldKeyControl() -> Bool {
 		guard let b = outputKeys.heldTarget, let t = b.targetIndex else {
@@ -1559,6 +1560,9 @@ final class AppModel: ObservableObject {
 			}
 			return true
 		}
+		// its own Undo step, apart from the swipe it takes back (2026-12-28)
+		coalesceKey = nil
+		defer { coalesceKey = nil }
 		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
 		if t < nParams {
 			let prop = WHParamProperty(rawValue: b.prop) ?? .val
