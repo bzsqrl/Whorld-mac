@@ -86,6 +86,10 @@ checked). Update the "Where things stand" section when you stop again.
     (8 before); the playlist place fits the playlist's length; the Layouts
     button is gone (and `NamedLayouts.recent`, only its). In Edit at 1512
     points the readout went from 102 to 241.
+  - 28 December: Geometry mode's icon is a set square
+    (`SetSquareIcon`), and the Playlist's bottom bar has the Perform Bar's own
+    chip (`GeometryToggle(chip: true)`); its icon was violet in both modes, as
+    a borderless button tints `.primary`.
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the

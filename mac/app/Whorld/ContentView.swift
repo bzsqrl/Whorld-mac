@@ -1080,28 +1080,16 @@ private struct BlackoutChipStyle: ButtonStyle {
 	}
 }
 
-/// An icosahedron, outlined, as a d20 seen face on: Geometry mode's icon
-/// (the user's request, 2026-12-17, after a triangle and a dome). A
-/// hexagon, pointed at the top, round a triangle face; each of the
-/// triangle's corners meets the hexagon's corner nearest it (all three
-/// round it were too dense at this size, the user's request, 2026-12-17).
-struct IcosahedronIcon: Shape {
+/// A set square, the drafting triangle with a small one cut out: Geometry
+/// mode's icon (the user's choice, 2026-12-28; an icosahedron before, its
+/// lines crowded at this size)
+struct SetSquareIcon: Shape {
 	func path(in r: CGRect) -> Path {
-		let R = min(r.width, r.height) / 2
-		let c = CGPoint(x: r.midX, y: r.midY)
-		func pt(_ deg: Double, _ k: CGFloat) -> CGPoint {	// 0° up, clockwise (y down)
-			let a = deg * .pi / 180
-			return CGPoint(x: c.x + R * k * CGFloat(sin(a)), y: c.y - R * k * CGFloat(cos(a)))
-		}
-		let hex = (0..<6).map { pt(Double($0) * 60, 1) }
-		let tri = [pt(0, 0.5), pt(120, 0.5), pt(240, 0.5)]	// up, lower right, lower left
+		let k = min(r.width, r.height) / 16
+		func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.midX + x * k, y: r.midY + y * k) }
 		var p = Path()
-		p.addLines(hex); p.closeSubpath()
-		p.addLines(tri); p.closeSubpath()
-		// each corner of the face to the hexagon's corner nearest it
-		for (t, h) in [(0, 0), (1, 2), (2, 4)] {
-			p.move(to: tri[t]); p.addLine(to: hex[h])
-		}
+		p.addLines([pt(-7, 6.5), pt(7, 6.5), pt(-7, -7.5)]); p.closeSubpath()
+		p.addLines([pt(-3.8, 3.3), pt(0.2, 3.3), pt(-3.8, -0.7)]); p.closeSubpath()
 		return p
 	}
 }
@@ -1847,10 +1835,10 @@ struct GeometryToggle: View {
 		let button = Button { model.setGeometryMode(!geometry) } label: {
 			// a shape, lit in Geometry mode, as Detach (the user's request,
 			// 2026-12-16; it was the words Full and Geom)
-			// an icosahedron (the user's request, 2026-12-17; a triangle
-			// before, then a dome; a small filled hexagon read as a circle)
-			IcosahedronIcon()
-				.stroke(chip && geometry ? AnyShapeStyle(Color.white) : geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+			// a set square (2026-12-28; a triangle, a dome and an icosahedron
+			// before; a small filled hexagon read as a circle)
+			SetSquareIcon()
+				.stroke(chip && geometry ? AnyShapeStyle(Color.white) : geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
 				.frame(width: 16, height: 16)
 				.frame(height: 18)
 				.padding(.horizontal, 3)
@@ -1867,8 +1855,8 @@ struct GeometryToggle: View {
 		.accessibilityValue(geometry ? "On" : "Off")
 		.fixedSize()
 		.hoverTip(geometry
-			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion. Click for Full mode (Playlist > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings chooses changes, by default its shape and motion (Playlist > Geometry Only, ⌘G).")
+			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Playlist > Geometry Only, ⌘G)."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings > Picture > Geometry mode chooses changes, by default its shape and motion. Saved with the playlist (Playlist > Geometry Only, ⌘G).")
 		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }

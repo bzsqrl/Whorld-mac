@@ -2081,33 +2081,6 @@ struct LaunchTimingMenu: View {
 	}
 }
 
-/// The patch mode in the Playlist's bottom bar: the icosahedron, lit in
-/// Geometry mode, as the Perform Bar's (the words Full and Geom until
-/// 2026-12-18: the user's request, a narrower Playlist)
-private struct PlaylistGeometryToggle: View {
-	@EnvironmentObject private var model: AppModel
-
-	var body: some View {
-		let _ = model.changes.playlist.n
-		let geometry = model.engine.geometryMode
-		Button { model.setGeometryMode(!geometry) } label: {
-			IcosahedronIcon()
-				.stroke(geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
-				.frame(width: 16, height: 16)
-				.padding(3)
-				.contentShape(Rectangle())
-		}
-		.buttonStyle(.borderless)
-		.fixedSize()
-		.accessibilityLabel("Geometry Only")
-		.accessibilityValue(geometry ? "On" : "Off")
-		.hoverTip(geometry
-			? "Geometry mode, lit: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Playlist > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, lit, where only what Settings > Picture > Geometry mode chooses changes (by default its shape and motion). Saved with the playlist (Playlist > Geometry Only, ⌘G).")
-		.midiLearnable("GeometryMode")	// MIDI Learn mode
-	}
-}
-
 struct PlaylistPanel: View {
 	@EnvironmentObject private var model: AppModel
 
@@ -2317,7 +2290,7 @@ struct PlaylistPanel: View {
 					AutoAdvanceControls()
 					LaunchTimingMenu()
 					Spacer(minLength: 0)
-					PlaylistGeometryToggle()
+					GeometryToggle(chip: true)
 				}
 			} else {
 				VStack(alignment: .leading, spacing: 6) {
@@ -2325,7 +2298,7 @@ struct PlaylistPanel: View {
 					HStack(spacing: compact ? 4 : 8) {
 						LaunchTimingMenu()
 						Spacer(minLength: 0)
-						PlaylistGeometryToggle()
+						GeometryToggle(chip: true)
 					}
 				}
 			}
