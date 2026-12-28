@@ -194,7 +194,7 @@ struct KeyCheatSheetView: View {
 		VStack(alignment: .leading, spacing: Self.gap * s) {
 			HStack(spacing: 14 * s) {
 				Text("Key Map").font(.system(size: 17 * s, weight: .bold))
-				Text("Hold a key over the picture and swipe; press a gray one").font(.system(size: 13 * s)).foregroundStyle(.secondary)
+				Text(Preferences.keysAnywhere ? "Hold a key and swipe; press a gray one" : "Hold a key over the picture and swipe; press a gray one").font(.system(size: 13 * s)).foregroundStyle(.secondary)
 				Spacer(minLength: 0)
 				ForEach(Kind.allCases, id: \.self) { k in
 					HStack(spacing: 4 * s) {

@@ -50,9 +50,14 @@ final class OutputKeys {
 	var lastWheelWasKeyed = false
 	private var monitor: Any?
 	private var resign: Any?
+	private var swipeMonitor: Any?
 
 	func install() {
 		guard monitor == nil else { return }
+		KeysAnywhere.watchWindows()
+		swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .rightMouseDown]) { e in
+			MainActor.assumeIsolated { AppModel.shared.outputKeys.takesPointer(e) } ? nil : e
+		}
 		monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { e in
 			// plain values across to the main actor (we're on the main thread)
 			// the key as typed with no modifier (Shift-[ is [), so a hold can
@@ -74,6 +79,51 @@ final class OutputKeys {
 				self?.endHeldAction()
 			}
 		}
+	}
+
+	/// a two-finger swipe that began over a panel with a key held: that
+	/// key's until the next one begins
+	private var panelSwipe = false
+	private var panelWheelAt = -Double.infinity	// the wheel's last click that was a held key's
+
+	/// Keys anywhere (KeysAnywhere): with a key held away from the picture,
+	/// swipes, the wheel and a right-click are its control's, not the
+	/// slider's or list's under the pointer. A swipe belongs to what it
+	/// began on: one begun with the key held does nothing more once the key
+	/// is let go (it would move what's under the pointer), and one begun
+	/// without stays with the panel. Over the picture, the swipe pad and the
+	/// Perform Bar their own handling goes on. True: taken.
+	private func takesPointer(_ e: NSEvent) -> Bool {
+		if e.type == .rightMouseDown {
+			guard heldAwayFromPicture() else { return false }
+			_ = AppModel.shared.resetHeldKeyControl()
+			return true
+		}
+		if !e.phase.isEmpty || !e.momentumPhase.isEmpty {	// a trackpad's
+			if e.phase.contains(.began) || e.phase.contains(.mayBegin) { panelSwipe = heldAwayFromPicture() }
+			guard panelSwipe else { return false }
+		} else if heldAwayFromPicture() {
+			panelWheelAt = e.timestamp
+		} else {	// the rest of a wheel's turn, as of a swipe
+			guard e.timestamp - panelWheelAt < TrackpadSwipe.wheelGap, Self.outputViewUnderPointer() == nil else { return false }
+			panelWheelAt = e.timestamp
+			return true
+		}
+		guard heldTarget != nil, e.momentumPhase.isEmpty else { return true }
+		// as SwipePadView's
+		let shift = e.modifierFlags.contains(.shift)
+		let delta = e.scrollingDeltaY != 0 ? e.scrollingDeltaY : (shift ? e.scrollingDeltaX : 0)
+		let notches = e.hasPreciseScrollingDeltas ? delta / 10 : delta
+		if notches != 0 {
+			AppModel.shared.wheel(notches: Double(notches), shift: shift,
+				inverted: e.isDirectionInvertedFromDevice, trackpad: e.hasPreciseScrollingDeltas)
+		}
+		return true
+	}
+
+	private func heldAwayFromPicture() -> Bool {
+		held != nil && Preferences.keysAnywhere && NSApp.modalWindow == nil && heldTarget != nil
+			&& Self.outputViewUnderPointer() == nil
 	}
 
 	/// The cue's keys (AppModel+Cue.swift; the user's design, 2026-11-25),
@@ -167,6 +217,7 @@ final class OutputKeys {
 	/// true: the key event is this feature's (not passed on)
 	func takes(key: String?, code: CGKeyCode, up: Bool, modifiers: UInt, isRepeat: Bool = false) -> Bool {
 		guard let key else { return false }
+		if !up, modifiers == 0, code == 36 || code == 76 || code == 53 { KeysAnywhere.releaseBox() }	// Return, Enter, Esc
 		// a held action's key (Pitch Bend): its repeats taken, whatever the
 		// modifiers, and its release ends it, wherever the pointer is
 		if code == actionHeldCode {
@@ -182,7 +233,7 @@ final class OutputKeys {
 		// audit, 2026-11-18). Held, Pause toggles once; Step keeps stepping.
 		let shiftFlag = NSEvent.ModifierFlags.shift.rawValue, optFlag = NSEvent.ModifierFlags.option.rawValue
 		if !up, code == 49, modifiers == 0 || modifiers == shiftFlag || modifiers == optFlag {
-			if Self.takesSpace(), modifiers != 0 || (Preferences.actionKeys && Self.pointerOverOutput()) {
+			if Self.takesSpace(), modifiers != 0 || (Preferences.actionKeys && (Self.pointerOverOutput() || KeysAnywhere.takesSpace())) {
 				let m = AppModel.shared
 				if modifiers == optFlag {
 					m.engine.singleStep()
@@ -294,7 +345,7 @@ final class OutputKeys {
 			guard modifiers == NSEvent.ModifierFlags.shift.rawValue else { return false }
 			if sheet.isShown {
 				sheet.hide()
-			} else if let view = Self.outputViewUnderPointer() {
+			} else if let view = Self.outputViewUnderPointer() ?? (KeysAnywhere.act() ? KeysAnywhere.sheetView : nil) {
 				sheet.show(over: view)
 			} else {
 				return false
@@ -335,7 +386,7 @@ final class OutputKeys {
 		// the picture only, and not the numeric keypad's digits, left free.
 		// Tempo Up and Down repeat while held; Pitch Bend lasts until its
 		// key is let go (2026-12-17).
-		if let a = KeyMap.shared.action(for: key), !Self.keypadCodes.contains(code), Self.takesActionKeys() {
+		if let a = KeyMap.shared.action(for: key), !Self.keypadCodes.contains(code), Self.takesActionKeys(anywhere: true) {
 			let shift = NSEvent.ModifierFlags.shift.rawValue
 			let fire: KeyAction? = modifiers == 0 ? a : modifiers == shift ? a.shifted : nil
 			if let fire {
@@ -364,7 +415,7 @@ final class OutputKeys {
 		// Shift first, then the key, zoomed instead), or Control (Bend's,
 		// 2026-12-27), never with Command, which makes the key a shortcut
 		guard modifiers & NSEvent.ModifierFlags.command.rawValue == 0, KeyMap.shared.capturing == nil, KeyMap.shared.binding(for: key) != nil else { return false }
-		guard Self.pointerOverOutput() else { return false }
+		guard Self.pointerOverOutput() || KeysAnywhere.act() else { return false }
 		held = key
 		heldCode = code
 		if let b = KeyMap.shared.binding(for: key) {
@@ -382,7 +433,8 @@ final class OutputKeys {
 			let w = NSApp.keyWindow, w.attachedSheet == nil, !w.isSheet else { return false }
 		switch w.firstResponder {
 		case let text as NSTextView:
-			return text.isFieldEditor && (text.delegate as AnyObject?) is KeyTextField.Field	// via AnyObject: Swift takes the cast from the delegate protocol to fail
+			guard text.isFieldEditor, let box = (text.delegate as AnyObject?) as? KeyTextField.Field else { return false }	// via AnyObject: Swift takes the cast from the delegate protocol to fail
+			return (box.formatter as? NumberCharsFormatter)?.words != true	// a length has spaces ("2 bars")
 		case is NSTableView, is NSSlider:
 			return true
 		case is NSButton, is NSSegmentedControl, is NSTextField:
@@ -403,15 +455,17 @@ final class OutputKeys {
 	/// Whether an action key fires: Settings > Input > Action keys on, the
 	/// pointer over the picture or swipe pad, and not in a dialog or sheet,
 	/// while text is edited (a number box typing digits), in MIDI Learn mode,
-	/// or while the Key Map waits for a key.
-	private static func takesActionKeys() -> Bool {
+	/// or while the Key Map waits for a key. `anywhere`: over the panels too,
+	/// with Settings > Input > Single keys (not pictureKeys: the lists,
+	/// sliders and boxes there have uses for the arrows, Tab and Delete).
+	private static func takesActionKeys(anywhere: Bool = false) -> Bool {
 		guard Preferences.actionKeys, !AppModel.shared.midiLearn, NSApp.modalWindow == nil,
 			KeyMap.shared.capturing == nil else { return false }
 		if let w = NSApp.keyWindow {
 			if w.attachedSheet != nil || w.isSheet { return false }
 			if w.firstResponder is NSTextView || w.firstResponder is NSTextField { return false }
 		}
-		return pointerOverOutput()
+		return pointerOverOutput() || (anywhere && KeysAnywhere.act())
 	}
 
 	/// the pointer is over a picture (WHRenderView), the swipe pad standing
@@ -433,6 +487,87 @@ final class OutputKeys {
 		}
 		return PerformBarAreaView.under(p, in: w)?.output
 	}
+}
+
+/// Settings > Input > Single keys: Anywhere in Whorld (the user's request,
+/// 2026-12-28; off at first). The Key Map's holds and action keys, Space and
+/// ~ work with the pointer over the panels too, docked or floating, except
+/// while something is typed. Not in Settings, dialogs or popovers, nor while
+/// the Key Map waits for a key. Return and Esc then leave the box they're
+/// typed in, which would otherwise go on taking the keys.
+@MainActor
+enum KeysAnywhere {
+	/// a single key acts now, wherever the pointer is
+	static func act() -> Bool {
+		guard let w = NSApp.keyWindow, reaches(w) else { return false }
+		return !(w.firstResponder is NSText || w.firstResponder is NSTextField)
+	}
+
+	/// the setting is on, and the window is one it covers: the main one, a
+	/// panel's, or a picture's
+	private static func reaches(_ w: NSWindow) -> Bool {
+		guard Preferences.keysAnywhere, NSApp.modalWindow == nil, KeyMap.shared.capturing == nil,
+			w.attachedSheet == nil, !w.isSheet else { return false }
+		return w === AppModel.shared.mainWindow || PanelID.allCases.contains { AppModel.shared.panelWindow($0) === w }
+			|| output(in: w) != nil
+	}
+
+	/// Space too, but a button focused with Keyboard Navigation keeps it
+	static func takesSpace() -> Bool {
+		guard act(), let w = NSApp.keyWindow, let r = w.firstResponder else { return false }
+		return !NSApp.isFullKeyboardAccessEnabled || r === w || r is NSTableView || r is NSSlider || r is WHRenderView
+	}
+
+	/// what ~ covers: the picture or swipe pad in the main window, or the detached picture
+	static var sheetView: NSView? {
+		if let w = AppModel.shared.mainWindow, w.isVisible, !w.isMiniaturized, let v = output(in: w) { return v }
+		return NSApp.keyWindow.flatMap(output)
+	}
+
+	private static func output(in w: NSWindow) -> NSView? {
+		func find(_ v: NSView) -> NSView? {
+			if v is WHRenderView || v is SwipePadView { return v }
+			for s in v.subviews { if let f = find(s) { return f } }
+			return nil
+		}
+		return w.contentView.flatMap(find)
+	}
+
+	/// Return, Enter or Esc in a box: once the box has had the key (and
+	/// applied what's typed, or dropped it), the box is left
+	static func releaseBox() {
+		guard let w = NSApp.keyWindow, reaches(w), let editor = w.firstResponder as? NSTextView,
+			editor.isFieldEditor, !editor.hasMarkedText() else { return }
+		let box = editor.delegate as AnyObject?
+		DispatchQueue.main.async {
+			guard w.firstResponder === editor, editor.delegate as AnyObject? === box else { return }	// not one it went on to
+			w.makeFirstResponder(nil)
+		}
+	}
+
+	/// A window that opens gives its first box the focus by itself, which
+	/// would take the keys: left again, unless a click put it there
+	static func watchWindows() {
+		guard opened == nil else { return }
+		opened = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
+			let w = note.object as? NSWindow
+			MainActor.assumeIsolated {
+				guard let w, !seen.contains(w), reaches(w) else { return }
+				seen.add(w)
+				let e = NSApp.currentEvent
+				if e?.type == .leftMouseDown, e?.window === w { return }
+				DispatchQueue.main.async {
+					if let editor = w.firstResponder as? NSTextView, editor.isFieldEditor { w.makeFirstResponder(nil) }
+				}
+			}
+		}
+		closed = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+			let w = note.object as? NSWindow
+			MainActor.assumeIsolated { seen.remove(w) }
+		}
+	}
+	private static var opened: Any?, closed: Any?
+	private static let seen = NSHashTable<NSWindow>.weakObjects()
 }
 
 /// Bend (the user's request, 2026-12-27): Pitch Bend for any control in the

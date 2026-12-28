@@ -1429,6 +1429,7 @@ struct KeyBadge: View {
 	let target: String	// mapping target tag, as KeyBinding stores it; "" for a blank
 	var prop = 0
 	@AppStorage(KeyBadge.defaultsKey) private var on = false
+	@AppStorage(Preferences.keysAnywhereKey) private var anywhere = false	// its tip
 	@ObservedObject private var map = KeyMap.shared
 	@State private var session = KeyCaptureSession()
 	@State private var anchor = ViewAnchor()
@@ -1466,8 +1467,8 @@ struct KeyBadge: View {
 		.focusable(false)
 		.background(ViewAnchor.Probe(anchor: anchor))
 		.hoverTip(capturing ? "Press a key for \(name) (a plain key), Delete for none, or Esc to cancel"
-			: b.map { "Hold \($0.keyLabel) over the picture and swipe to change \($0.displayName). Click to give it another key (Delete for none), or right-click to remove it." }
-				?? "Click, then press a key: hold it over the picture and swipe to change \(name)")
+			: b.map { "Hold \($0.keyLabel)\(anywhere ? "" : " over the picture") and swipe to change \($0.displayName). Click to give it another key (Delete for none), or right-click to remove it." }
+				?? "Click, then press a key: hold it\(anywhere ? "" : " over the picture") and swipe to change \(name)")
 		.contextMenu {
 			if let b {
 				Button("Remove Key \(b.keyLabel)") { map.clearKey(b.id) }

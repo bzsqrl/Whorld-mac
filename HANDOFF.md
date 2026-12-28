@@ -51,6 +51,20 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Single keys anywhere in Whorld** (28 December, the user's request,
+  who tried it and said it works): Settings > Input > Single keys (`Input_bKeysAnywhere`, off
+  at first). The Key Map's holds and actions, Space and ~ work over the
+  panels too; plain arrows, Tab and Delete (`pictureKeys`) don't.
+  - `KeysAnywhere` in `OutputKeys.swift`: `act()` says whether a key acts (the
+    main window, a panel's or a picture's is key, and no text is edited);
+    `releaseBox` leaves a box on Return or Esc; a window that opens loses its
+    first box's focus. `OutputKeys.takesPointer` gives a held key's control the
+    swipes, wheel and right-clicks over the panels, by where a swipe began.
+  - Fixed with it: Space typed in a Frequency box showing a length ("2 bars")
+    could pause instead.
+  - Checked in an isolated copy with made-up keys, swipes and pointer place.
+    Not checked: a real trackpad, a window's focus as it opens, Keyboard
+    Navigation.
 - **Oscillators on the beat from the panels** (28 December, the user's idea,
   who tried it and said it works): a double-click on a Frequency box locks its oscillator
   to the beat, the top of its swing on the one; the box then shows a length.

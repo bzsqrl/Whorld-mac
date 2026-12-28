@@ -92,6 +92,11 @@ enum Preferences {
 	static let actionKeysKey = "Input_bActionKeys"
 	static var actionKeys: Bool { defaults.object(forKey: actionKeysKey) as? Bool ?? true }
 
+	/// Settings > Input > Single keys (the user's request, 2026-12-28; off
+	/// at first): the Key Map's keys, Space and ~ over the panels too (KeysAnywhere)
+	static let keysAnywhereKey = "Input_bKeysAnywhere"
+	static var keysAnywhere: Bool { defaults.bool(forKey: keysAnywhereKey) }
+
 	/// a mouse wheel over a slider or number box, as Wheel sensitivity says
 	/// (1 at its default), with the modifiers as everywhere (ModifierLadder)
 	static var panelWheelScale: Double { wheelSense / defaultWheelSense }
@@ -424,6 +429,7 @@ struct PreferencesView: View {
 	@AppStorage(ModifierLadder.normalKey) private var ladderNormal = ModifierLadder.defaults.normal
 	@AppStorage(Preferences.functionKeysKey) private var functionKeys = true
 	@AppStorage(Preferences.actionKeysKey) private var actionKeys = true
+	@AppStorage(Preferences.keysAnywhereKey) private var keysAnywhere = false
 	@AppStorage("Export_sImageFolder") private var imageFolder = ""
 	@AppStorage(WhorldFolders.rootKey) private var whorldFolder = ""	// redraws when it changes
 	@AppStorage("Export_nImageWidth") private var imageWidth = 1920
@@ -814,8 +820,14 @@ struct PreferencesView: View {
 				} label: {
 					InfoLabel("Wheel sensitivity", info: "How far each click of a mouse wheel moves a value: over the picture (zoom, or a held key's control), on a slider, and in a number box. ×1 is the usual; ×2 goes twice as far for the same click, ×0.5 half as far. The modifiers (Modifier steps) scale it further on sliders, number boxes and a held key's control. Trackpad swipes have their own setting above.")
 				}
+				Picker(selection: $keysAnywhere) {
+					Text("Over the picture").tag(false)
+					Text("Anywhere in Whorld").tag(true)
+				} label: {
+					InfoLabel("Single keys", info: "Where the Key Map's keys work: held for a swipe, or pressed for an action. Over the picture includes the swipe pad and the Perform Bar. Anywhere in Whorld adds the panels, docked or floating, and Space (Pause) and ~ (the Key Map) with them: while a key is held, swipes, ↑ ↓, ← → and a right-click are its control's, whatever the pointer is over. Not while you type in a box; Return or Esc then leaves the box, so the keys work again. The arrows, Tab and Delete by themselves, and swipes with no key held, stay as they are.")
+				}
 				Toggle(isOn: $actionKeys) {
-					InfoLabel("Action keys", info: "With the pointer over the picture, a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Random (⇧ Drag), as with ⌘ in the Image menu. Space pauses, Delete clears, ↓ and ↑ play the next and previous patch, Tab a random one, and → and ← move the cue (⇧ ten). Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
+					InfoLabel("Action keys", info: "With the pointer over the picture (or anywhere, with Single keys above), a Key Map key with an action does it once when pressed, with no ⌘: at first 1 to 0 are Fill, Outline, XRay, Mirror, Convex, Reverse, Invert Color, Rotate Hue, Loop Hue and Random Phase, − is Origin Center (⇧ Park) and = Origin Random (⇧ Drag), as with ⌘ in the Image menu. Space pauses, Delete clears, ↓ and ↑ play the next and previous patch, Tab a random one, and → and ← move the cue (⇧ ten). Not while you type in a box. Off, those keys do nothing over the picture (the menus' ⌘ keys still work).")
 				}
 				Toggle(isOn: $functionKeys) {
 					InfoLabel("Function keys", info: "Windows Whorld's keys, each a single press: F2 Loop Hue, F3 Rotate Hue, F4 Invert Color, F5 Mirror, F6 Fill, F7 Outline, F8 XRay, F9 Random Phase, F11 full screen. Off, they do nothing in Whorld (the menus' ⌘ keys still work). On a Mac laptop, hold fn with them.")
