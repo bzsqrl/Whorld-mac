@@ -69,6 +69,8 @@ checked). Update the "Where things stand" section when you stop again.
     only) and Glide back (`Input_fBendGlide`, beats, 0.25 at first). Read at
     each push and release, so a change acts at once. A swipe while an arrow
     glides moves where the glide ends (`Bender::kKeepGlide`).
+  - Not Bend, committed 28 December, as are the next ones: the Perform Bar's Random Phase now comes right
+    after Loop Hue, as 0 after 9 (the Properties panel's order is unchanged).
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the

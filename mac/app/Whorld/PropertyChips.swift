@@ -697,7 +697,8 @@ struct PropertiesPanel: View {
 
 /// The Perform Bar's Properties row (study C; View > Show Properties in
 /// Perform Bar): the switches and actions played live, in the panel's
-/// groups and order, as icons only, each named and described in its
+/// groups and order but for Random Phase (after Loop Hue, as on the
+/// keyboard), as icons only, each named and described in its
 /// tooltip (the user's request, 2026-11-24), Zoom Center and Antialiasing
 /// last.
 struct PropertiesStrip: View {
@@ -722,6 +723,9 @@ private struct PropertiesStripContent: View {
 			ForEach([PropItem.mirror, .convex, .reverse], id: \.self) { chip($0).barRank(3) }
 			divider
 			ForEach([PropItem.invertColor, .rotateHue, .loopHue], id: \.self) { chip($0).barRank(4) }
+			// after Loop Hue, as its key 0 is after 9 (the user's request,
+			// 2026-12-27); an action, so it never hides
+			chip(.randomPhase)
 			divider
 			OriginSwitch(labels: false, height: 22).barRank(2)
 			divider
@@ -729,7 +733,6 @@ private struct PropertiesStripContent: View {
 			chip(.antialiasing).barRank(1)
 			divider.barRank(1)		// goes with Quality
 			// Actions last (the user's request, 2026-12-15)
-			chip(.randomPhase)
 			chip(.pause)
 			chip(.clear)
 			// Image > Blackout, right of Clear (the user's request, 2026-12-17)
