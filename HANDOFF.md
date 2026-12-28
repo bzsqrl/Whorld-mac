@@ -73,6 +73,10 @@ checked). Update the "Where things stand" section when you stop again.
     after Loop Hue, as 0 after 9 (the Properties panel's order is unchanged).
   - Automatic quality's icon in the Perform Bar is a gauge
     (`GaugeIcon`), its needle dropped while quality is lowered; a Q before.
+  - The Perform Bar's readout takes the bar's spare width
+    (`barGrows`) and shows the control's whole name where it fits; Geometry
+    Only is a chip left of Blackout (on the second row while the Properties
+    row is hidden).
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the

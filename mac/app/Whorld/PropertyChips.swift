@@ -361,7 +361,7 @@ enum ChipLabel { case iconAndName, shortName, icon }
 
 /// A chip's look: a switch lit in the accent color while on; an action
 /// outlined, flashing as it's pressed
-private struct ChipStyle: ButtonStyle {
+struct ChipStyle: ButtonStyle {
 	let on: Bool
 	let action: Bool
 	let height: CGFloat
@@ -736,7 +736,9 @@ private struct PropertiesStripContent: View {
 			chip(.pause)
 			chip(.clear)
 			// Image > Blackout, right of Clear (the user's request, 2026-12-17)
+			// with Geometry Only, left of it (the user's request, 2026-12-27)
 			divider
+			GeometryToggle(chip: true)
 			BlackoutButton(chip: true)
 				.midiLearnable("Blackout")	// MIDI Learn mode
 			Spacer(minLength: 0).barFiller()

@@ -343,7 +343,8 @@ struct FirstClickHost: NSViewRepresentable {
 /// than cropping them (the user's request, 2026-11-24): an item's `barRank`
 /// says when it hides (1 first; none never), the readout first shrinks to
 /// its least (`barShrinks`), dividers (`barSeparator`) go when they'd be
-/// doubled or at an end, and a `barFiller` takes what's left. A hidden item
+/// doubled or at an end, and what's left goes to the item that grows
+/// (`barGrows`: the readout), or while it's hidden to a `barFiller`. A hidden item
 /// stays alive, placed out of sight (the bar clips), so its live text and
 /// state carry on.
 struct PriorityBar: SwiftUI.Layout {
@@ -353,6 +354,7 @@ struct PriorityBar: SwiftUI.Layout {
 	struct RankKey: LayoutValueKey { static let defaultValue: Int? = nil }
 	struct RoleKey: LayoutValueKey { static let defaultValue = Role.item }
 	struct ShrinkKey: LayoutValueKey { static let defaultValue: CGFloat? = nil }
+	struct GrowKey: LayoutValueKey { static let defaultValue = false }
 
 	private struct Plan {
 		var shown: [Bool]
@@ -408,6 +410,7 @@ struct PriorityBar: SwiftUI.Layout {
 	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
 		let p = plan(subviews, width: bounds.width)
 		let spare = max(bounds.width - p.used, 0)
+		let grower = subviews.indices.first { p.shown[$0] && subviews[$0][GrowKey.self] }
 		var x = bounds.minX
 		for i in subviews.indices {
 			let s = subviews[i]
@@ -415,7 +418,8 @@ struct PriorityBar: SwiftUI.Layout {
 				s.place(at: CGPoint(x: bounds.minX - 100_000, y: bounds.midY), anchor: .leading, proposal: .unspecified)
 				continue
 			}
-			let w = s[RoleKey.self] == .filler ? spare : p.widths[i]
+			let takes = grower.map { $0 == i } ?? (s[RoleKey.self] == .filler)
+			let w = p.widths[i] + (takes ? spare : 0)
 			s.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: w, height: nil))
 			x += w + spacing
 		}
@@ -435,6 +439,8 @@ extension View {
 	func barRank(_ rank: Int) -> some View { layoutValue(key: PriorityBar.RankKey.self, value: rank) }
 	func barSeparator() -> some View { layoutValue(key: PriorityBar.RoleKey.self, value: .separator) }
 	func barFiller() -> some View { layoutValue(key: PriorityBar.RoleKey.self, value: .filler) }
+	/// takes the width the others leave (the user's request, 2026-12-27)
+	func barGrows() -> some View { layoutValue(key: PriorityBar.GrowKey.self, value: true) }
 	/// shrinks to `least` before anything hides
 	func barShrinks(to least: CGFloat) -> some View { layoutValue(key: PriorityBar.ShrinkKey.self, value: least) }
 }
@@ -452,8 +458,11 @@ private struct StatsStripContent: View {
 		PriorityBar(spacing: 8) {
 			// Image > Blackout: on the Properties row, right of Clear (the
 			// user's request, 2026-12-17); here at the far left only while
-			// that row is hidden, so it's never out of reach
+			// that row is hidden, so it's never out of reach; and Geometry
+			// Only, left of it in both (the user's request, 2026-12-27)
 			if !model.showPropsBar {
+				GeometryToggle()
+					.barRank(5)
 				BlackoutButton()
 					.layoutPriority(2)
 					.midiLearnable("Blackout")	// MIDI Learn mode
@@ -486,12 +495,14 @@ private struct StatsStripContent: View {
 			BarRule()
 			// the patch playing, or the last control changed: narrower, and
 			// the first to give way (the user's request, 2026-11-20); after
-			// Play (2026-12-17)
+			// Play (2026-12-17); in a wide bar it takes all the spare width
+			// (the user's request, 2026-12-27)
 			StripText(part: .readout)
 				// 18 high, as the others: with no height its tip had nowhere to show
-				.frame(minWidth: 0, idealWidth: StripText.width(.readout), maxWidth: StripText.width(.readout), minHeight: 18, maxHeight: 18)
+				.frame(minWidth: 0, idealWidth: StripText.width(.readout), maxWidth: .infinity, minHeight: 18, maxHeight: 18)
 				.stripTip(.readout)
 				.barShrinks(to: 60)
+				.barGrows()
 				.barRank(1)
 			BarRule()
 			// the patch's place in the playlist (12 / 86), its name in the
@@ -503,10 +514,6 @@ private struct StatsStripContent: View {
 				.stripTip(.patch)
 				.layoutPriority(2)
 			BarRule()
-			// Playlist > Geometry Only (the user's request, 2026-11-20), left of
-			// Audio Modulation (2026-12-17)
-			GeometryToggle()
-				.barRank(5)
 			// Audio > Audio Modulation (the user's request, 2026-11-21): a
 			// music note, lit while on, as the bar's first row's other
 			// switches (the user's request, 2026-12-16)
@@ -621,6 +628,8 @@ final class StripFeed {
 	private var statsPopover: NSPopover?
 	private var statsLabel: NSTextField?
 	private(set) var readout = ""
+	/// the same with its two spaces before the value: the bar's text where it fits
+	private(set) var readoutLong = ""
 	private(set) var readoutFull = ""	// the readout with the control's whole name (the info overlay's)
 	/// the Key Map key that made the readout, or nil: set with it, so the
 	/// info overlay shows it however briefly the key was held (it sampled
@@ -869,8 +878,9 @@ final class StripFeed {
 		readoutTip = tip
 		for w in views where w.view?.part == .readout && w.view?.toolTip != tip { w.view?.toolTip = tip }
 		readoutFull = (full ?? s).replacingOccurrences(of: "  ", with: " ")
-		if s != readout || !readoutFresh {
+		if s != readout || (full ?? s) != readoutLong || !readoutFresh {
 			readout = s
+			readoutLong = full ?? s
 			readoutFresh = true
 			redraw(.readout)
 		}
@@ -1798,30 +1808,40 @@ private struct SyphonButton: View {
 	}
 }
 
-/// Playlist > Geometry Only in the stats strip, as the playlist panel shows it:
-/// Full or Geom, a click for the other. Its own view, reading the playlist's
+/// Playlist > Geometry Only in the Perform Bar, as the playlist panel shows it:
+/// a chip on the Properties row, left of Blackout (the user's request,
+/// 2026-12-27; on the second row before), or while that row is hidden an
+/// icon on the second. A click for the other mode. Its own view, reading the playlist's
 /// change counter, so only it redraws when the mode changes (rarely; see
 /// StripText on the tooltips)
-private struct GeometryToggle: View {
+struct GeometryToggle: View {
 	@EnvironmentObject private var model: AppModel
+	var chip = false
 
 	var body: some View {
 		let _ = model.changes.playlist.n
 		let geometry = model.engine.geometryMode
-		Button { model.setGeometryMode(!geometry) } label: {
+		let button = Button { model.setGeometryMode(!geometry) } label: {
 			// a shape, lit in Geometry mode, as Detach (the user's request,
 			// 2026-12-16; it was the words Full and Geom)
 			// an icosahedron (the user's request, 2026-12-17; a triangle
 			// before, then a dome; a small filled hexagon read as a circle)
 			IcosahedronIcon()
-				.stroke(geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
+				.stroke(chip && geometry ? AnyShapeStyle(Color.white) : geometry ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
 				.frame(width: 16, height: 16)
 				.frame(height: 18)
 				.padding(.horizontal, 3)
 				.contentShape(Rectangle())
 		}
+		Group {
+			if chip {
+				button.buttonStyle(ChipStyle(on: geometry, action: false, height: 22, label: .icon)).focusable(false)
+			} else {
+				button.buttonStyle(StripToggleStyle())
+			}
+		}
 		.accessibilityLabel("Geometry Only")
-		.buttonStyle(StripToggleStyle())
+		.accessibilityValue(geometry ? "On" : "Off")
 		.fixedSize()
 		.hoverTip(geometry
 			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion. Click for Full mode (Playlist > Geometry Only, ⌘G)."
@@ -2070,6 +2090,22 @@ struct StripText: NSViewRepresentable {
 			needsDisplay = true
 		}
 
+		/// The readout as the width allows: the control's whole name (the
+		/// user's request, 2026-12-27), else its short one, else that cut. Room for a long value too, so it
+		/// doesn't switch between them as the value's length changes.
+		private func longIfItFits(_ feed: StripFeed) -> String {
+			let long = feed.readoutLong, parts = long.components(separatedBy: "  ")
+			func width(_ s: String) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: StripText.font]).width) }
+			let need = max(width(long), parts.count > 1 ? width(parts[0] + "  -00.000") : 0)
+			if need <= bounds.width { return long }
+			// neither fits: the name gives way, never the value
+			let short = feed.readout, cut = short.components(separatedBy: "  ")
+			guard cut.count == 2, width(short) > bounds.width else { return short }
+			var name = cut[0]
+			while !name.isEmpty, width(name + "…  " + cut[1]) > bounds.width { name.removeLast() }
+			return name.isEmpty ? cut[1] : name.trimmingCharacters(in: .whitespaces) + "…  " + cut[1]
+		}
+
 		override func draw(_ dirtyRect: NSRect) {
 			let feed = StripFeed.shared
 			let font = StripText.font
@@ -2110,7 +2146,7 @@ struct StripText: NSViewRepresentable {
 					options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 				return
 			case .readout:	// the change just made, bright; otherwise the patch playing, dimmed
-				let s = feed.readoutFresh || feed.patch.name.isEmpty ? feed.readout : feed.patch.name
+				let s = feed.readoutFresh || feed.patch.name.isEmpty ? longIfItFits(feed) : feed.patch.name
 				text.append(NSAttributedString(string: s,
 					attributes: attrs(feed.readoutFresh ? .labelColor : .secondaryLabelColor)))
 				// a button while there's something to show: lit around the
