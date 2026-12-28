@@ -316,6 +316,20 @@ final class OutputKeys {
 			}
 			return true
 		}
+		// Option-comma and Option-period: Halve and Double Tempo (the user's
+		// request, 2026-12-28), anywhere but in a dialog or while the Key
+		// Map waits for a key; once a press. Text being edited keeps its
+		// character, which the menu would otherwise take, and a key put on
+		// a control keeps its hold, which can start with Option down.
+		if !up, key == "," || key == ".", modifiers == optFlag, KeyMap.shared.binding(for: key) == nil,
+			NSApp.modalWindow == nil, KeyMap.shared.capturing == nil {
+			if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+				if let c = NSApp.currentEvent?.characters { text.insertText(c, replacementRange: text.selectedRange()) }
+			} else if !isRepeat {
+				TapTempoFeed.shared.scaleOrSay(key == "." ? 1 : -1)
+			}
+			return true
+		}
 		// ` (the key left of 1, since 2026-12-19, the user's request: it
 		// was the cheat sheet's, and this ~ from 2026-12-17, ? from
 		// 2026-12-09): View > Show Info Overlay, kept apart from the action

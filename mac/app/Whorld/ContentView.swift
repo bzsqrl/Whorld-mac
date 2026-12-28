@@ -1326,6 +1326,14 @@ private struct RecordButton: View {
 		StripFeed.shared.setReadout(String(format: "Tempo  %.1f  (%@)", t, octave > 0 ? "×2" : "÷2"))
 	}
 
+	/// scale, from a key or the menu bar, where nothing's dimmed to say it
+	/// can't be: the readout does
+	func scaleOrSay(_ octave: Int) {
+		if canScale(octave) { return scale(octave) }
+		StripFeed.shared.setReadout(WHLink.shared.drivesBeat ? "Link sets the Tempo"
+			: String(format: "Tempo  %.1f  (%@)", WHBeatClock.shared.tempo, octave > 0 ? "×2 is too fast" : "÷2 is too slow"))
+	}
+
 	// Tempo Up and Down, and Pitch Bend (Key Map actions; the user's design,
 	// 2026-12-17): their amounts are settings, chosen in the Modulation
 	// window's Tempo row

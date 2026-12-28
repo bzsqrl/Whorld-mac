@@ -417,6 +417,13 @@ struct WhorldCommands: Commands {
 			// Perform Bar's Tempo types it)
 			Button("Tap Tempo") { TapTempoFeed.shared.tap() }
 				.keyboardShortcut("\\", modifiers: [.command, .shift])
+			// the Perform Bar's ÷2 and ×2, on the Pitch Bend keys with Option
+			// (the user's request, 2026-12-28); OutputKeys takes them first,
+			// leaving ≤ and ≥ to text being edited
+			Button("Halve Tempo") { TapTempoFeed.shared.scaleOrSay(-1) }
+				.keyboardShortcut(",", modifiers: .option)
+			Button("Double Tempo") { TapTempoFeed.shared.scaleOrSay(1) }
+				.keyboardShortcut(".", modifiers: .option)
 			// the count, to keep the rows' phrases with the music's (the
 			// Modulation panel's beat buttons; Reset Bar Count, the nearest
 			// bar is bar 1, is a MIDI target and /w/mod/bars only, since 2026-11-18)

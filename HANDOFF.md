@@ -51,6 +51,9 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Option-comma and Option-period halve and double the Tempo** (28
+  December, the user's request), and Audio > Halve Tempo
+  and Double Tempo: `TapTempoFeed.scaleOrSay`, the Perform Bar's ÷2 and ×2.
 - **Shift-Delete is Revert to Saved, Option-Delete Clear** (28 December, the
   user's choice; Shift-Delete was Clear since 25 November,
   as the older notes below say). `OutputKeys` takes both before the menus and
