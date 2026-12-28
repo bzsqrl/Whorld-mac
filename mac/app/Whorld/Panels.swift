@@ -1320,7 +1320,7 @@ enum ControlTips {
 		"Magnifies the picture, as a percentage of normal; Damping smooths it.",
 		"Smooths origin movement, zoom and globals: higher is more fluid but slower to respond. It shows only when one of them changes.",
 		"How far rings lag behind a moving origin: 0 keeps them together, higher makes a slinky trail. It shows only while the origin moves.",
-		"The most rings at once; beyond it the oldest disappear. At the top, ∞ (or type 1000), nothing but the canvas limits them: rings live until they leave it, up to 5,000, more than patches normally reach. More rings can look fuller but take more work to draw; click the frame rate in the Perform Bar to see how many there are now.",
+		"The most rings at once; beyond it the oldest disappear. At the top, ∞ (or type 1000), nothing but the canvas limits them: rings live until they leave it, up to 5,000, more than patches normally reach. More rings can look fuller but take more work to draw; right-click the gauge in the Perform Bar to see how many there are now.",
 		"The patch's own Tempo, from Windows Whorld: Origin Rate (and the app's Tempo) time Origin Random now.",
 		"With Loop Hue on, the size of the range of hues rings cycle through, in degrees.",
 		"The area rings live in, as a percentage of the window; a ring vanishes once it's wholly outside it.",

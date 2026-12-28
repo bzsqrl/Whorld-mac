@@ -341,8 +341,8 @@ struct FirstClickHost: NSViewRepresentable {
 
 /// A Perform Bar row that, as it narrows, hides its items in order rather
 /// than cropping them (the user's request, 2026-11-24): an item's `barRank`
-/// says when it hides (1 first; none never), the readout first shrinks to
-/// its least (`barShrinks`), dividers (`barSeparator`) go when they'd be
+/// says when it hides (1 first; none never), the readout shrinks to
+/// its least before any hides (`barShrinks`), dividers (`barSeparator`) go when they'd be
 /// doubled or at an end, and what's left goes to the item that grows
 /// (`barGrows`: the readout), or while it's hidden to a `barFiller`. A hidden item
 /// stays alive, placed out of sight (the bar clips), so its live text and
@@ -448,14 +448,16 @@ extension View {
 private struct StatsStripContent: View {
 	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
+	/// 8 until 2026-12-28: the room goes to the readout (the user's choice)
+	static let spacing: CGFloat = 6
 
 	var body: some View {
 		// narrowing, items hide in this order (the user's choice, 2026-11-24):
-		// the readout (shrinking first), fps, Automatic quality, the
-		// tempo, Geometry, Record and Syphon, Detach, Modulation, full
-		// screen; never Blackout, the
-		// patch's place or Play
-		PriorityBar(spacing: 8) {
+		// fps, Automatic quality, the tempo, the readout (it shrinks a
+		// little before any; last of these four since 2026-12-28, first
+		// before), Geometry, Record and Syphon, Detach, Modulation, full
+		// screen; never Blackout, the patch's place or Play
+		PriorityBar(spacing: Self.spacing) {
 			// Image > Blackout: on the Properties row, right of Clear (the
 			// user's request, 2026-12-17); here at the far left only while
 			// that row is hidden, so it's never out of reach; and Geometry
@@ -469,30 +471,23 @@ private struct StatsStripContent: View {
 				BarRule()
 			}
 			// Automatic quality, a gauge (the user's request, 2026-12-16: the
-			// Render quality menu left the bar for Settings > Performance),
-			// left of the frame rate (2026-12-17)
+			// Render quality menu left the bar for Settings > Performance);
+			// a right-click for the statistics (2026-12-28)
 			AutoQualityToggle(feed: StripFeed.shared.autoTag)
-				.barRank(3)
-			// the live text is AppKit, redrawn by StripFeed: a SwiftUI layout
-			// pass every second (or every swipe) would drop the panes' tooltips;
-			// each at a fixed width, so nothing moves as the numbers change
-			// the frame rate, a button: the rest of the statistics in a
-			// pop-up (the user's request, 2026-11-20, the strip as a live
-			// Perform Bar)
-			StripText(part: .fps)
-				.frame(width: StripText.width(.fps) + 8, height: 18)
-				.stripTip(.fps)
 				.barRank(2)
 			BarRule()
 			// File > Movie > Record Movie (the user's request, 2026-12-15; a
 			// first one, 2026-11-22, gave way to ⌘R), red while recording;
-			// after the frame rate, then Play (2026-12-17)
+			// then Play (2026-12-17)
 			RecordButton()
 				.barRank(6)
 			PlaylistTransport()	// Play / Stop (the user's request, 2026-11-20)
-				.padding(.leading, -6)
+				.padding(.leading, 2 - Self.spacing)
 				.layoutPriority(2)
 			BarRule()
+			// the live text is AppKit, redrawn by StripFeed: a SwiftUI layout
+			// pass every second (or every swipe) would drop the panes' tooltips;
+			// each at a fixed width, so nothing moves as the numbers change
 			// the patch playing, or the last control changed: narrower, and
 			// the first to give way (the user's request, 2026-11-20); after
 			// Play (2026-12-17); in a wide bar it takes all the spare width
@@ -501,17 +496,20 @@ private struct StatsStripContent: View {
 				// 18 high, as the others: with no height its tip had nowhere to show
 				.frame(minWidth: 0, idealWidth: StripText.width(.readout), maxWidth: .infinity, minHeight: 18, maxHeight: 18)
 				.stripTip(.readout)
-				.barShrinks(to: 60)
+				.barShrinks(to: 100)	// a shortened name and its value
 				.barGrows()
+				.barRank(4)
+			// the frame rate, only while display refreshes are missed (the
+			// user's choice, 2026-12-28), after the readout, whose width it
+			// takes, so no button moves as it comes and goes
+			StripFrameRate(shown: StripFeed.shared.fpsShown)
 				.barRank(1)
 			BarRule()
 			// the patch's place in the playlist (12 / 86), its name in the
 			// tooltip (shown elsewhere: the user's request, 2026-11-21); a
 			// click on the left number plays the previous, on the right the
 			// next (2026-11-20, both ways 2026-11-23)
-			StripText(part: .patch)
-				.frame(width: StripText.width(.patch) + 8, height: 18)
-				.stripTip(.patch)
+			StripPlace(digits: StripFeed.shared.placeDigits)
 				.layoutPriority(2)
 			BarRule()
 			// Audio > Audio Modulation (the user's request, 2026-11-21): a
@@ -561,16 +559,12 @@ private struct StatsStripContent: View {
 			// requests, 2026-11-20 and 2026-11-29); AppKit, as it
 			// comes and goes without a SwiftUI layout
 			StripTempo(shown: StripFeed.shared.tempoShown)	// no room held while there's none
-				.barRank(4)
+				.barRank(3)
 			// the Tempo (the user's request, 2026-12-17): a click a tap, a
 			// right-click to type it; before it, the beat's source
 			TapTempoButton()
-				.barRank(4)
+				.barRank(3)
 			Spacer(minLength: 0).barFiller()
-			// the layouts (the user's request, 2026-12-17): Edit, Perform, the
-			// last used of the user's own, and Load…
-			LayoutMenuButton()
-				.barRank(7)
 			BarRule()
 			// Syphon (the user's request, 2026-11-21), at the right end with
 			// Detach and Full Screen, the picture's outputs together
@@ -624,7 +618,7 @@ final class StripFeed {
 
 	private(set) var fps = ""		// "60 fps"
 	private(set) var fpsWarn = false	// display refreshes missed: drawn orange
-	private(set) var statsDetail = ""	// the rest, in the frame rate's pop-up
+	private(set) var statsDetail = ""	// the rest, in the gauge's pop-up
 	private var statsPopover: NSPopover?
 	private var statsLabel: NSTextField?
 	private(set) var readout = ""
@@ -648,6 +642,17 @@ final class StripFeed {
 	/// whether a tempo shows: published, so the bar makes room for it only
 	/// then (a layout when the beat locks or is lost, not every second)
 	let tempoShown = TempoShownFeed()
+	/// whether the frame rate shows: from a missed refresh until 5 seconds
+	/// pass without one
+	let fpsShown = TempoShownFeed()
+	private var lastMissed = Date.distantPast
+	/// the digits of the playlist's length, for its place's width
+	let placeDigits = PlaceDigitsFeed()
+	/// the gauge, which the statistics' pop-up points at, and what opens
+	/// Settings > Performance (StatsAnchor)
+	weak var statsAnchor: NSView?
+	var openPerformance: (() -> Void)?
+	private var statsClosed = Date.distantPast
 	private var views: [WeakView] = []
 	private var dimWork: DispatchWorkItem?
 
@@ -762,20 +767,25 @@ final class StripFeed {
 			fpsWarn = warn
 			redraw(.fps)
 		}
+		if warn { lastMissed = Date() }
+		let show = Date().timeIntervalSince(lastMissed) < 5
+		if fpsShown.shown != show { fpsShown.shown = show }
 		if detail != statsDetail {
 			statsDetail = detail
 			statsLabel?.stringValue = detail	// live while the pop-up is open
 		}
 	}
 
-	/// The frame rate's pop-up: the rest of the statistics, updated each
-	/// second while it's open; a click elsewhere (or on the frame rate
-	/// again) closes it
-	func toggleStatsPopover(from view: NSView) {
+	/// The statistics' pop-up, above the gauge (a right-click on it, or a
+	/// click on the frame rate while that shows), updated each second while
+	/// it's open; a click elsewhere, or the same again, closes it
+	func toggleStatsPopover() {
 		if let p = statsPopover, p.isShown {
 			p.performClose(nil)
 			return
 		}
+		// the click that closed it, as one elsewhere does, doesn't open it again
+		guard Date().timeIntervalSince(statsClosed) > 0.3, let view = statsAnchor else { return }
 		let label = NSTextField(wrappingLabelWithString: statsDetail)
 		label.font = StripText.font
 		label.textColor = .labelColor
@@ -784,11 +794,19 @@ final class StripFeed {
 		let vc = NSViewController()
 		let box = SolidView()	// not see-through: the picture behind would make it hard to read
 		box.addSubview(label)
+		// where the gauge's right-click went before (2026-12-28)
+		let settings = NSButton(title: "Performance Settings…", target: self, action: #selector(showPerformance))
+		settings.controlSize = .small
+		settings.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+		settings.translatesAutoresizingMaskIntoConstraints = false
+		box.addSubview(settings)
 		NSLayoutConstraint.activate([
 			label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
 			label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
 			label.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
-			label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+			settings.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 8),
+			settings.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+			settings.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
 			label.widthAnchor.constraint(equalToConstant: 440),	// the longest Auto Quality line, on one line
 		])
 		vc.view = box
@@ -796,10 +814,21 @@ final class StripFeed {
 		p.contentViewController = vc
 		p.behavior = .transient
 		p.animates = false
+		NotificationCenter.default.addObserver(self, selector: #selector(statsPopoverClosed), name: NSPopover.willCloseNotification, object: p)
 		statsLabel = label
 		statsPopover = p
 		// above the bar, which is along the picture's bottom edge (the view is flipped)
 		p.show(relativeTo: view.bounds, of: view, preferredEdge: view.isFlipped ? .minY : .maxY)
+	}
+
+	@objc private func statsPopoverClosed(_ n: Notification) {
+		statsClosed = Date()
+		NotificationCenter.default.removeObserver(self, name: NSPopover.willCloseNotification, object: n.object)
+	}
+
+	@objc private func showPerformance() {
+		statsPopover?.performClose(nil)
+		openPerformance?()
 	}
 
 	private(set) var patchCanStep = false	// a playlist to step through: the name is a button
@@ -813,6 +842,8 @@ final class StripFeed {
 		patchListed = listed
 		patch = (place, name, count)
 		patchCanStep = canStep
+		let digits = String(max(count, 1)).count
+		if placeDigits.digits != digits { placeDigits.digits = digits }
 		var tip = place.isEmpty ? name : "\(name): patch \(place.replacingOccurrences(of: " / ", with: " of ")) in the playlist"
 		if canStep { tip += ". Click the left number for the previous patch (Playlist > Previous Patch, ⌘↑), the right for the next (Playlist > Next Patch, ⌘↓); or, with the pointer here, press ← or →." }
 		for w in views where w.view?.part == .patch { w.view?.toolTip = tip }
@@ -901,7 +932,7 @@ final class StripFeed {
 	}
 }
 
-/// The window's background color, filled (the frame rate's pop-up)
+/// The window's background color, filled (the statistics' pop-up)
 private final class SolidView: NSView {
 	override func draw(_ dirtyRect: NSRect) {
 		NSColor.windowBackgroundColor.setFill()
@@ -924,7 +955,38 @@ private struct StripTempo: View {
 		StripText(part: .tempo)
 			.frame(width: shown.shown ? StripText.width(.tempo) + 8 : 0, height: 18)
 			.stripTip(.tempo)
-			.padding(.leading, shown.shown ? -6 : -8)	// close to its dot
+			.padding(.leading, shown.shown ? 2 - StatsStripContent.spacing : -StatsStripContent.spacing)	// close to its dot
+	}
+}
+
+/// The frame rate, there only while refreshes are missed (StripFeed.fpsShown)
+private struct StripFrameRate: View {
+	@ObservedObject var shown: TempoShownFeed
+
+	var body: some View {
+		if shown.shown {
+			StripText(part: .fps)
+				.frame(width: StripText.width(.fps) + 8, height: 18)
+				.stripTip(.fps)
+		}
+	}
+}
+
+/// The digits of the playlist's length: published on its own, so the bar
+/// lays out only when they change
+final class PlaceDigitsFeed: ObservableObject {
+	@Published var digits = 1
+}
+
+/// The playlist place, as wide as the playlist's length needs (the user's
+/// choice, 2026-12-28; room for 000 / 000 before)
+private struct StripPlace: View {
+	@ObservedObject var digits: PlaceDigitsFeed
+
+	var body: some View {
+		StripText(part: .patch)
+			.frame(width: StripText.placeWidth(digits.digits) + 8, height: 18)
+			.stripTip(.patch)
 	}
 }
 
@@ -1079,60 +1141,6 @@ private struct RecordButton: View {
 			: waiting ? "A recording is waiting to start. Click to call it off (File > Movie > Cancel Recording, ⌘R)."
 			: "Record a movie, Whorld's own recording (.whm), into Movies: a click \(RecordOptions.load(viewSize: model.engine.viewSize).summary), with the last options and no dialog. Right-click for the name and options (File > Movie > Record Movie, ⌘R).")
 		.midiLearnable("RecordMovie")	// MIDI Learn mode
-	}
-}
-
-/// The layouts in the Perform Bar (the user's request, 2026-12-17): a menu
-/// of Edit and Perform, the user's own last used (up to three), and Load…
-/// (Window > Import Layout…); the Window menu has them all. Its tip names the
-/// current one, which the window's title did until 2026-12-22
-private struct LayoutMenuButton: View {
-	@ObservedObject private var named = NamedLayouts.shared
-
-	var body: some View {
-		let name = named.current?.name ?? ""
-		Button { Self.showMenu() } label: {
-			Image(systemName: "square.split.bottomrightquarter")
-				.font(.system(size: 13, weight: .medium))	// as the bar's other icons
-				.padding(.horizontal, 3)
-		}
-		.buttonStyle(StripToggleStyle())
-		.fixedSize()
-		.accessibilityLabel("Layouts")
-		.accessibilityValue(name)
-		.hoverTip("Layout: \(name). Click to switch to Edit, Perform or one of your last used layouts, or to load a layout file. The Window menu has them all, with Save Layout As….")
-	}
-
-	/// A menu item that runs a closure
-	private final class Item: NSMenuItem {
-		private let run: () -> Void
-		init(_ title: String, on: Bool = false, _ run: @escaping () -> Void) {
-			self.run = run
-			super.init(title: title, action: #selector(fire), keyEquivalent: "")
-			target = self
-			state = on ? .on : .off
-		}
-		required init(coder: NSCoder) { fatalError() }
-		@objc private func fire() { run() }
-	}
-
-	@MainActor private static func showMenu() {
-		let named = NamedLayouts.shared
-		let menu = NSMenu()
-		let builtIn = named.items.filter(\.isBuiltIn)
-		for l in builtIn {
-			menu.addItem(Item(l.name, on: l.id == named.active) { named.switchTo(l.id) })
-		}
-		let own = named.recentOwn
-		if !own.isEmpty {
-			menu.addItem(.separator())
-			for l in own {
-				menu.addItem(Item(l.name, on: l.id == named.active) { named.switchTo(l.id) })
-			}
-		}
-		menu.addItem(.separator())
-		menu.addItem(Item("Load…") { AppModel.shared.importLayout() })
-		menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
 	}
 }
 
@@ -1765,14 +1773,16 @@ private struct AutoQualityToggle: View {
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
-		// a right-click (or a two-finger tap): Settings > Performance, where
-		// Render quality and the rest are
-		.overlay(SecondaryClickReset { openPerformanceSettings() })
+		// a right-click (or a two-finger tap): the statistics (the user's
+		// choice, 2026-12-28), with a button for Settings > Performance,
+		// which it opened before
+		.background(StatsAnchor(openPerformance: openPerformanceSettings))
+		.overlay(SecondaryClickReset { StripFeed.shared.toggleStatsPopover() })
 		.accessibilityLabel("Automatic Quality")
 		.accessibilityValue(lowered ? "On, quality lowered" : on ? "On" : "Off")
 		.hoverTip(AppModel.autoQualityLine(on: on, feed.detail) + (on ? ". Click to turn it off (View > Automatic Quality)."
 			: ". Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, then turns antialiasing off, and trims rings (View > Automatic Quality).")
-			+ " Right-click for Settings > Performance (Render quality).")
+			+ " Right-click for the frame rate and the rest of the statistics, and Performance settings.")
 	}
 
 	@Environment(\.openSettings) private var openSettings
@@ -1781,6 +1791,19 @@ private struct AutoQualityToggle: View {
 		Preferences.defaults.set(2, forKey: "Settings_nTab")	// Performance
 		openSettings()
 	}
+}
+
+/// Behind the gauge: where the statistics' pop-up points
+private struct StatsAnchor: NSViewRepresentable {
+	let openPerformance: () -> Void
+
+	func makeNSView(context: Context) -> NSView {
+		let v = NSView()
+		StripFeed.shared.statsAnchor = v
+		return v
+	}
+
+	func updateNSView(_ v: NSView, context: Context) { StripFeed.shared.openPerformance = openPerformance }
 }
 
 /// Syphon in the Perform Bar: Syphon's logo, lit while on, as Detach; its
@@ -1928,11 +1951,16 @@ struct StripText: NSViewRepresentable {
 		let sample = switch part {
 		case .fps: "000 fps"
 		case .readout: "Ring Growth  -00.000"
-		case .patch: "000 / 000"
-		case .syphon, .beat: ""
+		case .patch, .syphon, .beat: ""	// the place's: placeWidth
 		case .tempo: "00.0"	// the bar and beat (the Tempo is beside it, 2026-12-17)
 		}
 		return ceil((sample as NSString).size(withAttributes: [.font: font]).width) + 2
+	}
+
+	/// the playlist place's, for a playlist of so many digits
+	static func placeWidth(_ digits: Int) -> CGFloat {
+		let n = String(repeating: "0", count: digits)
+		return ceil(("\(n) / \(n)" as NSString).size(withAttributes: [.font: font]).width) + 2
 	}
 
 	final class View: NSView {
@@ -2061,11 +2089,11 @@ struct StripText: NSViewRepresentable {
 			case .tempo: ModMap.markDownbeat()	// Audio > Reset to 1.1
 			case .patch: AppModel.shared.stepPatch(side)	// Playlist > Previous / Next Patch
 			case .readout: StripFeed.shared.revealReadout()	// its control, or the patch in the Playlist
-			default: StripFeed.shared.toggleStatsPopover(from: self)
+			default: StripFeed.shared.toggleStatsPopover()	// the frame rate
 			}
 		}
 
-		static let fpsTip = "Frames drawn a second; orange when display refreshes were missed. Click for the rest of the statistics."
+		static let fpsTip = "Frames drawn a second, shown while display refreshes are missed (orange when any were in the last second). Click for the rest of the statistics."
 
 		static let tempoTip = "The bar and beat (bar 1 to 32). Click to reset the count to 1.1: the next beat becomes bar 1, beat 1 (Audio > Reset to 1.1, ⌘\\)."
 

@@ -77,6 +77,15 @@ checked). Update the "Where things stand" section when you stop again.
     (`barGrows`) and shows the control's whole name where it fits; Geometry
     Only is a chip left of Blackout (on the second row while the Properties
     row is hidden).
+  - The user's choices, 28 December: more room for the
+    readout. It hides fourth, after the frame rate, gauge, count and Tempo
+    (first before), and shrinks to 100 points at least; the frame rate shows only from
+    a missed refresh until 5 seconds without one (`StripFeed.fpsShown`),
+    after the readout so no button moves; the statistics are the gauge's
+    right-click, with a button for Settings > Performance; gaps are 6 points
+    (8 before); the playlist place fits the playlist's length; the Layouts
+    button is gone (and `NamedLayouts.recent`, only its). In Edit at 1512
+    points the readout went from 102 to 241.
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the
