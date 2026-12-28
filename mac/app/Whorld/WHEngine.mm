@@ -2467,6 +2467,11 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	return a.type == b.type && a.s == b.s;
 }
 
+// the app's Tempo, sent in place of the patch's (one Tempo, 2026-12-17):
+// Master's Tempo control, 0 to 1 across 20 to 300 BPM, and in BPM
+static const int	kOscTempoTarget = WhorldBase::PARAM_COUNT + WhorldBase::MASTER_Tempo;
+static const std::string	kOscTempoBpm = std::string(whorld::OscRemote::PREFIX) + "/tempo/bpm";
+
 + (NSArray<NSString *> *)localIPv4Addresses
 {
 	NSMutableArray	*out = [NSMutableArray array];
@@ -2534,6 +2539,8 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 						WHEngine	*strong = weakSelf;
 						if (strong.modulationOscHandler)
 							strong.modulationOscHandler(bSource ? 14 : 13, fVal);
+						if (strong && strong->_osc && !bSource)	// not sent back, unless the Tempo is another
+							strong->_oscSent[kOscTempoBpm] = whorld::OscArg::Float(fVal);
 					});
 				}
 				continue;
@@ -2576,7 +2583,9 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 						auto	it = OscPathByTarget().find({req.iTarget, iProp});
 						if (strong && strong->_osc && it != OscPathByTarget().end()) {
 							whorld::OscArg	state;
-							if (whorld::OscRemote::StateValue(strong->_doc, req.iTarget, iProp, state))
+							if (req.iTarget == kOscTempoTarget)	// the app's: as sent, so the Tempo goes back if it's another (Link's)
+								strong->_oscSent[it->second] = arg;
+							else if (whorld::OscRemote::StateValue(strong->_doc, req.iTarget, iProp, state))
 								strong->_oscSent[it->second] = state;	// the value it now has
 						}
 					});
@@ -2700,6 +2709,16 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	_osc->Send(msg);
 }
 
+// The Tempo, unless it's within `within` of what the devices have: a value
+// set is rounded, and sending that back would move a fader being dragged
+- (void)oscSendTempo:(const std::string&)path value:(double)value within:(double)within
+{
+	auto	it = _oscSent.find(path);
+	if (it != _oscSent.end() && std::fabs(it->second.Number() - value) < within)
+		return;
+	[self oscSend:path arg:whorld::OscArg::Float(value)];
+}
+
 - (void)oscSendStateWithPatch:(NSInteger)playingPatch patchName:(NSString *)patchName
 	playlistName:(NSString *)playlistName fullScreen:(BOOL)fullScreen
 {
@@ -2714,8 +2733,14 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 		_oscSent.clear();	// someone new: everything
 	_oscLastClients = nClients;
 	using whorld::OscArg;
+	double	fTempo = [WHBeatClock shared].tempo;
 	for (const auto& a : whorld::OscRemote::Inputs()) {
 		OscArg	arg;
+		if (a.iTarget == kOscTempoTarget) {	// set to a tenth of a BPM
+			double	fRange = WHBeatClock.maxTempo - WHBeatClock.minTempo;
+			[self oscSendTempo:a.path value:std::clamp((fTempo - WHBeatClock.minTempo) / fRange, 0.0, 1.0) within:0.055 / fRange];
+			continue;
+		}
 		if (whorld::OscRemote::StateValue(_doc, a.iTarget, a.iProp, arg))
 			[self oscSend:a.path arg:arg];
 	}
@@ -2739,6 +2764,7 @@ static bool OscSame(const whorld::OscArg& a, const whorld::OscArg& b)
 	}
 	[self oscSend:p + "/mod/on" arg:OscArg::Float(abOn[0] ? 1 : 0)];	// Audio Modulation
 	[self oscSend:p + "/mod/depth" arg:OscArg::Float(afDepth[0])];
+	[self oscSendTempo:kOscTempoBpm value:std::round(fTempo * 100) / 100 within:0.006];
 	[self oscSend:p + "/tempo/modon" arg:OscArg::Float(abOn[1] ? 1 : 0)];	// Tempo Modulation (2026-12-17)
 	[self oscSend:p + "/tempo/depth" arg:OscArg::Float(afDepth[1])];
 	[self oscSend:p + "/tempo/follow" arg:OscArg::Float([WHBeatClock shared].source == WHBeatSourceSync ? 1 : 0)];

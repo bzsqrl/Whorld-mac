@@ -51,6 +51,12 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **OSC sends the real Tempo** (28 December): `/w/m/tp`
+  sent the patch's old Tempo since the one Tempo (17 December, not in rc.2),
+  and `/w/tempo/bpm` was never sent. (`/w/m/tp 100` giving 300 is right: it
+  takes 0 to 1.) The user checked the TouchOSC layout's fader: it follows.
+- **rc.3's release notes** are drafted in `build/release-notes/` (git-ignored),
+  for the user's approval.
 - **Delete with a Key Map key held puts its control back** to its saved
   value (28 December, the user's idea), as a right-click
   then: `OutputKeys` calls `resetHeldKeyControl`, whatever the modifiers, so
@@ -203,8 +209,6 @@ checked). Update the "Where things stand" section when you stop again.
 - **Left open:**
   - (Settled 21 December: the Tempo row's switch stays "Sync"; GLim's
     double-click enters full screen too, GLim 1152a5d, names list updated.)
-  - OSC `/w/m/tp 100` set the Tempo to 300 (0 to 1 across 20–300 is the
-    documented scale; seen in passing, not investigated).
   - Origin Rate on the Perform Bar's Properties row: offered, not asked for.
 - **Test helpers** are kept in `build/testtools/` (git-ignored; its
   README says what each does): an isolated-copy runner with a kick drum
