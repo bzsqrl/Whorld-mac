@@ -553,11 +553,7 @@ struct WhorldCommands: Commands {
 			// ⌥⌘K "keys" and ⌥⌘I "info": ⌥⌘ shows and hides (the user's pattern)
 			Toggle("Show Key Map in Panels", isOn: $keyBadges)
 				.keyboardShortcut("k", modifiers: [.command, .option])
-			Toggle("Show Tips on Hover", isOn: Binding(get: { hoverTips }, set: {
-				hoverTips = $0
-				if !$0 { InfoPopover.shared.close() }	// a title's ⓘ it came from may be gone
-				NotificationCenter.default.post(name: HoverTips.changed, object: nil)
-			}))
+			Toggle("Show Tips on Hover", isOn: Binding(get: { hoverTips }, set: { HoverTips.set($0) }))
 				.keyboardShortcut("i", modifiers: [.command, .option])
 			// the strip's Auto (the user's request, 2026-11-19; out of
 			// Settings > Display); no shortcut since 2026-12-22 (Command-; is

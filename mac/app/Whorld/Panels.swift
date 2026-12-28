@@ -1381,6 +1381,12 @@ enum ControlTips {
 enum HoverTips {
 	static let key = "General_bControlTips"	// the old setting's name, kept
 	static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+	/// from the View menu or a Key Map key
+	@MainActor static func set(_ on: Bool) {
+		UserDefaults.standard.set(on, forKey: key)
+		if !on { InfoPopover.shared.close() }	// a title's ⓘ it came from may be gone
+		NotificationCenter.default.post(name: changed, object: nil)
+	}
 	/// an AppKit view's tooltip: nil while tips are off
 	static func gate(_ s: String?) -> String? { on ? s : nil }
 	/// posted when the setting changes, for AppKit views to set their tips again

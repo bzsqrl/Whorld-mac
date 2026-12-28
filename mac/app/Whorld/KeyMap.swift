@@ -518,7 +518,7 @@ enum KeyAction: String, CaseIterable {
 	// the standard map, for the user to place (Blackout on one key is
 	// easily pressed by accident in front of an audience)
 	case go, nextPatch, previousPatch, randomPatch, autoAdvance, clearOnPatchChange, geometryOnly, blackout, step
-	case revertToSaved	// (2026-12-28)
+	case revertToSaved, tipsOnHover	// (2026-12-28)
 	// the cue (← → over the picture, Shift ten) and the beat (Image >
 	// Audio's Beat Back and Forward, Shift a bar)
 	case cueNext, cuePrevious, cueNextTen, cuePreviousTen, beatForward, beatBack, barForward, barBack
@@ -570,6 +570,7 @@ enum KeyAction: String, CaseIterable {
 		case .autoAdvance: "Auto Advance"
 		case .clearOnPatchChange: "Clear on Patch Change"
 		case .revertToSaved: "Revert to Saved"
+		case .tipsOnHover: "Show Tips on Hover"
 		case .geometryOnly: "Geometry Only"
 		case .blackout: "Blackout"
 		case .step: "Step"
@@ -611,6 +612,7 @@ enum KeyAction: String, CaseIterable {
 		case .autoAdvance: "Auto Adv"
 		case .clearOnPatchChange: "Clear on Change"
 		case .revertToSaved: "Revert"
+		case .tipsOnHover: "Tips"
 		case .geometryOnly: "Geometry"
 		case .cueNext: "Cue Next ⇧10"
 		case .cuePrevious: "Cue Prev ⇧10"
@@ -693,6 +695,9 @@ enum KeyAction: String, CaseIterable {
 			m.clearOnPatchChange.toggle()
 			StripFeed.shared.setReadout("Clear on Patch Change  " + (m.clearOnPatchChange ? "On" : "Off"))
 		case .revertToSaved: m.revertToSaved()	// it names itself
+		case .tipsOnHover:
+			HoverTips.set(!HoverTips.on)
+			StripFeed.shared.setReadout("Tips on Hover  " + (HoverTips.on ? "On" : "Off"))
 		case .geometryOnly:
 			m.setGeometryMode(!m.engine.geometryMode)
 			StripFeed.shared.setReadout("Geometry Only  " + (m.engine.geometryMode ? "On" : "Off"))

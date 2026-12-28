@@ -51,6 +51,8 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Show Tips on Hover is a Key Map action** (28 December): `KeyAction.tipsOnHover`, no key at first. An ⓘ button for it on the
+  Perform Bar was tried and taken out: the user finds the menu enough.
 - **Option-comma and Option-period halve and double the Tempo** (28
   December, the user's request), and Audio > Halve Tempo
   and Double Tempo: `TapTempoFeed.scaleOrSay`, the Perform Bar's ÷2 and ×2.
