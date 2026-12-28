@@ -1303,7 +1303,7 @@ final class AppModel: ObservableObject {
 	}
 
 	/// Automatic Quality's state in words, the same in the frame rate's
-	/// pop-up, the Q's tooltip and the Info Overlay (the user's request,
+	/// pop-up, the gauge's tooltip and the Info Overlay (the user's request,
 	/// 2026-12-22): Off, Ready (on, nothing lowered), or what it has lowered
 	/// (`lowered`: autoTag)
 	static func autoQualityLine(on: Bool, _ lowered: String) -> String {

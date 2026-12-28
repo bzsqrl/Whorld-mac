@@ -703,7 +703,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Automatic quality")
 			} footer: {
-				Text("Also View › Automatic Quality, and the Q in the Perform Bar.").font(.caption).foregroundStyle(.secondary)
+				Text("Also View › Automatic Quality, and the gauge in the Perform Bar.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

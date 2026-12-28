@@ -445,7 +445,7 @@ private struct StatsStripContent: View {
 
 	var body: some View {
 		// narrowing, items hide in this order (the user's choice, 2026-11-24):
-		// the readout (shrinking first), fps, Q (Automatic quality), the
+		// the readout (shrinking first), fps, Automatic quality, the
 		// tempo, Geometry, Record and Syphon, Detach, Modulation, full
 		// screen; never Blackout, the
 		// patch's place or Play
@@ -459,7 +459,7 @@ private struct StatsStripContent: View {
 					.midiLearnable("Blackout")	// MIDI Learn mode
 				BarRule()
 			}
-			// Automatic quality, a Q (the user's request, 2026-12-16: the
+			// Automatic quality, a gauge (the user's request, 2026-12-16: the
 			// Render quality menu left the bar for Settings > Performance),
 			// left of the frame rate (2026-12-17)
 			AutoQualityToggle(feed: StripFeed.shared.autoTag)
@@ -1706,23 +1706,50 @@ final class AutoTagFeed: ObservableObject {
 	@Published var percent = 100
 }
 
+/// Automatic quality's icon: an open arc and a needle, nothing finer, to
+/// read at the bar's size (the user's choice, 2026-12-27). `needle`:
+/// degrees from straight up, to the right positive.
+private struct GaugeIcon: Shape {
+	var needle: Double
+	var animatableData: Double {
+		get { needle }
+		set { needle = newValue }
+	}
+
+	func path(in rect: CGRect) -> Path {
+		let r = min(rect.width / 2, rect.height / 1.42) - 0.9	// inside the stroke
+		let c = CGPoint(x: rect.midX, y: rect.minY + 0.9 + r)
+		var p = Path()
+		p.addArc(center: c, radius: r, startAngle: .degrees(155), endAngle: .degrees(385), clockwise: false)
+		let a = CGFloat(needle * .pi / 180)
+		p.move(to: c)
+		p.addLine(to: CGPoint(x: c.x + CoreGraphics.sin(a) * r * 0.62, y: c.y - CoreGraphics.cos(a) * r * 0.62))
+		return p
+	}
+}
+
 /// View > Automatic Quality in the Perform Bar (the user's request,
 /// 2026-11-20; it was in one menu with Render quality): Auto, a click on or
-/// off, bright while on, and orange with a ↓ while it has lowered something
+/// off, bright while on, and orange, its needle dropped, while it has
+/// lowered something
 private struct AutoQualityToggle: View {
 	@Environment(\.palette) private var palette
 	@EnvironmentObject private var model: AppModel
 	@ObservedObject var feed: AutoTagFeed
 
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
 	var body: some View {
 		let on = model.autoQuality
 		let lowered = on && !feed.detail.isEmpty
 		Button { model.autoQuality.toggle() } label: {
-			// a Q, lit while on as Detach is, and orange while it has
-			// lowered something (the user's request, 2026-12-16)
-			// a plain Q, no circle, larger (the user's request, 2026-12-16)
-			Text("Q")
-				.font(.system(size: 15, weight: .semibold, design: .rounded))
+			// a gauge, lit while on as Detach is, and orange with its needle
+			// dropped while it has lowered something (the user's request,
+			// 2026-12-27; a Q before)
+			GaugeIcon(needle: lowered ? -55 : 40)
+				.stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+				.frame(width: 17, height: 14)
+				.animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: lowered)
 				.foregroundStyle(lowered ? AnyShapeStyle(palette.color("warning")) : on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
 				.padding(.horizontal, 3)
 		}
@@ -1732,6 +1759,7 @@ private struct AutoQualityToggle: View {
 		// Render quality and the rest are
 		.overlay(SecondaryClickReset { openPerformanceSettings() })
 		.accessibilityLabel("Automatic Quality")
+		.accessibilityValue(lowered ? "On, quality lowered" : on ? "On" : "Off")
 		.hoverTip(AppModel.autoQualityLine(on: on, feed.detail) + (on ? ". Click to turn it off (View > Automatic Quality)."
 			: ". Click to turn it on: when the picture can't keep up, Whorld lowers curve quality, then resolution, then turns antialiasing off, and trims rings (View > Automatic Quality).")
 			+ " Right-click for Settings > Performance (Render quality).")

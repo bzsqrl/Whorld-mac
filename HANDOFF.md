@@ -71,6 +71,8 @@ checked). Update the "Where things stand" section when you stop again.
     glides moves where the glide ends (`Bender::kKeepGlide`).
   - Not Bend, committed 28 December, as are the next ones: the Perform Bar's Random Phase now comes right
     after Loop Hue, as 0 after 9 (the Properties panel's order is unchanged).
+  - Automatic quality's icon in the Perform Bar is a gauge
+    (`GaugeIcon`), its needle dropped while quality is lowered; a Q before.
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the
