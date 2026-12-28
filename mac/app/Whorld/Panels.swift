@@ -248,8 +248,16 @@ struct NumberField: View {
 	/// greyed, still editable: a value that does nothing now (Pulse Width
 	/// without the Pulse wave; the user's request, 2026-11-23)
 	var dimmed = false
-	/// what a double-click does, if anything (Amplitude's: OscMedium)
+	/// what a double-click does, if anything (Amplitude's: OscMedium;
+	/// Frequency's: AppModel.toggleOscBeat)
 	var onDoubleClick: (() -> Void)? = nil
+	/// what a right-click does instead of `defaultValue`, if anything
+	var onReset: (() -> Void)? = nil
+	/// a box that shows words (a length on the beat, "2 bars"): reads what's
+	/// typed, nil if it can't. Its swipes take a tenth as many steps.
+	var words: ((String) -> Double?)? = nil
+	/// its tip, while the box shows its whole value
+	var tip: String? = nil
 
 	/// a fraction as typed, "1/3" or "3/2", or nil
 	static func fraction(_ t: String) -> Double? {
@@ -297,7 +305,7 @@ struct NumberField: View {
 	var body: some View {
 		KeyTextField(value: value, format: format, parse: parse, commit: commit,
 			step: step, lo: lo, hi: hi, defaultValue: defaultValue, fractions: fractions, dimmed: dimmed,
-			onDoubleClick: onDoubleClick)
+			onDoubleClick: onDoubleClick, onReset: onReset, words: words, tip: tip)
 			.frame(width: width, height: 22)
 	}
 }
@@ -422,11 +430,14 @@ final class NumberCharsFormatter: Formatter {
 	static let allowed = CharacterSet(charactersIn: "0123456789-.eE")
 	private var allowed = NumberCharsFormatter.allowed
 
-	/// fractions: '/' too (NumberField.fractions)
-	convenience init(fractions: Bool) {
+	/// fractions: '/' too (NumberField.fractions); words: a length's (OscBeats.parse)
+	convenience init(fractions: Bool, words: Bool = false) {
 		self.init()
-		if fractions { allowed.insert("/") }
+		if fractions || words { allowed.insert("/") }
+		if words { allowed.formUnion(CharacterSet(charactersIn: " ¼½¾beatrsBEATRS")) }
+		self.words = words
 	}
+	private(set) var words = false
 
 	override func string(for obj: Any?) -> String? { obj as? String }
 
@@ -459,6 +470,9 @@ struct KeyTextField: NSViewRepresentable {
 	/// a double-click's action (Amplitude's: the oscillator at medium;
 	/// OscMedium), taking the click from the text it would select
 	var onDoubleClick: (() -> Void)? = nil
+	var onReset: (() -> Void)? = nil	// as NumberField's, with words and tip
+	var words: ((String) -> Double?)? = nil
+	var tip: String? = nil
 
 	/// Right-clicking (or Control-clicking) restores the default, whether or
 	/// not the box is being edited (then the field editor gets the click, and
@@ -493,6 +507,7 @@ struct KeyTextField: NSViewRepresentable {
 		/// handing it the press)
 		private var focusPress: TimeInterval?
 		var onSwipeStep: ((Int, KeyStep) -> Void)?	// steps up (+) or down (-)
+		var swipeRate = 1.0	// a box of few steps (words): fewer for the same swipe
 		private var swipeTravel = 0.0
 		private var wheelClicks = 0.0
 
@@ -505,7 +520,7 @@ struct KeyTextField: NSViewRepresentable {
 			let k = Self.swipeStep(event.modifierFlags)
 			if onSwipeStep != nil, let w = TrackpadSwipe.wheel(event, for: self) {	// ten steps a click (SwipeSteps)
 				if w.first { wheelClicks = 0 }
-				wheelClicks += w.clicks * SwipeSteps.perWheelClick * Preferences.panelWheelScale	// (Wheel sensitivity)
+				wheelClicks += w.clicks * SwipeSteps.perWheelClick * Preferences.panelWheelScale * swipeRate	// (Wheel sensitivity)
 				let n = Int(wheelClicks + (wheelClicks < 0 ? -1e-9 : 1e-9))	// whole steps, toward zero
 				guard n != 0 else { return }
 				wheelClicks -= Double(n)
@@ -518,7 +533,7 @@ struct KeyTextField: NSViewRepresentable {
 				return
 			}
 			if t.first { swipeTravel = 0 }
-			swipeTravel += t.points * Preferences.panelSwipeSense	// Settings > Input > Trackpad sensitivity
+			swipeTravel += t.points * swipeRate * Preferences.panelSwipeSense	// Settings > Input > Trackpad sensitivity
 			let q = swipeTravel / SwipeSteps.pointsPerStep
 			let n = Int(q + (q < 0 ? -1e-9 : 1e-9))	// whole steps, toward zero
 			guard n != 0 else { return }
@@ -605,15 +620,17 @@ struct KeyTextField: NSViewRepresentable {
 			// the whole value, if the box is too narrow for it
 			// (before the first layout, the box is assumed to hold eight characters)
 			let room = field.bounds.width > 0 ? field.bounds.width - 22 : 8 * 7.2
-			let fits = shown == full && (shown as NSString).size(withAttributes: [.font: NumberField.font]).width <= room
-			field.toolTip = fits ? nil : HoverTips.gate(full)
+			let fits = shown == full && (shown as NSString).size(withAttributes: [.font: field.font ?? NumberField.font]).width <= room
+			field.toolTip = fits ? parent.tip.flatMap { HoverTips.gate($0) } : HoverTips.gate(parent.tip.map { full + ". " + $0 } ?? full)
 		}
 
-		/// ∞ is tiny in the digits' fixed-width font: larger, in the system's
+		/// ∞ is tiny in the digits' fixed-width font: larger, in the system's.
+		/// Words are in the system's too, narrower: "32 bars" fits the narrowest box
 		private func setFont(_ field: NSTextField, _ text: String) {
-			let font = text == "∞" ? Self.infinityFont : NumberField.font
+			let font = text == "∞" ? Self.infinityFont : text.contains(where: { $0.isLetter && $0 != "e" }) ? Self.wordFont : NumberField.font
 			if field.font != font { field.font = font }
 		}
+		private static let wordFont = NSFont.systemFont(ofSize: NumberField.font.pointSize)
 		private static let infinityFont = NSFont.systemFont(ofSize: NumberField.font.pointSize + 4)
 
 		func controlTextDidChange(_ note: Notification) {	// typed over an ∞
@@ -642,6 +659,7 @@ struct KeyTextField: NSViewRepresentable {
 				guard let hi = parent.hi, parent.format(hi) == t else { return nil }
 				return hi
 			}
+			if let words = parent.words { return words(t) }
 			let number = Double(t) != nil || (parent.fractions && NumberField.fraction(t) != nil)
 			return number ? parent.parse(t) : nil
 		}
@@ -680,6 +698,12 @@ struct KeyTextField: NSViewRepresentable {
 		}
 
 		func reset(_ field: NSTextField) -> Bool {
+			if let onReset = parent.onReset {	// (what was typed, dropped first)
+				show(field, parent.value)
+				field.currentEditor()?.string = shown
+				onReset()
+				return true
+			}
 			guard let v = parent.defaultValue else { return false }
 			set(field, v)
 			return true
@@ -733,7 +757,8 @@ struct KeyTextField: NSViewRepresentable {
 		f.font = NumberField.font
 		f.alignment = .right
 		f.delegate = context.coordinator
-		f.formatter = NumberCharsFormatter(fractions: fractions)
+		f.formatter = NumberCharsFormatter(fractions: fractions, words: words != nil)
+		f.swipeRate = words != nil ? 0.1 : 1
 		f.cell?.isScrollable = true
 		f.cell?.lineBreakMode = .byClipping
 		let c = context.coordinator
@@ -764,6 +789,10 @@ struct KeyTextField: NSViewRepresentable {
 		let c = context.coordinator
 		c.parent = self
 		(f as? Field)?.onDoubleClick = onDoubleClick
+		(f as? Field)?.swipeRate = words != nil ? 0.1 : 1
+		if (f.formatter as? NumberCharsFormatter)?.words != (words != nil) {	// numbers to words, or back
+			f.formatter = NumberCharsFormatter(fractions: fractions, words: words != nil)
+		}
 		let color: NSColor = dimmed ? .tertiaryLabelColor : .controlTextColor
 		if f.textColor != color { f.textColor = color }
 		if let editor = f.currentEditor() as? NSTextView {
@@ -1741,6 +1770,49 @@ enum ParamColumn {
 	static var panelMin: CGFloat { FormFit.minWidth(fixed: fixed) }
 }
 
+/// The Frequency box of an oscillator (a parameter's, a Master control's,
+/// Hue's or a global's): its frequency, or locked to the beat, its length
+/// (OscBeats). A double-click goes between them (AppModel.toggleOscBeat);
+/// right-click: as the patch was loaded or last saved.
+struct FrequencyBox: View {
+	@EnvironmentObject private var model: AppModel
+	let owner: WHOscOwner
+	let index: Int
+	let width: CGFloat
+	var dimmed = false
+
+	var body: some View {
+		// redraw for its row's changes: its own inputs don't change with them
+		let _ = owner == .param || owner == .global ? model.changes.params[index].n
+			: owner == .master ? model.changes.master[index].n : model.changes.main.n
+		let ci = WHControls.paramControl(0, column: 2)	// every oscillator's is the same
+		let beats = model.engine.oscBeats(owner, index: index), locked = beats > 0
+		NumberField(
+			value: locked ? beats : model.oscSetting(owner, index, .freq),
+			format: { locked ? OscBeats.text($0) : paramText($0, ci) },
+			parse: { WHControls.parse($0, control: ci) },
+			commit: { v in
+				if locked {
+					model.setOscBeats(owner, index, v)
+				} else if owner == .param {
+					model.setParam(index, .freq, v)
+				} else {
+					model.setOsc(owner, index, .freq, v)
+				}
+			},
+			step: locked ? { v, d, _ in OscBeats.step(v, d) } : spinStep(ci),
+			lo: locked ? OscBeats.lengths.first : ci.editClamp.boolValue ? ci.editMin : nil,	// no hi: Frequency's is INT_MAX
+			hi: locked ? OscBeats.lengths.last : nil,
+			width: width,
+			dimmed: dimmed,
+			onDoubleClick: { [model, owner, index] in model.toggleOscBeat(owner, index) },
+			onReset: { [model, owner, index] in model.resetOscTiming(owner, index) },
+			words: locked ? { OscBeats.parse($0) } : nil,
+			tip: locked ? "Locked to the beat: one cycle every \(OscBeats.text(beats)), its peak on the one. Double-click for a plain frequency."
+				: "Double-click to lock this oscillator to the beat.")
+	}
+}
+
 struct ParamRow: View {
 	@EnvironmentObject private var model: AppModel
 	let iParam: Int
@@ -1828,7 +1900,9 @@ struct ParamRow: View {
 				field(.amp, column: 1, width: w, dimmed: why != nil || osc.amp)
 			}
 			if let w = fit.width(3) {
-				field(.freq, column: 2, width: w, dimmed: why != nil || osc.rest)
+				FrequencyBox(owner: .param, index: iParam, width: w, dimmed: why != nil || osc.rest)
+					.accessibilityLabel(spoken(.freq))
+					.midiLearnable(WHMappingInfo.targetTag(iParam), prop: WHParamProperty.freq.rawValue)	// MIDI Learn mode
 			}
 			if let w = fit.width(4) {
 				// only the Pulse wave uses it (WhorldDef.h PW), so it's greyed
@@ -2059,7 +2133,9 @@ struct OscSwitch: View {
 				let amp = model.oscSetting(owner, index, .amp), freq = model.oscSetting(owner, index, .freq)
 				let ampText = owner == .param ? paramText(amp, WHControls.paramControl(index, column: 1)) : paramText(amp, oscControl(owner, index, .amp))
 				let freqText = owner == .param ? paramText(freq, WHControls.paramControl(index, column: 2)) : paramText(freq, oscControl(owner, index, .freq))
-				let settings = "\(WHControls.waveformName(wave)), amplitude \(ampText), frequency \(freqText)"
+				let beats = e.oscBeats(owner, index: index)
+				let settings = "\(WHControls.waveformName(wave)), amplitude \(ampText), "
+					+ (beats > 0 ? "a cycle every \(OscBeats.text(beats)), on the beat" : "frequency \(freqText)")
 				Button {
 					model.setOscOff(owner, index, !off)
 				} label: {
@@ -2198,7 +2274,9 @@ struct OscColumns: View {
 				field(.amp, width: w, dimmed: inert || osc.amp)
 			}
 			if let w = fit.width(3) {
-				field(.freq, width: w, dimmed: inert || osc.rest)
+				FrequencyBox(owner: owner, index: index, width: w, dimmed: inert || osc.rest)
+					.accessibilityLabel(AppModel.oscTitle(owner, index, .freq))
+					.midiLearnable(learnTag, prop: WHParamProperty.freq.rawValue)	// MIDI Learn mode
 			}
 			if let w = fit.width(4) {
 				// only the Pulse wave uses it, so it's greyed for the others, as a parameter's

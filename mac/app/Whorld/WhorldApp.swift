@@ -853,6 +853,10 @@ final class AppModel: ObservableObject {
 	func setParam(_ iParam: Int, _ prop: WHParamProperty, _ value: Double) {
 		let old = engine.paramValue(iParam, property: prop)
 		guard old != value else { return }
+		if prop == .freq, engine.oscBeats(.param, index: iParam) > 0 {	// locked to the beat: a frequency unlocks it
+			setOscTiming(.param, iParam, beats: 0, freq: value)
+			return
+		}
 		recordUndo(key: "param \(iParam) \(prop.rawValue)", title: Self.paramTitle(iParam, prop)) { [weak self] in
 			self?.setParam(iParam, prop, old)
 		}
@@ -888,7 +892,8 @@ final class AppModel: ObservableObject {
 		case .global: shown = paramText(v, WHControls.globalControl(iParam))	// as the edit boxes show it
 		default:
 			let column = prop == .amp ? 1 : prop == .freq ? 2 : prop == .PW ? 3 : 0
-			shown = paramText(v, WHControls.paramControl(iParam, column: column))
+			let beats = prop == .freq ? engine.oscBeats(.param, index: iParam) : 0
+			shown = beats > 0 ? OscBeats.text(beats) : paramText(v, WHControls.paramControl(iParam, column: column))
 		}
 		StripFeed.shared.setReadout(Self.shortParamTitle(iParam, prop) + "  " + shown, full: Self.paramTitle(iParam, prop) + "  " + shown,
 			control: .param(iParam, prop))
@@ -992,6 +997,10 @@ final class AppModel: ObservableObject {
 	func setOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty, _ value: Double) {
 		let old = engine.oscValue(owner, index: index, property: prop)
 		guard old != value else { return }
+		if prop == .freq, engine.oscBeats(owner, index: index) > 0 {	// as setParam's
+			setOscTiming(owner, index, beats: 0, freq: value)
+			return
+		}
 		recordUndo(key: "osc \(owner.rawValue) \(index) \(prop.rawValue)", title: Self.oscTitle(owner, index, prop)) { [weak self] in
 			self?.setOsc(owner, index, prop, old)
 		}
@@ -1039,18 +1048,95 @@ final class AppModel: ObservableObject {
 	/// was off, its wave as it was; one Undo
 	func startOscMedium(_ owner: WHOscOwner, _ index: Int) {
 		let m = OscMedium.setting(owner, index)
+		let locked = engine.oscBeats(owner, index: index) > 0	// to the beat: it stays so
 		coalesceKey = nil	// its own Undo step, not joined to a typed Amplitude
 		setOscOff(owner, index, false)
 		if owner == .param {
 			setParam(index, .amp, m.amp)
-			setParam(index, .freq, m.freq)
+			if !locked { setParam(index, .freq, m.freq) }
 		} else {
 			setOsc(owner, index, .amp, m.amp)
-			setOsc(owner, index, .freq, m.freq)
+			if !locked { setOsc(owner, index, .freq, m.freq) }
 		}
 		undoManager.setActionName("Start " + Self.oscName(owner, index) + " Oscillator")
 		coalesceKey = nil
 		if owner == .param { showParam(index, .amp) } else { showOsc(owner, index, .amp) }	// the readout: its Amplitude
+	}
+
+	// MARK: Oscillators on the beat (the user's request, 2026-12-28)
+
+	/// An oscillator's length in beats of the Tempo (0: not locked to the
+	/// beat) and its frequency, set together: an edit of the patch, with Undo
+	func setOscTiming(_ owner: WHOscOwner, _ index: Int, beats: Double, freq: Double) {
+		let oldBeats = engine.oscBeats(owner, index: index), oldFreq = oscSetting(owner, index, .freq)
+		guard oldBeats != beats || oldFreq != freq else { return }
+		recordUndo(key: "osctiming \(owner.rawValue) \(index)", title: Self.oscName(owner, index) + " Frequency") { [weak self] in
+			self?.setOscTiming(owner, index, beats: oldBeats, freq: oldFreq)
+		}
+		engine.setOscBeats(beats, frequency: freq, owner: owner, index: index)
+		if owner == .param {
+			paramChanged(index)
+			showParam(index, .freq)
+		} else {
+			oscChanged(owner, index)
+			showOsc(owner, index, .freq)
+		}
+	}
+
+	/// a locked oscillator's length: its frequency the same at the Tempo now
+	func setOscBeats(_ owner: WHOscOwner, _ index: Int, _ beats: Double) {
+		let b = OscBeats.clamped(beats)
+		guard b != engine.oscBeats(owner, index: index) else { return }
+		setOscTiming(owner, index, beats: b, freq: OscBeats.frequency(b))
+	}
+
+	/// A double-click in an oscillator's Frequency box: locked to the beat,
+	/// the top of its swing on the one. One that moves takes the length
+	/// nearest its speed at the Tempo; a still one a bar, and medium
+	/// Amplitude (OscMedium) if it has none. Switched on if it was off.
+	/// Again: back to a plain frequency, the speed it had. One Undo each.
+	func toggleOscBeat(_ owner: WHOscOwner, _ index: Int) {
+		let beats = engine.oscBeats(owner, index: index)
+		let name = Self.oscName(owner, index)
+		coalesceKey = nil	// its own Undo step
+		if beats > 0 {
+			setOscTiming(owner, index, beats: 0, freq: OscBeats.frequency(beats))
+			undoManager.setActionName("Unlock " + name + " Oscillator from the Beat")
+		} else {
+			let length = oscHasSwing(owner, index) ? OscBeats.nearest(toFrequency: oscSetting(owner, index, .freq)) : 4
+			setOscOff(owner, index, false)
+			if oscSetting(owner, index, .amp) == 0 {
+				let amp = OscMedium.setting(owner, index).amp
+				if owner == .param { setParam(index, .amp, amp) } else { setOsc(owner, index, .amp, amp) }
+			}
+			setOscTiming(owner, index, beats: length, freq: OscBeats.frequency(length))
+			undoManager.setActionName("Lock " + name + " Oscillator to the Beat")
+		}
+		coalesceKey = nil
+	}
+
+	/// the Frequency as the patch was loaded or last saved, locked or not
+	func resetOscTiming(_ owner: WHOscOwner, _ index: Int) {
+		let freq = owner == .param ? engine.loadedParamValue(index, property: .freq) : engine.loadedOscValue(owner, index: index, property: .freq)
+		setOscTiming(owner, index, beats: engine.loadedOscBeats(owner, index: index), freq: freq)
+	}
+
+	/// a locked oscillator's Frequency under a Key Map swipe: a step of its
+	/// length for each tenth of a whole swipe. Returns the readout's text
+	private func adjustOscBeats(_ owner: WHOscOwner, _ index: Int, _ d: Double, apply: Bool) -> String {
+		var beats = engine.oscBeats(owner, index: index)
+		if apply {
+			let key = "\(owner.rawValue) \(index)"
+			if beatsTravel.key != key { beatsTravel = (key, 0) }
+			beatsTravel.steps += d * 10
+			let n = Int(beatsTravel.steps)	// toward zero
+			beatsTravel.steps -= Double(n)
+			for _ in 0..<min(abs(n), OscBeats.lengths.count) { beats = OscBeats.step(beats, n > 0 ? 1 : -1) }
+			setOscBeats(owner, index, beats)
+		} else {
+			beatsTravel.steps = 0
+		}
+		return OscBeats.text(beats)
 	}
 
 	/// a panel's oscillators all off or on (those with a swing)
@@ -1063,7 +1149,8 @@ final class AppModel: ObservableObject {
 	/// the readout: an oscillator's column and its value
 	func showOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty) {
 		let v = engine.oscValue(owner, index: index, property: prop)
-		let shown = prop == .wave ? WHControls.waveformName(Int(v)) : paramText(v, oscControl(owner, index, prop))
+		let beats = prop == .freq ? engine.oscBeats(owner, index: index) : 0
+		let shown = prop == .wave ? WHControls.waveformName(Int(v)) : beats > 0 ? OscBeats.text(beats) : paramText(v, oscControl(owner, index, prop))
 		let short = prop == .amp ? "Amp" : prop == .freq ? "Freq" : prop == .PW ? "PW" : "Wave"
 		StripFeed.shared.setReadout(Self.oscOwnerName(owner, index) + " " + short + "  " + shown,
 			full: Self.oscTitle(owner, index, prop) + "  " + shown, control: .osc(owner, index, prop))
@@ -1476,7 +1563,11 @@ final class AppModel: ObservableObject {
 		if t < nParams {
 			let prop = WHParamProperty(rawValue: b.prop) ?? .val
 			guard prop != .wave else { return false }
-			setParam(t, prop, engine.loadedParamValue(t, property: prop))
+			if prop == .freq {
+				resetOscTiming(.param, t)
+			} else {
+				setParam(t, prop, engine.loadedParamValue(t, property: prop))
+			}
 		} else if t == nParams + MasterProp.tempo.rawValue {
 			return true	// the app's Tempo: no patch value to go back to
 		} else if t < nParams + nMaster {
@@ -1488,7 +1579,11 @@ final class AppModel: ObservableObject {
 				setMaster(i, value)
 			}
 		} else if let x = ControlCatalog.oscOwner(of: t), let prop = WHParamProperty(rawValue: b.prop), prop != .wave {
-			setOsc(x.owner, x.index, prop, engine.loadedOscValue(x.owner, index: x.index, property: prop))
+			if prop == .freq {
+				resetOscTiming(x.owner, x.index)
+			} else {
+				setOsc(x.owner, x.index, prop, engine.loadedOscValue(x.owner, index: x.index, property: prop))
+			}
 		} else {
 			let o = engine.loadedOrigin
 			switch b.target {
@@ -1517,6 +1612,9 @@ final class AppModel: ObservableObject {
 	/// is as much Amplitude as a full MIDI knob; Frequency and Pulse Width
 	/// as a parameter's
 	private func adjustOsc(_ owner: WHOscOwner, _ index: Int, _ prop: WHParamProperty, _ d: Double, apply: Bool = true) -> String {
+		if prop == .freq, engine.oscBeats(owner, index: index) > 0 {
+			return adjustOscBeats(owner, index, d, apply: apply)
+		}
 		let old = engine.oscValue(owner, index: index, property: prop)
 		let ci = oscControl(owner, index, prop)
 		var value: Double
@@ -1541,6 +1639,9 @@ final class AppModel: ObservableObject {
 	}
 
 	private func adjustParam(_ i: Int, _ prop: WHParamProperty, _ d: Double, apply: Bool = true) -> String {
+		if prop == .freq, engine.oscBeats(.param, index: i) > 0 {
+			return adjustOscBeats(.param, i, d, apply: apply)
+		}
 		let old = engine.paramValue(i, property: prop)
 		var value = old
 		let ci: WHControlInfo
@@ -1577,6 +1678,8 @@ final class AppModel: ObservableObject {
 	/// a playlist patch detaches the document from its file, so Save asks
 	/// where; the title shows the patch's name, not "Untitled" (Mac port).
 	var playedName: String?
+	/// a Key Map swipe over a locked oscillator's Frequency: what's left of a step (adjustOscBeats)
+	private var beatsTravel: (key: String, steps: Double) = ("", 0)
 	var authorCache: [String: (date: Date?, author: String)] = [:]
 	/// where each playlist entry was found (nil: missing), and the authors
 	/// already checked against their files' dates, for the Playlist's rows,
@@ -2004,6 +2107,50 @@ enum Session {
 				model.playPatch(index)
 			}
 		}
+	}
+}
+
+/// The length of an oscillator locked to the beat (AppModel.toggleOscBeat;
+/// the user's request, 2026-12-28), in beats, a bar being 4
+enum OscBeats {
+	/// what the arrow keys and swipes step through: 1/4 beat to 32 bars
+	static let lengths: [Double] = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128]
+
+	/// "¼ beat", "1 beat", "3 beats", "1 bar", "2 bars"
+	static func text(_ b: Double) -> String {
+		switch b {
+		case 0.25: return "¼ beat"
+		case 0.5: return "½ beat"
+		case 0.75: return "¾ beat"
+		default:
+			let bars = b >= 4 && b.truncatingRemainder(dividingBy: 4) == 0
+			let n = bars ? b / 4 : b
+			return ModRowSetting.lengthText(n) + (bars ? " bar" : " beat") + (n > 1 ? "s" : "")
+		}
+	}
+
+	/// as typed: "2 bars", "1/3 beat", "¼", "bar"; a number alone is beats
+	static func parse(_ typed: String) -> Double? {
+		let t = typed.lowercased().filter { $0 != " " }
+		let digits = t.prefix { !$0.isLetter }, unit = t.dropFirst(digits.count)
+		guard !t.isEmpty, unit.isEmpty || "bars".hasPrefix(unit) || "beats".hasPrefix(unit) else { return nil }
+		let quarters: [Substring: Double] = ["": 1, "¼": 0.25, "½": 0.5, "¾": 0.75]
+		guard let n = quarters[digits] ?? Double(digits) ?? NumberField.fraction(String(digits)), n > 0, n.isFinite else { return nil }
+		return clamped(unit.hasPrefix("ba") ? n * 4 : n)
+	}
+
+	static func clamped(_ b: Double) -> Double { min(max(b, 1.0 / 16), 512) }
+
+	/// the next length up (+1) or down (-1)
+	static func step(_ b: Double, _ direction: Int) -> Double {
+		(direction > 0 ? lengths.first { $0 > b + 1e-9 } : lengths.last { $0 < b - 1e-9 }) ?? b
+	}
+
+	/// the frequency (Hz) with this length at the Tempo, and the length nearest a frequency
+	static func frequency(_ b: Double) -> Double { WHBeatClock.shared.tempo / 60 / b }
+	static func nearest(toFrequency f: Double) -> Double {
+		let b = WHBeatClock.shared.tempo / 60 / abs(f)
+		return lengths.min { abs(log2($0 / b)) < abs(log2($1 / b)) } ?? 4
 	}
 }
 

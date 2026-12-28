@@ -315,6 +315,12 @@ typedef struct {
 // keeps running but moves nothing, its settings kept; saved in the patch
 - (BOOL)oscOff:(WHOscOwner)owner index:(NSInteger)index;
 - (void)setOscOff:(BOOL)off owner:(WHOscOwner)owner index:(NSInteger)index;
+// an oscillator locked to the beat (2026-12-28; Patch::GetOscBeats): beats a
+// cycle, 0 if it isn't. Setting takes the frequency too, what it runs at
+// unlocked; setting a frequency by itself (above) unlocks it
+- (double)oscBeats:(WHOscOwner)owner index:(NSInteger)index;
+- (double)loadedOscBeats:(WHOscOwner)owner index:(NSInteger)index;
+- (void)setOscBeats:(double)beats frequency:(double)frequency owner:(WHOscOwner)owner index:(NSInteger)index;
 @property (nonatomic) CGPoint origin;	// normalized; setting it moves the origin without damping
 // The origin as the render thread last drew it: where Drag or Random have
 // moved it, which `origin` (the document's) doesn't follow.

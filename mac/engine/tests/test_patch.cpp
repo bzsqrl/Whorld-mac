@@ -665,3 +665,80 @@ TEST(OscillatorsOffAreWrittenOnlyWhenOff) {
 	CHECK(ReadFromString(q, "WHORLD4\nOscOff\tNoSuchOsc\tZoomOsc\n"));
 	CHECK(q.IsOscOff(Patch::OSC_Master, Patch::MASTER_Zoom));
 }
+
+// Mac addition (2026-12-28): oscillators locked to the beat are saved as
+// one OscBeats line, only when one is; the rest of the file is unchanged
+TEST(OscillatorBeatsAreWrittenOnlyWhenLocked) {
+	Patch	p;
+	p.SetDefaults();
+	std::string	plain = WriteToString(p);
+	p.SetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor, 4);
+	p.SetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom, 0.25);
+	p.SetOscBeats(Patch::OSC_Hue, 0, 128);
+	p.SetOscBeats(Patch::OSC_Global, Patch::PARAM_LineWidth, 1.0 / 3);
+	p.SetOscBeats(Patch::OSC_Global, Patch::PARAM_RingGrowth, 4);	// not a global: ignored
+	std::string	text = WriteToString(p);
+	CHECK(text.find("OscBeats\tStarFactor\t4\tZoomOsc\t0.25\tHueOsc\t128\tLineWidthGlobalOsc\t0.333333333\r\n") != std::string::npos);
+	CHECK_EQ(text.substr(0, plain.size()), plain);	// the line is added at the end
+	Patch	q;
+	CHECK(ReadFromString(q, text));
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor), 4.0);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom), 0.25);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Hue, 0), 128.0);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Param, Patch::PARAM_LineWidth), 0.0);
+	CHECK_EQ(WriteToString(q), text);	// stable
+	// setting a frequency unlocks it; the other columns don't
+	q.SetOscProp(Patch::OSC_Hue, 0, Patch::PARAM_PROP_Amp, 30);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Hue, 0), 128.0);
+	q.SetOscProp(Patch::OSC_Hue, 0, Patch::PARAM_PROP_Freq, 1);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Hue, 0), 0.0);
+	WhorldBase::VARIANT_PROP	v;
+	v.dblVal = 1;
+	q.SetParamRC(Patch::PARAM_StarFactor, Patch::PARAM_PROP_Freq, v);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor), 0.0);
+	CHECK(ReadFromString(q, plain));	// none without the line
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom), 0.0);
+	// unknown tags and bad numbers are skipped
+	CHECK(ReadFromString(q, "WHORLD4\nOscBeats\tNoSuchOsc\t4\tZoomOsc\t2\tSpeedOsc\t-1\tHueOsc\tx\n"));
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom), 2.0);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Master, Patch::MASTER_Speed), 0.0);
+	CHECK_EQ(q.GetOscBeats(Patch::OSC_Hue, 0), 0.0);
+	// Geometry mode takes a lock with the oscillator, and one that's gone
+	Patch	next;
+	next.SetDefaults();
+	next.SetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor, 2);
+	next.SetOscBeats(Patch::OSC_Param, Patch::PARAM_Lightness, 2);	// color: not taken
+	Patch	merged;
+	merged.SetDefaults();
+	merged.SetOscBeats(Patch::OSC_Param, Patch::PARAM_PolySides, 8);
+	merged.MergeGeometry(next);
+	CHECK_EQ(merged.GetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor), 2.0);
+	CHECK_EQ(merged.GetOscBeats(Patch::OSC_Param, Patch::PARAM_Lightness), 0.0);
+	CHECK_EQ(merged.GetOscBeats(Patch::OSC_Param, Patch::PARAM_PolySides), 0.0);
+}
+
+// Mac addition (2026-12-28): saving puts the locked oscillators' frequencies
+// at the Tempo, for Windows Whorld; the others keep theirs
+TEST(SavingPutsLockedFrequenciesAtTheTempo) {
+	Patch	p;
+	p.SetDefaults();
+	p.m_aParam.row[Patch::PARAM_StarFactor].fFreq = 0.5;
+	p.m_aParam.row[Patch::PARAM_LineWidth].fFreq = 0.7;	// not locked
+	p.SetOscProp(Patch::OSC_Master, Patch::MASTER_Speed, Patch::PARAM_PROP_Freq, 0.9);	// nor this
+	p.SetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor, 4);
+	p.SetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom, 2);
+	p.SetOscBeats(Patch::OSC_Hue, 0, 1);
+	p.SetOscBeats(Patch::OSC_Global, Patch::PARAM_LineWidth, 8);
+	Patch	none = p;
+	none.SetOscBeatsTempo(0);	// no tempo: as they were
+	CHECK_EQ(WriteToString(none), WriteToString(p));
+	p.SetOscBeatsTempo(140);
+	CHECK_NEAR(p.m_aParam.row[Patch::PARAM_StarFactor].fFreq, 140.0 / 60 / 4, 1e-12);
+	CHECK_NEAR(p.GetOscProp(Patch::OSC_Master, Patch::MASTER_Zoom, Patch::PARAM_PROP_Freq), 140.0 / 60 / 2, 1e-12);
+	CHECK_NEAR(p.GetOscProp(Patch::OSC_Hue, 0, Patch::PARAM_PROP_Freq), 140.0 / 60, 1e-12);
+	CHECK_NEAR(p.GetOscProp(Patch::OSC_Global, Patch::PARAM_LineWidth, Patch::PARAM_PROP_Freq), 140.0 / 60 / 8, 1e-12);
+	CHECK_EQ(p.m_aParam.row[Patch::PARAM_LineWidth].fFreq, 0.7);
+	CHECK_EQ(p.GetOscProp(Patch::OSC_Master, Patch::MASTER_Speed, Patch::PARAM_PROP_Freq), 0.9);
+	CHECK_EQ(p.GetOscBeats(Patch::OSC_Param, Patch::PARAM_StarFactor), 4.0);	// still locked
+	CHECK_EQ(p.GetOscBeats(Patch::OSC_Hue, 0), 1.0);
+}

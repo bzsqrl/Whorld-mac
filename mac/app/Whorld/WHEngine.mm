@@ -1012,8 +1012,10 @@ public:
 		std::lock_guard<std::mutex>	lock(_mutex);
 		_doc.m_main.dptOrigin = _liveOrigin;
 	}
+	whorld::Patch	doc = _doc;
+	doc.SetOscBeatsTempo([WHBeatClock shared].tempo);	// for Windows Whorld, which has no beat (2026-12-28)
 	std::string	sErr;
-	if (!_doc.Write(path.fileSystemRepresentation, &sErr)) {
+	if (!doc.Write(path.fileSystemRepresentation, &sErr)) {
 		if (error) {
 			*error = [NSError errorWithDomain:@"Whorld" code:2 userInfo:@{
 				NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Can't save \"%@\".", path.lastPathComponent],
@@ -1021,6 +1023,7 @@ public:
 		}
 		return NO;
 	}
+	_doc = doc;
 	_patchPath = [path copy];
 	_modified = NO;
 	_loaded = _doc;	// saved: the new reset point
@@ -1113,6 +1116,27 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	int	nOwner = (int)owner, i = (int)index;
 	bool	b = off;
 	[self pushJob:[pEngine, nOwner, i, b] { pEngine->OnSetOscOff(nOwner, i, b); }];
+}
+
+- (double)oscBeats:(WHOscOwner)owner index:(NSInteger)index { return _doc.GetOscBeats((int)owner, (int)index); }
+- (double)loadedOscBeats:(WHOscOwner)owner index:(NSInteger)index { return _loaded.GetOscBeats((int)owner, (int)index); }
+
+- (void)setOscBeats:(double)beats frequency:(double)frequency owner:(WHOscOwner)owner index:(NSInteger)index
+{
+	if (!whorld::Patch::IsValidOscOff((int)owner, (int)index))
+		return;
+	if (owner == WHOscOwnerParam) {
+		WhorldBase::VARIANT_PROP	v;
+		v.dblVal = frequency;
+		_doc.SetParamRC((int)index, WhorldBase::PARAM_PROP_Freq, v);
+	} else {
+		_doc.SetOscProp((int)owner, (int)index, WhorldBase::PARAM_PROP_Freq, frequency);
+	}
+	_doc.SetOscBeats((int)owner, (int)index, beats);	// after: a frequency unlocks it
+	_modified = YES;
+	whorld::WhorldEngine	*pEngine = _engine.get();
+	int	nOwner = (int)owner, i = (int)index;
+	[self pushJob:[pEngine, nOwner, i, beats, frequency] { pEngine->OnSetOscBeats(nOwner, i, beats, frequency); }];
 }
 
 - (void)setMasterValue:(double)value prop:(NSInteger)iProp

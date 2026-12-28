@@ -173,6 +173,9 @@ public:
 	// running, its output unused; nOwner OSC_Param for a parameter's own
 	void	OnSetOscOff(int nOwner, int iIndex, bool bOff) { SetOscOff(nOwner, iIndex, bOff); }
 	bool	GetOscOff(int nOwner, int iIndex) const { return IsOscOff(nOwner, iIndex); }
+	// Mac addition: an oscillator locked to the beat (Patch::GetOscBeats)
+	// from the next frame, or with 0 beats back at fFreq, from where it is
+	void	OnSetOscBeats(int nOwner, int iIndex, double fBeats, double fFreq);
 	// Mac addition: lines are never drawn thinner than 1 pixel (the user's
 	// request, 2026-11-24); off draws them as Windows does, for the tests
 	// that compare with its images
@@ -345,6 +348,23 @@ protected:
 	bool	m_bLineWidthFloor = true;	// Mac: lines at least 1 pixel wide (SetLineWidthFloor)
 	bool	m_abOscLocked[PARAM_COUNT];	// the oscillator is locked to the beat (LockOscillators)
 	bool	m_abXOscLocked[MappingBase::OSC_TARGETS] = {};	// Mac: an extra oscillator is (AdvanceExtraOscillators)
+	// Oscillators the patch locks to the beat (Mac, 2026-12-28:
+	// Patch::GetOscBeats): the beat as of this frame, going on at the last
+	// Tempo while none is known; a Tempo of 0: never known
+	double	m_fSyncBeatPos = 0;
+	double	m_fSyncTempo = 0;
+	bool	m_bLockFresh = false;	// this frame is a new patch's first (m_bFlushHistory, for all of the frame)
+	struct BeatLock {
+		bool	bOn = false;
+		double	fBeats = 0;		// what it's locked to
+		double	fTop = 0;
+		double	fCycle = 0;		// the beat's place in the cycle last frame
+		double	fOffset = 0;	// cycles added to it, easing to 0
+		double	fRate = 0;		// and how much of that goes in a beat
+	};
+	BeatLock	m_aBeatLock[PARAM_COUNT];
+	BeatLock	m_aXBeatLock[MappingBase::OSC_TARGETS];
+	bool	LockToBeat(BeatLock& lock, const Oscillator& osc, double fBeats, int iWave, double& fFreq, double& fCycle);
 	double	m_aXOscAmpMod[MappingBase::OSC_TARGETS] = {};	// Mac: their Amplitude offsets, in amplitude units (ComputeModulation)
 
 // Helpers

@@ -93,6 +93,7 @@ void Patch::SetDefaults()
 	std::fill(std::begin(m_aGlobalOsc), std::end(m_aGlobalOsc), m_oscDefault);
 	m_oscHue = m_oscDefault;
 	std::fill(std::begin(m_abParamOscOff), std::end(m_abParamOscOff), false);
+	std::fill(std::begin(m_afParamOscBeats), std::end(m_afParamOscBeats), 0.0);
 }
 
 // Mac addition: oscillators for the master properties, globals and Hue
@@ -128,6 +129,43 @@ void Patch::SetOscOff(int nOwner, int iIndex, bool bOff)
 		m_abParamOscOff[iIndex] = bOff;
 	else
 		GetOscRow(nOwner, iIndex).bOff = bOff;
+}
+
+double Patch::GetOscBeats(int nOwner, int iIndex) const
+{
+	if (!IsValidOscOff(nOwner, iIndex))
+		return 0;
+	return nOwner == OSC_Param ? m_afParamOscBeats[iIndex] : GetOscRow(nOwner, iIndex).fBeats;
+}
+
+void Patch::SetOscBeats(int nOwner, int iIndex, double fBeats)
+{
+	if (!IsValidOscOff(nOwner, iIndex))
+		return;
+	if (!(fBeats > 0 && fBeats <= kMaxOscBeats))
+		fBeats = 0;
+	if (nOwner == OSC_Param)
+		m_afParamOscBeats[iIndex] = fBeats;
+	else
+		GetOscRow(nOwner, iIndex).fBeats = fBeats;
+}
+
+void Patch::SetOscBeatsTempo(double fTempo)
+{
+	if (!(fTempo > 0))
+		return;
+	for (int nOwner : {OSC_Param, OSC_Master, OSC_Hue, OSC_Global}) {
+		for (int i = 0; IsValidOscOff(nOwner, i) || i < PARAM_COUNT; i++) {	// (not every parameter has a global)
+			double	fBeats = GetOscBeats(nOwner, i);	// 0 where there's none
+			if (fBeats > 0)	// not through SetOscProp, which would unlock it
+				(nOwner == OSC_Param ? m_aParam.row[i].fFreq : GetOscRow(nOwner, i).fFreq) = fTempo / 60 / fBeats;
+		}
+	}
+}
+
+double Patch::WaveTop(int iWave)
+{
+	return iWave == WAVEFORM_TRIANGLE || iWave == WAVEFORM_SINE ? 0.25 : 0;	// these start halfway up
 }
 
 // as Mapping's targets (MappingBase::GetTargetTag): "RingGrowth" for a
@@ -185,7 +223,7 @@ void Patch::SetOscProp(int nOwner, int iIndex, int iProp, double fVal)
 	switch (iProp) {
 	case PARAM_PROP_Wave: row.iWave = static_cast<int>(fVal); break;
 	case PARAM_PROP_Amp: row.fAmp = fVal; break;
-	case PARAM_PROP_Freq: row.fFreq = fVal; break;
+	case PARAM_PROP_Freq: row.fFreq = fVal; row.fBeats = 0; break;	// unlocked from the beat
 	case PARAM_PROP_PW: row.fPW = fVal; break;
 	default: assert(0); break;
 	}
@@ -317,6 +355,7 @@ void Patch::MergeGeometry(const Patch& src, const GeometryMask& mask)
 				row = from;
 				row.fGlobal = fGlobal;
 				m_abParamOscOff[iParam] = src.m_abParamOscOff[iParam];	// Mac: with its oscillator
+				m_afParamOscBeats[iParam] = src.m_afParamOscBeats[iParam];
 			} else {
 				row.fVal = from.fVal;	// the value alone, the oscillator kept
 			}
@@ -375,6 +414,8 @@ void Patch::SetParamRC(int iParam, int iProp, const VARIANT_PROP& prop)
 	case PARAM_PROP_##name: row.prefix##name = prop.variant; break;
 	#include "whorld/WhorldDef.h"	// generate cases for each property type
 	}
+	if (iProp == PARAM_PROP_Freq)	// Mac addition: unlocked from the beat
+		m_afParamOscBeats[iParam] = 0;
 }
 
 // ported from Patch.cpp CPatch::GetMainProp
@@ -434,6 +475,7 @@ std::string Patch::MainToString(int iProp, const VARIANT_PROP& prop)
 
 const char* const Patch::kAuthorTag = "Author";
 const char* const Patch::kOscOffTag = "OscOff";
+const char* const Patch::kOscBeatsTag = "OscBeats";
 const char* const Patch::kOriginBeatsTag = "OriginBeats";
 
 double Patch::OriginBeatsFromTempo(double fTempo)
@@ -498,6 +540,17 @@ bool Patch::ParseLine(std::string sLine)
 		while (in >> sTag) {
 			if (FindOscOffTag(sTag, nOwner, iIndex))
 				SetOscOff(nOwner, iIndex, true);
+		}
+		return true;
+	}
+	if (sName == kOscBeatsTag) {	// Mac addition: those locked to the beat, tag and beats
+		std::istringstream	in(sArg);
+		std::string	sTag, sBeats;
+		int	nOwner, iIndex;
+		while (in >> sTag >> sBeats) {
+			double	f = 0;
+			if (FindOscOffTag(sTag, nOwner, iIndex) && std::sscanf(sBeats.c_str(), "%lf", &f) == 1)
+				SetOscBeats(nOwner, iIndex, f);
 		}
 		return true;
 	}
@@ -595,6 +648,24 @@ bool Patch::Write(std::ostream& out) const
 		if (MapParamToGlobal(i) >= 0 && m_aGlobalOsc[i].bOff) sOff += '\t' + OscOffTag(OSC_Global, i);
 	if (!sOff.empty())
 		out << kOscOffTag << sOff << kNewline;
+	// OscBeats, likewise: the oscillators locked to the beat, in the same order
+	std::string	sBeats;
+	auto	AddBeats = [&](int nOwner, int iIndex) {
+		if (double f = GetOscBeats(nOwner, iIndex)) {
+			char	sz[32];
+			std::snprintf(sz, sizeof(sz), "\t%.9g", f);	// 1/3 beat stays on the beat
+			sBeats += '\t' + OscOffTag(nOwner, iIndex) + sz;
+		}
+	};
+	for (int i = 0; i < PARAM_COUNT; i++)
+		AddBeats(OSC_Param, i);
+	for (int i = 0; i < MASTER_COUNT; i++)
+		AddBeats(OSC_Master, i);
+	AddBeats(OSC_Hue, 0);
+	for (int i = 0; i < PARAM_COUNT; i++)
+		AddBeats(OSC_Global, i);	// 0 where there's none
+	if (!sBeats.empty())
+		out << kOscBeatsTag << sBeats << kNewline;
 	// OriginBeats, a Mac addition like Author: written only when set
 	if (m_fOriginBeats >= 0) {
 		char	sz[32];

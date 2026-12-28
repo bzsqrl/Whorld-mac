@@ -17,7 +17,7 @@ Code session. Read `CLAUDE.md` first (the rules), then this, then the parts of
 `PORT_PLAN.md` you need (the plan, with every phase's status and what was
 checked). Update the "Where things stand" section when you stop again.
 
-## Where things stand (2026-12-27)
+## Where things stand (2026-12-28)
 
 - **Shortcuts round 1 (22 and 23 December), committed.** A
   plain key over the picture does what it does with Command: `\` Reset to
@@ -51,6 +51,21 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Oscillators on the beat from the panels** (28 December, the user's idea,
+  who tried it and said it works): a double-click on a Frequency box locks its oscillator
+  to the beat, the top of its swing on the one; the box then shows a length.
+  - In the patch: `Patch::GetOscBeats`, an "OscBeats" line of tags and beats
+    (as OscOff's), only when one is locked. Setting a frequency by any route
+    unlocks it (`SetParamRC`, `SetOscProp`, `OnSetFrequency`), so set the
+    beats after it. A frequency at the same speed is kept for Windows, and
+    saving puts it at the Tempo then (`Patch::SetOscBeatsTempo`).
+  - The engine does the locking itself (`WhorldEngine::LockToBeat`) from the
+    beat in `ModOutput`, so exports have it too and Tempo Modulation doesn't
+    matter; a row's lock (`aOscFreq`) wins.
+  - The app: `OscBeats`, `AppModel.toggleOscBeat` and `setOscTiming`,
+    `FrequencyBox` in `Panels.swift`.
+  - Checked in an isolated copy at 120 BPM on Whorld's own clock. Not
+    checked: an audio-reactive export, real MIDI or OSC, Link.
 - **Bend** (27 December, the user's idea): Pitch Bend for
   any Key Map control. Its key held, a swipe with Control, or ← → held (a
   fifth of the range), pushes the control away; let go and it springs back

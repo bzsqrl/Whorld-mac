@@ -490,20 +490,85 @@ void WhorldEngine::UpdateModulation()
 // frequency from the current phase, so nothing jumps.
 void WhorldEngine::LockOscillators()
 {
+	// the beat, for the oscillators the patch locks (LockToBeat)
+	m_bLockFresh = m_bFlushHistory;
+	if (m_mod.bBeat && m_mod.fTempo > 0) {
+		m_fSyncBeatPos = m_mod.fBeatPos;
+		m_fSyncTempo = m_mod.fTempo;
+	} else if (m_nFrameRate > 0)	// none: on at the last tempo
+		m_fSyncBeatPos += m_fSyncTempo / 60 / m_nFrameRate;
 	for (int iParam = 0; iParam < PARAM_COUNT; iParam++) {
 		Oscillator&	osc = m_aOsc[iParam];
 		double	fFreq = m_mod.aOscFreq[iParam];
+		double	fCycle = m_mod.aOscCycle[iParam];
+		if (fFreq > 0)	// a Modulation row's lock wins
+			m_aBeatLock[iParam].bOn = false;
+		else
+			LockToBeat(m_aBeatLock[iParam], osc, m_afParamOscBeats[iParam], m_aParam.row[iParam].iWave, fFreq, fCycle);
 		if (fFreq > 0 && m_nFrameRate > 0) {
 			osc.SetTimerFreq(m_nFrameRate);
 			osc.SetFreqSync(fFreq);
 			double	fPerTick = fFreq / m_nFrameRate;	// cycles a tick
-			osc.SetClock(m_mod.aOscCycle[iParam] / fPerTick - 1);
+			osc.SetClock(fCycle / fPerTick - 1);
 			m_abOscLocked[iParam] = true;
 		} else if (m_abOscLocked[iParam]) {
 			osc.SetFreq(m_aParam.row[iParam].fFreq);	// keeps the phase
 			m_abOscLocked[iParam] = false;
 		}
 	}
+}
+
+// Mac addition (the user's request, 2026-12-28): where an oscillator the
+// patch locks to the beat is as this frame ends (fCycle, 1 to 2) and its
+// frequency: one cycle every fBeats beats, its waveform's top on the one.
+// Just locked, or its length or waveform changed, it goes there from where
+// it is over a beat, the shorter way round, as when the beat's position
+// jumps (Modulator::GlidePosition); a patch just loaded starts there.
+// False (fFreq untouched) if it isn't locked, or no beat has been known.
+bool WhorldEngine::LockToBeat(BeatLock& lock, const Oscillator& osc, double fBeats, int iWave, double& fFreq, double& fCycle)
+{
+	if (!(fBeats > 0 && m_fSyncTempo > 0 && m_nFrameRate > 0)) {
+		lock.bOn = false;
+		return false;
+	}
+	const double	kJump = 0.25;	// beats: a bigger jump glides
+	double	fAdvance = m_fSyncTempo / 60 / m_nFrameRate;	// beats a frame
+	double	fStep = fAdvance / fBeats;	// and cycles
+	double	fTop = WaveTop(iWave);
+	double	fAt = m_fSyncBeatPos / fBeats + fTop;
+	if (m_bLockFresh) {	// a new patch
+		lock.fOffset = 0;
+	} else {
+		bool	bNew = !lock.bOn || lock.fBeats != fBeats || lock.fTop != fTop;
+		double	fJump = (bNew ? osc.GetPhase() : lock.fCycle) + fStep - fAt;	// where it would be, less where the beat is
+		fJump -= std::round(fJump);
+		if (bNew || std::fabs(fJump) * fBeats > kJump) {
+			lock.fOffset = bNew ? fJump : lock.fOffset + fJump;
+			lock.fOffset -= std::round(lock.fOffset);
+			lock.fRate = std::fabs(lock.fOffset);	// all of it in a beat
+		}
+		double	fEase = std::min(lock.fRate * fAdvance, std::fabs(lock.fOffset));
+		lock.fOffset -= std::copysign(fEase, lock.fOffset);
+	}
+	lock.bOn = true;
+	lock.fBeats = fBeats;
+	lock.fTop = fTop;
+	lock.fCycle = fAt;
+	fAt += lock.fOffset;
+	fFreq = m_fSyncTempo / 60 / fBeats;
+	fCycle = fAt - std::floor(fAt) + 1;
+	return true;
+}
+
+void WhorldEngine::OnSetOscBeats(int nOwner, int iIndex, double fBeats, double fFreq)
+{
+	if (!IsValidOscOff(nOwner, iIndex))
+		return;
+	if (nOwner == OSC_Param)
+		OnSetFrequency(iIndex, fFreq);
+	else
+		OnSetOscProp(nOwner, iIndex, PARAM_PROP_Freq, fFreq);
+	SetOscBeats(nOwner, iIndex, fBeats);	// after: setting the frequency unlocks it
 }
 
 // ported from WhorldDraw.cpp CWhorldDraw::RemoveAllRings
@@ -1540,6 +1605,7 @@ void WhorldEngine::OnSetAmplitude(int iParam, double fAmp)
 void WhorldEngine::OnSetFrequency(int iParam, double fFreq)
 {
 	GetParamRow(iParam).fFreq = fFreq;
+	m_afParamOscBeats[iParam] = 0;	// Mac: unlocked from the beat
 	m_aOsc[iParam].SetFreq(fFreq);
 }
 
@@ -1716,10 +1782,15 @@ void WhorldEngine::AdvanceExtraOscillators()
 	auto	Advance = [this](Oscillator& osc, const OSC_ROW& row, int nOwner, int iIndex) {
 		int	iLock = MappingBase::FindOscTarget(nOwner, iIndex) - MappingBase::TARGET_OSC_FIRST;
 		double	fLockFreq = iLock >= 0 ? m_mod.aXOscFreq[iLock] : 0;
+		double	fLockCycle = iLock >= 0 ? m_mod.aXOscCycle[iLock] : 0;
+		if (fLockFreq > 0)	// a row's lock wins over the patch's
+			m_aXBeatLock[iLock].bOn = false;
+		else if (iLock >= 0)
+			LockToBeat(m_aXBeatLock[iLock], osc, row.fBeats, row.iWave, fLockFreq, fLockCycle);
 		osc.SetTimerFreq(std::max(m_nFrameRate, uint32_t(1)));
 		if (fLockFreq > 0 && m_nFrameRate > 0) {
 			osc.SetFreqSync(fLockFreq);
-			osc.SetClock(m_mod.aXOscCycle[iLock] / (fLockFreq / m_nFrameRate) - 1);
+			osc.SetClock(fLockCycle / (fLockFreq / m_nFrameRate) - 1);
 			m_abXOscLocked[iLock] = true;
 		} else {
 			if (iLock >= 0 && m_abXOscLocked[iLock]) {

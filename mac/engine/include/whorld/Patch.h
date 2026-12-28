@@ -63,6 +63,7 @@ public:
 		double	fFreq;
 		double	fPW;
 		bool	bOff = false;	// switched off (see m_abParamOscOff); not part of IsDefault
+		double	fBeats = 0;		// locked to the beat (see m_afParamOscBeats); not part of IsDefault
 		bool	IsDefault() const { return !iWave && !fAmp && !fFreq && fPW == 0.5; }
 	};
 	enum {	// which control an extra oscillator belongs to
@@ -95,6 +96,27 @@ public:
 	static std::string	OscOffTag(int nOwner, int iIndex);
 	static bool	FindOscOffTag(const std::string& sTag, int& nOwner, int& iIndex);
 	static const char* const kOscOffTag;	// "OscOff"
+	// Mac addition (the user's request, 2026-12-28): an oscillator locked to
+	// the beat: one cycle every so many beats of the app's Tempo, the top of
+	// its swing on the one (WhorldEngine::LockToBeat), whether or not Tempo
+	// Modulation is on. 0: not locked, it runs at its frequency. Its
+	// frequency is kept at about the same speed, for where there's no beat
+	// and for Windows Whorld; setting the frequency (SetParamRC, SetOscProp)
+	// unlocks it. A parameter's in m_afParamOscBeats, the others' in
+	// OSC_ROW::fBeats. Saved as one "OscBeats" line of tags (as OscOff's)
+	// and beats, only when one is locked: Windows Whorld skips the line, and
+	// drops it if it saves the patch.
+	double		m_afParamOscBeats[PARAM_COUNT] = {};
+	static constexpr double	kMaxOscBeats = 1024;
+	double	GetOscBeats(int nOwner, int iIndex) const;
+	void	SetOscBeats(int nOwner, int iIndex, double fBeats);	// 0: unlocked
+	// the locked oscillators' frequencies at a tempo (BPM), as a patch is
+	// saved (the user's request, 2026-12-28): what Windows Whorld runs them at
+	void	SetOscBeatsTempo(double fTempo);
+	// where in its cycle a waveform is at the top of its swing, 0 to 1 (a
+	// ramp up: where it's just been; the random ones: where they change)
+	static double	WaveTop(int iWave);
+	static const char* const kOscBeatsTag;	// "OscBeats"
 	// Mac addition (the user's request, 2026-12-17: one Tempo for the
 	// app): Origin Random jumps every so many beats of the app's Tempo
 	// (0.25 to 16), instead of at the patch's own Tempo. -1 until set:

@@ -1328,3 +1328,103 @@ TEST(HueZoomAndOriginOffsets) {
 }
 
 int main() { return RunAllTests(); }
+
+// Mac addition (2026-12-28): oscillators the patch itself locks to the beat
+// (Patch::GetOscBeats), with no Modulation row
+TEST(PatchLocksOscillatorsToTheBeat) {
+	auto	eng = MakeEngine();
+	const double	kBeat = 2.0 / eng->GetFrameRate();	// beats a frame at 120 BPM
+	const int	LW = MB::PARAM_LineWidth;
+	Patch	p = StillPatch();
+	Patch::PARAM_ROW&	row = p.GetParamRow(LW);
+	row.fVal = 10;
+	row.fAmp = 2;
+	row.fFreq = 0.5;
+	row.iWave = Oscillator::SINE;
+	p.SetOscBeats(Patch::OSC_Param, LW, 4);
+	p.m_aMasterOsc[Patch::MASTER_Zoom] = {Oscillator::SQUARE, 0.2, 1, 0.5};
+	p.SetOscBeats(Patch::OSC_Master, Patch::MASTER_Zoom, 2);
+	double	fPos = 0;
+	ModOutput	mod;
+	mod.bBeat = true;
+	mod.fTempo = 120;
+	auto	At = [&](double f) {	// a frame that ends at beat f
+		fPos = f;
+		mod.fBeatPos = f;
+		eng->SetModulation(mod);
+		RunFrames(*eng, 1);
+	};
+	auto	Go = [&](int nFrames) {
+		for (int i = 0; i < nFrames; i++)
+			At(fPos + kBeat);
+	};
+	// no beat known: the patch's frequency
+	eng->OnSetPatch(p);
+	RunFrames(*eng, 3);
+	CHECK_NEAR(eng->GetOscillatorFreq(LW), 0.5, 1e-12);
+	// a patch loaded with the beat known starts on it: the top on the one
+	At(8 - kBeat);
+	eng->OnSetPatch(p);
+	At(8);
+	CHECK_NEAR(eng->GetParamValues().fLineWidth, 12, 1e-9);
+	CHECK_EQ(eng->GetExtraOscOutput(Patch::OSC_Master, Patch::MASTER_Zoom), 1.0);
+	Go(static_cast<int>(std::lround(2 / kBeat)));	// two beats on: the bottom
+	CHECK_NEAR(eng->GetParamValues().fLineWidth, 8, 1e-6);
+	At(fPos + 1e-6);
+	CHECK_EQ(eng->GetExtraOscOutput(Patch::OSC_Master, Patch::MASTER_Zoom), 1.0);	// its own cycle is 2 beats
+	CHECK_NEAR(eng->GetExtraOscFreq(Patch::OSC_Master, Patch::MASTER_Zoom), 1, 1e-12);
+	// the tempo changes: its frequency follows, and the place in the cycle
+	mod.fTempo = 60;
+	At(fPos + kBeat / 2);
+	CHECK_NEAR(eng->GetOscillatorFreq(LW), 0.25, 1e-12);
+	mod.fTempo = 120;
+	Go(5);
+	// a jump of the beat, a new length and a new waveform: it glides there,
+	// never jumping, and is on the beat a beat later
+	const double	fOneFrame = kBeat / 4;	// cycles, of 4 beats
+	auto	Glides = [&](double fJump, double fMostCycles, double fTop) {
+		double	fWas = eng->GetParamValues().fLineWidth;
+		fPos += fJump;
+		double	fMost = 0;
+		for (int i = 0; i < static_cast<int>(std::lround(1 / kBeat)) + 2; i++) {
+			Go(1);
+			double	f = eng->GetParamValues().fLineWidth;
+			fMost = std::max(fMost, std::fabs(f - fWas));
+			fWas = f;
+		}
+		CHECK(fMost < fMostCycles * 2 * 3.1416 * 2 + 1e-9);	// a sine's steepest
+		double	fBeats = eng->GetPatch().GetOscBeats(Patch::OSC_Param, LW);
+		CHECK_NEAR(fWas, 10 + 2 * std::sin((fPos / fBeats + fTop) * 2 * 3.14159265358979), 1e-6);
+	};
+	Glides(1.5, fOneFrame + 0.5 * kBeat, 0.25);
+	eng->OnSetOscBeats(Patch::OSC_Param, LW, 8, 0.25);
+	Glides(0, fOneFrame + 0.5 * kBeat, 0.25);
+	CHECK_NEAR(eng->GetOscillatorFreq(LW), 0.25, 1e-12);
+	// Random Phase: straight back on the beat
+	eng->OnRandomPhase();
+	Go(1);
+	CHECK_NEAR(eng->GetParamValues().fLineWidth, 10 + 2 * std::sin((fPos / 8 + 0.25) * 2 * 3.14159265358979), 1e-6);
+	// a Modulation row's lock wins while there is one
+	mod.aOscFreq[LW] = 3;
+	mod.aOscCycle[LW] = 1;
+	Go(1);
+	CHECK_NEAR(eng->GetOscillatorFreq(LW), 3, 1e-12);
+	CHECK_NEAR(eng->GetParamValues().fLineWidth, 10, 1e-9);
+	mod.aOscFreq[LW] = 0;
+	Glides(0, fOneFrame + 0.5 * kBeat, 0.25);
+	// the beat goes: on at the last tempo
+	eng->SetModulation(ModOutput());
+	RunFrames(*eng, 30);
+	fPos += 30 * kBeat;
+	CHECK_NEAR(eng->GetParamValues().fLineWidth, 10 + 2 * std::sin((fPos / 8 + 0.25) * 2 * 3.14159265358979), 1e-6);
+	// a frequency set (MIDI, OSC, a box) unlocks it, from where it is
+	double	fWas = eng->GetParamValues().fLineWidth;
+	eng->OnSetFrequency(LW, 0.1);
+	CHECK_EQ(eng->GetPatch().GetOscBeats(Patch::OSC_Param, LW), 0.0);
+	RunFrames(*eng, 1);
+	CHECK(std::fabs(eng->GetParamValues().fLineWidth - fWas) < 0.05);
+	CHECK_NEAR(eng->GetOscillatorFreq(LW), 0.1, 1e-12);
+	eng->OnSetOscProp(Patch::OSC_Master, Patch::MASTER_Zoom, Patch::PARAM_PROP_Freq, 0.3);
+	RunFrames(*eng, 1);
+	CHECK_NEAR(eng->GetExtraOscFreq(Patch::OSC_Master, Patch::MASTER_Zoom), 0.3, 1e-12);
+}
