@@ -1367,10 +1367,10 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_aaChanged = true;
 }
 
-+ (double)blackoutFadeSeconds
-{
-	return 1.0;
-}
+static std::atomic<double>	s_fBlackoutFade{1.0};	// the render thread reads it
+
++ (double)blackoutFadeSeconds { return s_fBlackoutFade; }
++ (void)setBlackoutFadeSeconds:(double)seconds { s_fBlackoutFade = std::max(seconds, 0.0); }
 
 - (BOOL)blackout
 {
@@ -1397,7 +1397,8 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	dt = std::min(dt, 0.25);
 	_blackLast = now;
 	_blackHasLast = true;
-	double	fStep = dt / WHEngine.blackoutFadeSeconds;
+	double	fFade = s_fBlackoutFade;
+	double	fStep = fFade > 0 ? dt / fFade : 1;
 	_blackLevel = bOn ? std::min(_blackLevel + fStep, 1.0) : std::max(_blackLevel - fStep, 0.0);
 }
 

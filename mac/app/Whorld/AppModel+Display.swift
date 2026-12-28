@@ -28,6 +28,14 @@ extension AppModel {
 	/// More than one display: Shift-Cmd-F has somewhere to go
 	var hasOtherDisplay: Bool { NSScreen.screens.count > 1 }
 
+	/// Their names for a menu, numbered where two are the same
+	static func displayNames(_ screens: [NSScreen]) -> [String] {
+		let names = screens.map(\.localizedName)
+		return names.enumerated().map { i, n in
+			names.filter { $0 == n }.count > 1 ? "\(n) (\(names[...i].filter { $0 == n }.count))" : n
+		}
+	}
+
 	/// The display after this one, wrapping around
 	static func display(after screen: NSScreen?) -> NSScreen? {
 		let all = displaysInOrder
@@ -66,17 +74,30 @@ extension AppModel {
 	/// window elsewhere stays in view with the swipe pad.
 	func fullScreenNextDisplay() {
 		KeyCheatSheet.shared.hide()
-		let target: NSScreen?
+		guard let screen = Self.display(after: isFullScreen ? FullScreenController.coveredScreen : outputScreen) else { return }
+		moveFullScreen(to: screen)
+	}
+
+	/// The Perform Bar's full-screen menu (the user's request, 2026-12-28):
+	/// full screen on this display. The output's own: as Enter Full Screen;
+	/// another: as fullScreenNextDisplay
+	func fullScreen(on screen: NSScreen) {
+		KeyCheatSheet.shared.hide()
 		if isFullScreen {
-			target = Self.display(after: FullScreenController.coveredScreen)
-			guard target != nil else { return }
+			if screen != FullScreenController.coveredScreen { moveFullScreen(to: screen) }
+		} else if screen == outputScreen {
+			toggleFullScreen()
+		} else {
+			moveFullScreen(to: screen)
+		}
+	}
+
+	private func moveFullScreen(to screen: NSScreen) {
+		if isFullScreen {
 			fullScreen.exit(engine: engine)	// and on again, there
 		} else {
-			target = Self.display(after: outputScreen)
-			guard target != nil else { return }
 			saveFullScreenOrigin()
 		}
-		guard let screen = target else { return }
 		if !layout.layout.detached {
 			layout.layout.detached = true
 			outputWindow.show(model: self, near: mainWindow?.frame)
@@ -102,7 +123,14 @@ extension AppModel {
 	/// them all in turn (Cmd-D docks it). Its remembered size where that
 	/// fits, centered. With one display, or full screen, nothing.
 	func detachNextDisplay() {
-		guard !isFullScreen, let screen = Self.display(after: outputScreen) else { return }
+		guard let screen = Self.display(after: outputScreen) else { return }
+		detach(to: screen)
+	}
+
+	/// The Perform Bar's Detach menu (the user's request, 2026-12-28): the
+	/// output in its own window on this display
+	func detach(to screen: NSScreen) {
+		guard !isFullScreen else { return }
 		KeyCheatSheet.shared.hide()	// its picture moves
 		if !layout.layout.detached {
 			layout.layout.detached = true

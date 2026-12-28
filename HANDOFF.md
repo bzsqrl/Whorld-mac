@@ -51,6 +51,19 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Right-clicks on six Perform Bar buttons** (28 December, the user's
+  choice from a review of the bar): `BarMenus` in
+  `ContentView.swift` (Syphon's size, displays for Detach and Full Screen,
+  Geometry mode's groups, Blackout's fade), and the readout puts its control
+  back (`AppModel.resetReadoutControl`, its own Undo step).
+  - New setting: `Image_fBlackoutFade`, seconds, 1 at first, 0 at once
+    (`WHEngine.blackoutFadeSeconds`; also Settings > Picture).
+    `GeometryChoice` holds Geometry mode's checklist for Settings and the menu.
+  - The rule: a right-click resets a simple control, as on sliders, and opens
+    related options on a button. The bar's other buttons have suggestions,
+    not built: the user chose these six first.
+  - Checked in an isolated copy with one display. Not checked: a second
+    display, full screen from the menu, the fade by eye.
 - **Single keys anywhere in Whorld** (28 December, the user's request,
   who tried it and said it works): Settings > Input > Single keys (`Input_bKeysAnywhere`, off
   at first). The Key Map's holds and actions, Space and ~ work over the

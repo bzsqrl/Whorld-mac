@@ -595,7 +595,8 @@ private struct StatsStripContent: View {
 			.buttonStyle(StripToggleStyle())
 			.fixedSize()
 			.layoutPriority(2)
-			.hoverTip("Full screen (View > Enter Full Screen, ⌘F; Esc returns). Option-click: full screen on another display (⇧⌘F).")
+			.overlay(SecondaryClickReset { BarMenus.fullScreen(model) })
+			.hoverTip("Full screen (View > Enter Full Screen, ⌘F; Esc returns). Option-click: full screen on another display (⇧⌘F). Right-click to choose the display.")
 			.barRank(9)
 			// no ⓘ: each item has its own tooltip, and Help describes the
 			// bar (the user's request, 2026-11-21)
@@ -893,6 +894,10 @@ final class StripFeed {
 			AppModel.shared.revealPlayingPatch()
 		}
 	}
+	/// a right-click on it: the control it names back to its saved value
+	func resetReadout() {
+		if readoutFresh, let readoutControl { AppModel.shared.resetReadoutControl(readoutControl) }
+	}
 	private var idleTip: String { Self.idleTip(name: patch.name, place: patchListed ? patch.place : "") }
 
 	/// `full`: the control's whole name, for the tooltip, where the readout
@@ -905,7 +910,7 @@ final class StripFeed {
 		// (StripTips makes the view again when it changes)
 		let name = (full ?? s).components(separatedBy: "  ").first ?? s
 		let tip = "Last control changed: \(name), with its value. In a panel or menu, by MIDI or OSC, or by swiping over the picture; modulation doesn't show."
-			+ (control == nil ? "" : " Click to show it in its panel.")
+			+ (control == nil ? "" : " Click to show it in its panel." + (control == .drawMode ? "" : " Right-click to put it back to its value in the patch as opened or last saved."))
 		readoutTip = tip
 		for w in views where w.view?.part == .readout && w.view?.toolTip != tip { w.view?.toolTip = tip }
 		readoutFull = (full ?? s).replacingOccurrences(of: "  ", with: " ")
@@ -1032,11 +1037,13 @@ extension View {
 /// request, 2026-12-17), sized as its chips; else on the bar's main row.
 struct BlackoutButton: View {
 	@EnvironmentObject private var model: AppModel
+	@AppStorage(Preferences.blackoutFadeKey) private var fade = 1.0	// its tip
 	var chip = false
 
 	var body: some View {
 		let _ = model.changes.main.n
 		let on = model.engine.blackout
+		let time = Preferences.blackoutFadeText(fade).lowercased()
 		Group {
 			if chip {
 				Button { model.setBlackout(!on) } label: {
@@ -1056,10 +1063,11 @@ struct BlackoutButton: View {
 			}
 		}
 		.fixedSize()
+		.overlay(SecondaryClickReset { BarMenus.blackout() })	// how long it fades
 		.accessibilityLabel("Blackout")
-		.hoverTip((on ? "Blackout: the picture is faded out. Click to fade it back (Image > Blackout, ⌘B)."
-			: "Blackout: fade the picture to black over a second (Image > Blackout, ⌘B).")
-			+ " Black on screen and in Syphon, not in exports; Whorld keeps running underneath, so the picture returns where it would have been.")
+		.hoverTip((on ? "Blackout: the picture is faded out. Click to bring it back (Image > Blackout, ⌘B)."
+			: "Blackout: click for the picture to go black, \(time) (Image > Blackout, ⌘B).")
+			+ " Black on screen and in Syphon, not in exports; Whorld keeps running underneath, so the picture returns where it would have been. Right-click to choose how long the fade takes.")
 	}
 }
 
@@ -1477,6 +1485,105 @@ private struct RecordButton: View {
 	}
 }
 
+/// A menu item that runs a closure
+final class BarMenuItem: NSMenuItem {
+	private let run: () -> Void
+	init(_ title: String, on: Bool = false, _ run: @escaping () -> Void) {
+		self.run = run
+		super.init(title: title, action: #selector(fire), keyEquivalent: "")
+		target = self
+		state = on ? .on : .off
+	}
+	required init(coder: NSCoder) { fatalError() }
+	@objc private func fire() { run() }
+}
+
+/// The Perform Bar's right-click menus (the user's request, 2026-12-28):
+/// a button's options, where a click is the button's switch or action
+@MainActor
+enum BarMenus {
+	private static func show(_ title: String, _ items: [NSMenuItem]) {
+		let menu = make(title, items)
+		menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+	}
+
+	private static func make(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+		let menu = NSMenu()
+		menu.autoenablesItems = false
+		let head = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+		head.isEnabled = false
+		menu.addItem(head)
+		items.forEach(menu.addItem)
+		return menu
+	}
+
+	/// the size Syphon sends, as View > Syphon's
+	static func syphonItems(_ m: AppModel) -> [NSMenuItem] {
+		let now = m.syphonSize
+		var items: [NSMenuItem] = [BarMenuItem("Match the Output", on: now == nil) { m.setSyphonSize(nil) }]
+		var custom = now != nil
+		for p in AppModel.syphonPresets {
+			let on = now.map { $0 == p } ?? false
+			if on { custom = false }
+			items.append(BarMenuItem("\(p.width) × \(p.height)", on: on) { m.setSyphonSize(p) })
+		}
+		let title = custom ? now.map { "Custom Size (\($0.width) × \($0.height))…" } : nil
+		items.append(BarMenuItem(title ?? "Custom Size…", on: custom) { m.askSyphonSize() })
+		return items
+	}
+	static func syphon(_ m: AppModel) { show("Syphon's Size", syphonItems(m)) }
+
+	/// the displays, for the picture's own window; the one it's on ticked
+	static func detachItems(_ m: AppModel) -> [NSMenuItem] {
+		let screens = AppModel.displaysInOrder, names = AppModel.displayNames(screens), detached = m.isDetached
+		var items: [NSMenuItem] = zip(screens, names).map { s, n in
+			BarMenuItem(n, on: detached && s == m.outputScreen) { m.detach(to: s) }
+		}
+		items += [.separator(), BarMenuItem("Attached, in the Whorld Window", on: !detached) { if m.isDetached { m.toggleDetach() } }]
+		if m.isFullScreen { items.forEach { $0.isEnabled = false } }	// it stays as it is, as in the View menu
+		return items
+	}
+	static func detach(_ m: AppModel) { show("Detach the Picture to", detachItems(m)) }
+
+	/// the displays to fill; the one full screen covers ticked
+	static func fullScreenItems(_ m: AppModel) -> [NSMenuItem] {
+		let screens = AppModel.displaysInOrder, names = AppModel.displayNames(screens), full = m.isFullScreen
+		var items: [NSMenuItem] = zip(screens, names).map { s, n in
+			BarMenuItem(n, on: full && s == FullScreenController.coveredScreen) { m.fullScreen(on: s) }
+		}
+		if full { items += [.separator(), BarMenuItem("Exit Full Screen") { m.exitFullScreen() }] }
+		return items
+	}
+	static func fullScreen(_ m: AppModel) { show("Full Screen on", fullScreenItems(m)) }
+
+	/// what Geometry mode takes from a patch, by group (a dash: part of it),
+	/// as Settings > Picture > Geometry mode, which has each control
+	static func geometryItems(_ m: AppModel, settings: @escaping () -> Void) -> [NSMenuItem] {
+		func item(_ title: String, _ tags: [String]) -> NSMenuItem {
+			let n = tags.filter(GeometryChoice.isOn).count
+			let i = BarMenuItem(title) { GeometryChoice.set(tags, n < tags.count, m) }
+			i.state = n == 0 ? .off : n == tags.count ? .on : .mixed
+			return i
+		}
+		var items = GeometryChoice.groups.map { g in item(g.title, g.items.map(\.tag)) }
+		items += [.separator(), item("Global Values", ["Globals"]), item("Oscillators with Their Controls", ["Oscillators"]), .separator()]
+		let restore = BarMenuItem("Restore Defaults") { GeometryChoice.restore(m) }
+		restore.isEnabled = !GeometryChoice.changed.isEmpty
+		return items + [restore, BarMenuItem("Choose in Settings…", settings)]
+	}
+	static func geometry(_ m: AppModel, settings: @escaping () -> Void) {
+		show("Geometry Mode Changes", geometryItems(m, settings: settings))
+	}
+
+	static func blackoutItems() -> [NSMenuItem] {
+		let now = Preferences.blackoutFade
+		return Preferences.blackoutFades.map { v in
+			BarMenuItem(Preferences.blackoutFadeText(v), on: v == now) { Preferences.setBlackoutFade(v) }
+		}
+	}
+	static func blackout() { show("Blackout Fades", blackoutItems()) }
+}
+
 /// The Tempo in the Perform Bar (the user's requests, 2026-12-17): its
 /// BPM, in the accent colour with Link or Beat Sync, plain in Manual (the
 /// user's choice, 2026-12-18); a click a tap (on the press, so taps land
@@ -1560,24 +1667,11 @@ private struct TapTempoButton: View {
 			.hoverTip("The Tempo, BPM, which everything timed in beats follows. In the accent colour with Link or Beat Sync, plain in Manual; the icon before it says which. Click it in time to tap it (Audio > Tap Tempo, ⇧⌘\\): the Tempo while Whorld keeps the beat, else Tap to Align. Right-click to type it, to choose where the beat comes from, to double or halve it, or to choose the Step of Tempo Up and Down and the Bend of Pitch Bend.")
 	}
 
-	/// A menu item that runs a closure
-	private final class Item: NSMenuItem {
-		private let run: () -> Void
-		init(_ title: String, on: Bool = false, _ run: @escaping () -> Void) {
-			self.run = run
-			super.init(title: title, action: #selector(fire), keyEquivalent: "")
-			target = self
-			state = on ? .on : .off
-		}
-		required init(coder: NSCoder) { fatalError() }
-		@objc private func fire() { run() }
-	}
-
 	/// the beat's three sources, the one chosen ticked
 	@MainActor private static func addSources(_ menu: NSMenu) {
 		let feed = TapTempoFeed.shared
 		for (s, title) in [(WHBeatSource.link, "Ableton Link"), (.sync, "Beat Sync"), (.manual, "Manual")] {
-			menu.addItem(Item(title, on: feed.source == s) { feed.setSource(s) })
+			menu.addItem(BarMenuItem(title, on: feed.source == s) { feed.setSource(s) })
 		}
 	}
 
@@ -1590,7 +1684,7 @@ private struct TapTempoButton: View {
 	@MainActor private static func showMenu(type: @escaping () -> Void) {
 		let feed = TapTempoFeed.shared
 		let menu = NSMenu()
-		menu.addItem(Item("Type Tempo…", type))
+		menu.addItem(BarMenuItem("Type Tempo…", type))
 		menu.addItem(.separator())
 		addSources(menu)
 		// twice or half (the user's request, 2026-12-23), dimmed where it
@@ -1600,7 +1694,7 @@ private struct TapTempoButton: View {
 		for (octave, sign) in [(1, "×2"), (-1, "÷2")] {
 			let can = feed.canScale(octave)
 			let t = WHBeatClock.shared.tempo * (octave > 0 ? 2 : 0.5)
-			let item = Item(sign + (can ? String(format: "  (%.1f BPM)", t) : "")) { feed.scale(octave) }
+			let item = BarMenuItem(sign + (can ? String(format: "  (%.1f BPM)", t) : "")) { feed.scale(octave) }
 			item.isEnabled = can
 			menu.addItem(item)
 		}
@@ -1610,7 +1704,7 @@ private struct TapTempoButton: View {
 		let steps = NSMenu()
 		let now = TapTempoFeed.step
 		for v in TapTempoFeed.steps {
-			steps.addItem(Item("\(v.formatted()) BPM", on: v == now) {
+			steps.addItem(BarMenuItem("\(v.formatted()) BPM", on: v == now) {
 				UserDefaults.standard.set(v, forKey: TapTempoFeed.stepKey)
 			})
 		}
@@ -1622,7 +1716,7 @@ private struct TapTempoButton: View {
 		let bends = NSMenu()
 		let bendNow = TapTempoFeed.bendPercent
 		for v in TapTempoFeed.bends {
-			bends.addItem(Item("\(v.formatted())%", on: v == bendNow) {
+			bends.addItem(BarMenuItem("\(v.formatted())%", on: v == bendNow) {
 				UserDefaults.standard.set(v, forKey: TapTempoFeed.bendKey)
 			})
 		}
@@ -1701,9 +1795,10 @@ private struct DetachButton: View {
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
+		.overlay(SecondaryClickReset { BarMenus.detach(model) })
 		.accessibilityLabel(on ? "Attach Picture" : "Detach Picture")	// not the symbol's name
-		.hoverTip(on ? "The picture is detached, in its own window. Click to put it back in the Whorld window (View > Detach, ⌘D); Option-click to move it to the next display (⇧⌘D)."
-			: "Detach the picture into a window of its own, to move to a projector or second display (View > Detach, ⌘D); Option-click to detach it onto another display (⇧⌘D)")
+		.hoverTip(on ? "The picture is detached, in its own window. Click to put it back in the Whorld window (View > Detach, ⌘D); Option-click to move it to the next display (⇧⌘D), or right-click to choose one."
+			: "Detach the picture into a window of its own, to move to a projector or second display (View > Detach, ⌘D); Option-click to detach it onto another display (⇧⌘D), or right-click to choose one.")
 	}
 }
 
@@ -1811,11 +1906,12 @@ private struct SyphonButton: View {
 		}
 		.buttonStyle(StripToggleStyle())
 		.fixedSize()
+		.overlay(SecondaryClickReset { BarMenus.syphon(model) })
 		.accessibilityLabel("Syphon")
 		.onHover { if $0 { receiving = model.engine.syphonHasClients } }
-		.hoverTip(!on ? "Syphon output is off. Click to turn it on (View > Syphon > Syphon Output, ⇧⌘Y; View > Syphon also sets its size)."
-			: receiving ? "Syphon output is on, and an app is receiving it. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y)."
-			: "Syphon output is on; no app is receiving it yet. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y).")
+		.hoverTip(!on ? "Syphon output is off. Click to turn it on (View > Syphon > Syphon Output, ⇧⌘Y). Right-click for its size."
+			: receiving ? "Syphon output is on, and an app is receiving it. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y); right-click for its size."
+			: "Syphon output is on; no app is receiving it yet. Click to turn it off (View > Syphon > Syphon Output, ⇧⌘Y); right-click for its size.")
 	}
 }
 
@@ -1827,6 +1923,7 @@ private struct SyphonButton: View {
 /// StripText on the tooltips)
 struct GeometryToggle: View {
 	@EnvironmentObject private var model: AppModel
+	@Environment(\.openSettings) private var openSettings
 	var chip = false
 
 	var body: some View {
@@ -1851,12 +1948,18 @@ struct GeometryToggle: View {
 				button.buttonStyle(StripToggleStyle())
 			}
 		}
+		.overlay(SecondaryClickReset {
+			BarMenus.geometry(model) {
+				Preferences.defaults.set(1, forKey: "Settings_nTab")	// Picture
+				openSettings()
+			}
+		})
 		.accessibilityLabel("Geometry Only")
 		.accessibilityValue(geometry ? "On" : "Off")
 		.fixedSize()
 		.hoverTip(geometry
-			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Playlist > Geometry Only, ⌘G)."
-			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings > Picture > Geometry mode chooses changes, by default its shape and motion. Saved with the playlist (Playlist > Geometry Only, ⌘G).")
+			? "Geometry mode: playing a patch changes only what Settings > Picture > Geometry mode chooses, by default its shape and motion, keeping colors, Hue, Master, Properties and Global values. Click for Full mode, where everything changes. Saved with the playlist (Playlist > Geometry Only, ⌘G). Right-click to choose what it changes."
+			: "Full mode: playing a patch changes everything. Click for Geometry mode, where only what Settings > Picture > Geometry mode chooses changes, by default its shape and motion. Saved with the playlist (Playlist > Geometry Only, ⌘G). Right-click to choose what it changes.")
 		.midiLearnable("GeometryMode")	// MIDI Learn mode
 	}
 }
@@ -2082,9 +2185,17 @@ struct StripText: NSViewRepresentable {
 		override func mouseExited(with event: NSEvent) { hover = false }
 
 		override func mouseDown(with event: NSEvent) {
+			if part == .readout, event.modifierFlags.contains(.control) {	// as a right-click
+				StripFeed.shared.resetReadout()
+				return
+			}
 			guard clickable else { return super.mouseDown(with: event) }
 			if part == .patch { side = side(at: event) }
 			pressed = true
+		}
+
+		override func rightMouseDown(with event: NSEvent) {
+			if part == .readout { StripFeed.shared.resetReadout() } else { super.rightMouseDown(with: event) }
 		}
 
 		override func mouseDragged(with event: NSEvent) {

@@ -198,6 +198,24 @@ enum Preferences {
 	/// tags (WHEngine setGeometryChangedTags:), so items added later get
 	/// their default
 	static let geometryKey = "Geometry_sChanged"
+	/// how long Blackout's fade takes, seconds; 0: at once (the user's
+	/// request, 2026-12-28; a second before)
+	static let blackoutFadeKey = "Image_fBlackoutFade"
+	static let blackoutFades: [Double] = [0, 0.25, 0.5, 1, 2, 4, 8]
+	static var blackoutFade: Double { min(max(defaults.object(forKey: blackoutFadeKey) as? Double ?? 1, 0), 60) }
+	static func setBlackoutFade(_ v: Double) {
+		defaults.set(v, forKey: blackoutFadeKey)
+		WHEngine.blackoutFadeSeconds = blackoutFade
+	}
+	static func blackoutFadeText(_ v: Double) -> String {
+		switch v {
+		case 0: "At once"
+		case 0.25: "Over ¼ second"
+		case 0.5: "Over ½ second"
+		case 1: "Over 1 second"
+		default: "Over \(v.formatted()) seconds"
+		}
+	}
 	static var geometryChangedTags: [String] {
 		register()
 		return (defaults.string(forKey: geometryKey) ?? "").split(separator: " ").map(String.init)
@@ -468,6 +486,7 @@ struct PreferencesView: View {
 	@AppStorage(Bend.outKey) private var bendOut = Bend.outDefault
 	@AppStorage(Bend.glideKey) private var bendGlide = Bend.glideDefault
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0
+	@AppStorage(Preferences.blackoutFadeKey) private var blackoutFade = 1.0
 
 	@AppStorage("Settings_nTab") private var tab = 0	// the tab last shown
 
@@ -632,6 +651,14 @@ struct PreferencesView: View {
 					InfoLabel("Clear on patch change", info: "Every patch starts on an empty screen, as if Clear were pressed as it plays, instead of the rings already there turning into the new patch.")
 				}
 				GeometryRow()
+				Picker(selection: Binding(get: { blackoutFade }, set: { Preferences.setBlackoutFade($0) })) {
+					ForEach(Preferences.blackoutFades, id: \.self) { Text(Preferences.blackoutFadeText($0)).tag($0) }
+					if !Preferences.blackoutFades.contains(blackoutFade) {	// set some other way
+						Text(Preferences.blackoutFadeText(blackoutFade)).tag(blackoutFade)
+					}
+				} label: {
+					InfoLabel("Blackout", info: "How long the picture takes to go black, and to come back (Image > Blackout, ⌘B, or the eye in the Perform Bar, whose right-click has this too). MIDI and OSC fade it the same way.")
+				}
 			} header: {
 				Text("Playing patches")
 			} footer: {
@@ -1111,14 +1138,10 @@ private struct GeometryRow: View {
 	}
 }
 
-/// Geometry mode's checklist (the user's request, 2026-12-09): what
-/// playing a patch in Geometry mode takes from it (whorld::Patch::
-/// GeometryMask), in groups that switch together. Speed, Tempo and
-/// Antialiasing aren't offered: they're always kept.
-private struct GeometrySection: View {
-	@EnvironmentObject private var model: AppModel
-	@AppStorage(Preferences.geometryKey) private var changed = ""
-
+/// What Geometry mode takes from a patch: the choices, for Settings and the
+/// Perform Bar's menu. Kept as the tags that differ from the default.
+@MainActor
+enum GeometryChoice {
 	struct Item {
 		let tag: String
 		let name: String
@@ -1154,30 +1177,45 @@ private struct GeometrySection: View {
 			+ [Item(tag: "LoopHue", name: "Loop Hue"), Item(tag: "InvertColor", name: "Invert Color")]),
 	]
 
-	private var changedTags: Set<String> {
-		Set(changed.split(separator: " ").map(String.init))
+	static var changed: Set<String> {
+		Set((Preferences.defaults.string(forKey: Preferences.geometryKey) ?? "").split(separator: " ").map(String.init))
 	}
 
-	private func isOn(_ tag: String) -> Bool {
-		WHEngine.geometryDefault(forTag: tag) != changedTags.contains(tag)
+	static func isOn(_ tag: String) -> Bool {
+		WHEngine.geometryDefault(forTag: tag) != changed.contains(tag)
 	}
 
-	private func set(_ tags: [String], _ on: Bool) {
-		var s = changedTags
+	static func set(_ tags: [String], _ on: Bool, _ model: AppModel) {
+		var s = changed
 		for t in tags {
 			if on == WHEngine.geometryDefault(forTag: t) { s.remove(t) } else { s.insert(t) }
 		}
-		changed = s.sorted().joined(separator: " ")
-		model.engine.setGeometryChangedTags(Array(s))
+		store(s, model)
 	}
 
+	static func restore(_ model: AppModel) { store([], model) }
+
+	private static func store(_ s: Set<String>, _ model: AppModel) {
+		Preferences.defaults.set(s.sorted().joined(separator: " "), forKey: Preferences.geometryKey)
+		model.engine.setGeometryChangedTags(Array(s))
+	}
+}
+
+/// Geometry mode's checklist (the user's request, 2026-12-09): what
+/// playing a patch in Geometry mode takes from it (whorld::Patch::
+/// GeometryMask), in groups that switch together. Speed, Tempo and
+/// Antialiasing aren't offered: they're always kept.
+private struct GeometrySection: View {
+	@EnvironmentObject private var model: AppModel
+	@AppStorage(Preferences.geometryKey) private var changed = ""
+
 	private func binding(_ tag: String) -> Binding<Bool> {
-		Binding(get: { isOn(tag) }, set: { set([tag], $0) })
+		Binding(get: { let _ = changed; return GeometryChoice.isOn(tag) }, set: { GeometryChoice.set([tag], $0, model) })
 	}
 
 	var body: some View {
 		Section {
-			ForEach(Self.groups, id: \.title) { group in
+			ForEach(GeometryChoice.groups, id: \.title) { group in
 				DisclosureGroup {
 					ForEach(group.items, id: \.tag) { item in
 						Toggle(item.name, isOn: binding(item.tag))
@@ -1200,10 +1238,7 @@ private struct GeometrySection: View {
 			.toggleStyle(.checkbox)
 			HStack {
 				Spacer()
-				Button("Restore Defaults") {
-					changed = ""
-					model.engine.setGeometryChangedTags([])
-				}
+				Button("Restore Defaults") { GeometryChoice.restore(model) }
 					.disabled(changed.isEmpty)
 			}
 		} header: {

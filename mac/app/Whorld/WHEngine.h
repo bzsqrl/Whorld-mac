@@ -507,7 +507,7 @@ typedef struct {
 // over blackoutFadeSeconds, and back; on screen and in Syphon's frames, not
 // in exports. A black layer drawn over each frame, which goes on running.
 @property (nonatomic) BOOL blackout;
-@property (class, readonly) double blackoutFadeSeconds;
+@property (class) double blackoutFadeSeconds;	// 1 at first; 0: at once
 // Loads a patch as an untitled document (CWhorldDoc::SetPatch, from
 // CPlaylistBar::Play). Returns NO if it can't be read.
 - (BOOL)playPatchAtPath:(NSString *)path;

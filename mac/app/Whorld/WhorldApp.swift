@@ -1597,6 +1597,25 @@ final class AppModel: ObservableObject {
 		return true
 	}
 
+	/// A right-click on the Perform Bar's readout (the user's request,
+	/// 2026-12-28): the control it names back to its value in the patch as
+	/// loaded or last saved, as a right-click on the control itself does.
+	/// Its own Undo step, apart from the change it takes back.
+	func resetReadoutControl(_ c: ReadoutControl) {
+		coalesceKey = nil
+		switch c {
+		case let .param(i, prop):
+			if prop == .freq { resetOscTiming(.param, i) } else { setParam(i, prop, engine.loadedParamValue(i, property: prop)) }
+		case let .osc(owner, i, prop):
+			if prop == .freq { resetOscTiming(owner, i) } else { setOsc(owner, i, prop, engine.loadedOscValue(owner, index: i, property: prop)) }
+		case .master(MasterProp.zoom.rawValue): setZoom(engine.loadedMasterValue(MasterProp.zoom.rawValue))
+		case let .master(i): setMaster(i, engine.loadedMasterValue(i))
+		case .hue: setHue(engine.loadedHue)
+		case .drawMode: break	// switches: a click puts them back
+		}
+		coalesceKey = nil
+	}
+
 	/// A key in the key map, pressed over the picture: the Perform Bar's
 	/// readout names its control and value before anything moves, so a wrong
 	/// key can be let go unused (the user's request, 2026-11-21)
@@ -1822,6 +1841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		StandardViewMenu.removeWhenAdded()
 		MainActor.assumeIsolated {
+			WHEngine.blackoutFadeSeconds = Preferences.blackoutFade
 			ThemeStore.shared.start()	// the sqrl theme: light or dark, window colours
 			WhorldFolders.makeOnce()
 			WhorldFolders.installSamples()
