@@ -51,6 +51,10 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **- = [ ] with a Key Map key held work its oscillator** (28 December, the
+  user's idea, for playing full screen): = on the beat
+  (as Frequency's double-click), - off with its settings kept, [ ] half and
+  twice the cycle. `AppModel.heldOscKey`, `HeldOscKey` in `OutputKeys.swift`.
 - **OSC sends the real Tempo** (28 December): `/w/m/tp`
   sent the patch's old Tempo since the one Tempo (17 December, not in rc.2),
   and `/w/tempo/bpm` was never sent. (`/w/m/tp 100` giving 300 is right: it

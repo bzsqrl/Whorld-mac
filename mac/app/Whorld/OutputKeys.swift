@@ -286,6 +286,14 @@ final class OutputKeys {
 			if !isRepeat { _ = AppModel.shared.resetHeldKeyControl() }
 			return true
 		}
+		// - = [ ] with a Key Map key held: its control's oscillator off, on
+		// the beat, and its cycle half or twice as long (the user's idea,
+		// 2026-12-28). Before their own actions (the origin and the beat);
+		// whatever the modifiers, as Delete; once a press.
+		if !up, code != heldCode, let k = HeldOscKey(rawValue: key), let b = heldTarget {
+			if !isRepeat { AppModel.shared.heldOscKey(k, b) }
+			return true
+		}
 		// keys of their own over the picture (the user's choices,
 		// 2026-12-10), with the action keys' conditions and switch: Delete
 		// (or Forward Delete) clears, as Option-Delete does anywhere; Down and
@@ -595,6 +603,11 @@ enum KeysAnywhere {
 	}
 	private static var opened: Any?, closed: Any?
 	private static let seen = NSHashTable<NSWindow>.weakObjects()
+}
+
+/// The keys that work a held key's oscillator (AppModel.heldOscKey)
+enum HeldOscKey: String {
+	case off = "-", onBeat = "=", shorter = "[", longer = "]"
 }
 
 /// Bend (the user's request, 2026-12-27): Pitch Bend for any control in the

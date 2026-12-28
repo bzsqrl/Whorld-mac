@@ -1115,6 +1115,57 @@ final class AppModel: ObservableObject {
 		coalesceKey = nil
 	}
 
+	/// the oscillator of a Key Map key's control, whichever of its columns
+	/// the key moves; nil: it has none (the app's Tempo, the origin,
+	/// Modulation Depth)
+	static func oscillator(of b: KeyBinding) -> (owner: WHOscOwner, index: Int)? {
+		if b.target == "Hue" { return (.hue, 0) }
+		guard let t = b.targetIndex else { return nil }
+		let nParams = WHMappingInfo.paramTargetCount
+		if t < nParams { return (b.prop == WHParamProperty.global.rawValue ? .global : .param, t) }
+		if t < nParams + WHMappingInfo.masterTargetCount {
+			let i = t - nParams
+			return i == MasterProp.tempo.rawValue ? nil : (.master, i)
+		}
+		return ControlCatalog.oscOwner(of: t)
+	}
+
+	/// - = [ ] with a Key Map key held (the user's idea, 2026-12-28, for
+	/// playing full screen): - switches its control's oscillator off, its
+	/// settings kept, and = back on, locked to the beat if it wasn't, as a
+	/// double-click on Frequency (toggleOscBeat); [ and ] halve and double
+	/// its cycle, 1/4 beat to 32 bars. Each its own Undo step.
+	func heldOscKey(_ k: HeldOscKey, _ b: KeyBinding) {
+		guard let (owner, i) = Self.oscillator(of: b) else { return }
+		let beats = engine.oscBeats(owner, index: i)
+		var state = "off"	// a still one is as good as off
+		coalesceKey = nil
+		defer { coalesceKey = nil }
+		switch k {
+		case .off:
+			if oscHasSwing(owner, i) { setOscOff(owner, i, true) }
+		case .onBeat:
+			if beats > 0, oscHasSwing(owner, i) {
+				setOscOff(owner, i, false)
+			} else {
+				if beats > 0 { setOscTiming(owner, i, beats: 0, freq: OscBeats.frequency(beats)) }	// locked, with no amplitude: as a new one
+				toggleOscBeat(owner, i)
+			}
+			state = OscBeats.text(engine.oscBeats(owner, index: i))
+		case .shorter, .longer:
+			if beats > 0 {
+				let new = k == .longer ? beats * 2 : beats / 2
+				if k == .longer ? new <= OscBeats.lengths.last! : new >= OscBeats.lengths[0] { setOscBeats(owner, i, new) }
+				state = OscBeats.text(engine.oscBeats(owner, index: i)) + (engine.oscOff(owner, index: i) ? " (off)" : "")
+			} else {
+				state = "not on the beat"
+			}
+		}
+		let name = Self.oscName(owner, i)
+		StripFeed.shared.setReadout(name + " Osc  " + state, full: name + " oscillator  " + state, key: b.keyLabel,
+			control: owner == .param ? .param(i, .freq) : .osc(owner, i, .freq))
+	}
+
 	/// the Frequency as the patch was loaded or last saved, locked or not
 	func resetOscTiming(_ owner: WHOscOwner, _ index: Int) {
 		let freq = owner == .param ? engine.loadedParamValue(index, property: .freq) : engine.loadedOscValue(owner, index: index, property: .freq)
