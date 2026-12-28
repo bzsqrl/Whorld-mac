@@ -44,6 +44,7 @@ final class PatchTitleView: PassThroughView {
 	private let author = PatchTitleView.text(.systemFont(ofSize: NSFont.smallSystemFontSize))
 	private let edited = PatchTitleView.text(.systemFont(ofSize: NSFont.smallSystemFontSize))
 	private let named = NSStackView()
+	private var shown: NSKeyValueObservation?
 
 	private static func text(_ font: NSFont) -> NSTextField {
 		let t = NSTextField(labelWithString: "")
@@ -90,6 +91,13 @@ final class PatchTitleView: PassThroughView {
 	func install(in window: NSWindow) {
 		guard superview == nil, let close = window.standardWindowButton(.closeButton), let bar = close.superview else { return }
 		window.titleVisibility = .hidden
+		// SwiftUI shows it again as it updates the title (at launch, and as
+		// the patch changes), and it was drawn over this one: hidden at once
+		shown = window.observe(\.titleVisibility) { window, _ in
+			MainActor.assumeIsolated {
+				if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+			}
+		}
 		translatesAutoresizingMaskIntoConstraints = false
 		bar.addSubview(self)
 		let side: CGFloat = 78	// the window's buttons, and as much on the right

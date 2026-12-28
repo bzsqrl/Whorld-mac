@@ -93,6 +93,10 @@ checked). Update the "Where things stand" section when you stop again.
   - 28 December: Clear on Patch Change is a chip left of
     Geometry Only on the Properties row (`ClearOnChangeToggle`; not on the
     second row while that row is hidden) and has ⌘K. No MIDI or OSC target.
+  - 28 December: the title was drawn twice, macOS's own
+    over `PatchTitleView`'s (the user saw it too): SwiftUI sets
+    `titleVisibility` back to visible whenever it updates the title.
+    `PatchTitleView` observes it and hides it again.
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the
