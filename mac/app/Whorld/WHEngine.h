@@ -58,6 +58,9 @@ typedef struct {
 	double	spinDelta;		// stepper increment in value units (0: none)
 } WHControlInfo;
 
+/// Bend's glideBeats for a swipe while an arrow's push glides (bendTarget; whorld::Bender::kKeepGlide)
+static const double WHBendKeepGlide = -1;
+
 // The pane control math (whorld::Controls), for building the panels.
 @interface WHControls : NSObject
 @property (class, readonly) NSInteger paramCount;
@@ -346,8 +349,9 @@ typedef struct {
 - (void)setModulationRows:(NSArray<WHModRow *> *)rows syncs:(NSArray<WHModSync *> *)syncs audioOn:(BOOL)audioOn tempoOn:(BOOL)tempoOn audioDepth:(double)audioDepth tempoDepth:(double)tempoDepth;
 /// Bend (whorld::Bender, 2026-12-27): a mapping target's column pushed away
 /// from its value, in slider travel, on top of the patch, which doesn't
-/// change; 0 is its own value. Glide: over a quarter beat (let go).
-- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glide:(BOOL)glide;
+/// change; 0 is its own value. Over glideBeats at the Tempo, or 0: at once,
+/// or WHBendKeepGlide: a glide under way ends there instead.
+- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glideBeats:(double)glideBeats;
 /// each row's level after its curve, 0 to 1, as of the last frame (meters)
 @property (nonatomic, readonly) NSArray<NSNumber *> *modulationLevels;
 /// actions the rows fired (bits, 1 << whorld::ModActions::ACT_*), on the main thread

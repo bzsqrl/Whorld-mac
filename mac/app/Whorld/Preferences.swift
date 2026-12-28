@@ -458,6 +458,9 @@ struct PreferencesView: View {
 	@AppStorage(AudioSettings.followOnKey) private var followOnModOn = false
 	@AppStorage(TapTempoFeed.stepKey) private var tempoStep = 1.0
 	@AppStorage(TapTempoFeed.bendKey) private var tempoBend = 4.0
+	@AppStorage(Bend.arrowKey) private var bendArrow = Bend.arrowDefault
+	@AppStorage(Bend.outKey) private var bendOut = Bend.outDefault
+	@AppStorage(Bend.glideKey) private var bendGlide = Bend.glideDefault
 	@AppStorage(LaunchTiming.key) private var launchTiming = 0
 
 	@AppStorage("Settings_nTab") private var tab = 0	// the tab last shown
@@ -757,6 +760,18 @@ struct PreferencesView: View {
 		}
 	}
 
+	private func glidePicker(_ title: String, _ value: Binding<Double>, info: String) -> some View {
+		Picker(selection: value) {
+			ForEach(Bend.glideChoices, id: \.0) { Text($0.1).tag($0.0) }
+			// a value set some other way: shown, so the menu isn't blank
+			if !Bend.glideChoices.contains(where: { $0.0 == value.wrappedValue }) {
+				Text("\(value.wrappedValue.formatted()) beats").tag(value.wrappedValue)
+			}
+		} label: {
+			InfoLabel(title, info: info)
+		}
+	}
+
 	/// What each modifier does to Line Width with an arrow key: its Value
 	/// slider's positions in value units
 	private var ladderExample: String {
@@ -812,6 +827,24 @@ struct PreferencesView: View {
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			modifierSteps
+			Section {	// the user's request, 2026-12-27
+				Picker(selection: $bendArrow) {
+					ForEach(Bend.arrowChoices, id: \.self) { Text("\($0.formatted())% of the range").tag($0) }
+					// a value set some other way: shown, so the menu isn't blank
+					if !Bend.arrowChoices.contains(bendArrow) {
+						Text("\(bendArrow.formatted())% of the range").tag(bendArrow)
+					}
+				} label: {
+					InfoLabel("Arrow amount", info: "How far → or ← pushes a control while its Key Map key is held, never past the slider's ends. The modifiers (Modifier steps) scale it: ⇧ further, ⌥ and ⌘ less. Swipes with ⌃ keep their own speed: Trackpad sensitivity sets it.")
+				}
+				glidePicker("Glide forward", $bendOut, info: "How long an arrow's push takes to get all the way there, at the Tempo, while you hold it: 4 beats at 120 BPM is two seconds. Let go sooner and it turns back from where it is. Swipes with ⌃ follow your fingers instead.")
+				glidePicker("Glide back", $bendGlide, info: "How long a control takes to return to its own value when you let go, at the Tempo: a quarter beat at 120 BPM is an eighth of a second. Zoom, the origin and the Globals also go through Damping, so they may take longer.")
+			} header: {
+				Text("Bend")
+			} footer: {
+				Text("A control pushed away for a moment, over the picture: hold its Key Map key, and swipe with ⌃ or hold → or ←.").font(.caption).foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 			Section {	// the Modulation window's and the Audio menu's, here too (2026-12-22)
 				Picker(selection: $tempoStep) {
 					ForEach(TapTempoFeed.steps, id: \.self) { Text("\($0.formatted()) BPM").tag($0) }

@@ -413,7 +413,7 @@ void ModOutput::Add(int iTarget, int iProp, double fOffset)
 	}
 }
 
-void Bender::Set(int iTarget, int iProp, double fOffset, bool bGlide)
+void Bender::Set(int iTarget, int iProp, double fOffset, double fGlideBeats)
 {
 	if (!ModRow::IsModulatable(iTarget, iProp))
 		return;
@@ -428,17 +428,19 @@ void Bender::Set(int iTarget, int iProp, double fOffset, bool bGlide)
 		it = m_aBend.insert(m_aBend.end(), b);
 	}
 	it->fTo = fOffset;
-	it->bGlide = bGlide;
+	if (fGlideBeats == kKeepGlide && it->fGlideBeats > 0 && it->fGlide < 1)
+		return;
+	it->fGlideBeats = fGlideBeats > 0 ? fGlideBeats : 0;
 	it->fFrom = it->fPos;
 	it->fGlide = 0;
 }
 
 void Bender::Step(double dt, double fTempo, ModOutput& out)
 {
-	double	fGlideTime = kGlideBeats * 60 / (fTempo > 0 ? fTempo : 120);
+	double	fBeats = dt * (fTempo > 0 ? fTempo : 120) / 60;
 	for (Bend& b : m_aBend) {
-		if (b.bGlide) {
-			b.fGlide = std::min(b.fGlide + dt / fGlideTime, 1.0);
+		if (b.fGlideBeats > 0) {
+			b.fGlide = std::min(b.fGlide + fBeats / b.fGlideBeats, 1.0);
 			double	f = b.fGlide * b.fGlide * (3 - 2 * b.fGlide);	// eased at both ends
 			b.fPos = b.fGlide < 1 ? b.fFrom + (b.fTo - b.fFrom) * f : b.fTo;
 		} else {

@@ -521,7 +521,7 @@ public:
 	struct BendChange {
 		int		iTarget, iProp;
 		double	fOffset;
-		bool	bGlide;
+		double	fGlideBeats;
 	};
 	std::vector<BendChange>	_bendChanges;	// for the render thread (bendTarget)
 	whorld::Bender	_bender;	// render thread
@@ -1177,10 +1177,12 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 	_cv.notify_one();
 }
 
-- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glide:(BOOL)glide
+- (void)bendTarget:(NSInteger)target prop:(NSInteger)prop by:(double)offset glideBeats:(double)glideBeats
 {
+	if (glideBeats < 0)
+		glideBeats = whorld::Bender::kKeepGlide;	// WHBendKeepGlide
 	std::lock_guard<std::mutex>	lock(_mutex);
-	_bendChanges.push_back({(int)target, (int)prop, offset, (bool)glide});
+	_bendChanges.push_back({(int)target, (int)prop, offset, glideBeats});
 	_frameRequested = true;	// as modulation rows
 	_cv.notify_one();
 }
@@ -1225,7 +1227,7 @@ static_assert(WHOscOwnerParam == whorld::Patch::OSC_Param && WHOscOwnerHue == wh
 			aChange.swap(_bendChanges);
 		}
 		for (const BendChange& c : aChange)
-			_bender.Set(c.iTarget, c.iProp, c.fOffset, c.bGlide);
+			_bender.Set(c.iTarget, c.iProp, c.fOffset, c.fGlideBeats);
 		_bender.Step(dt, src.fTempo, out);
 	}
 	_engine->SetModulation(out);

@@ -445,8 +445,27 @@ final class OutputKeys {
 /// held, Control bends what a swipe there moves, Zoom, until it's let go.
 @MainActor
 final class Bend {
+	// Settings > Input > Bend (the user's request, 2026-12-27)
+	static let arrowKey = "Input_fBendArrow", glideKey = "Input_fBendGlide", outKey = "Input_fBendGlideOut"
+	static let arrowDefault = 20.0, glideDefault = 0.25, outDefault = 0.0
+	/// the choices in Settings: percent of the range, and beats
+	static let arrowChoices: [Double] = [5, 10, 20, 30, 50, 100]
+	static let glideChoices: [(Double, String)] = [(0, "At once"), (0.125, "1/8 beat"), (0.25, "1/4 beat"),
+		(0.5, "1/2 beat"), (1, "1 beat"), (2, "2 beats"), (4, "4 beats"), (8, "8 beats")]
 	/// how far an arrow pushes, of the slider's travel, times the modifiers' step
-	static let arrowAmount = 0.2
+	static var arrowAmount: Double {
+		let v = UserDefaults.standard.double(forKey: arrowKey)
+		return (v > 0 ? min(v, 100) : arrowDefault) / 100
+	}
+	/// how long a control takes to spring back; 0: at once
+	static var glideBeats: Double { beats(glideKey, glideDefault) }
+	/// how long an arrow's push takes to get there; 0: at once. Swipes don't
+	/// glide out: the hand sets their pace, and a glide would only lag it.
+	static var outBeats: Double { beats(outKey, outDefault) }
+	private static func beats(_ key: String, _ fallback: Double) -> Double {
+		guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
+		return min(max(UserDefaults.standard.double(forKey: key), 0), 16)
+	}
 
 	private var binding: KeyBinding?
 	private var isZoom = false	// no key: Control alone holds it
@@ -477,7 +496,7 @@ final class Bend {
 		guard let b = binding else { return true }
 		let room = AppModel.shared.bendRoom(b)
 		swiped = min(max(swiped + delta * b.speed, room.lowerBound), room.upperBound)	// so turning back acts at once
-		apply(glide: false)
+		apply(glideBeats: arrows.isEmpty ? 0 : WHBendKeepGlide)	// an arrow's push may be on its way
 		return true
 	}
 
@@ -486,7 +505,7 @@ final class Bend {
 		arrows[code] = (code == 124 ? 1 : -1) * Self.arrowAmount * ModifierLadder.factor(flags) * target.speed
 		latest = code
 		pushed = arrows[code] ?? 0
-		apply(glide: false)
+		apply(glideBeats: Self.outBeats)
 	}
 
 	/// true: the arrow was pushing
@@ -495,10 +514,10 @@ final class Bend {
 		if code == latest, let other = arrows.first {	// the other's still down
 			latest = other.key
 			pushed = other.value
-			apply(glide: false)
+			apply(glideBeats: Self.outBeats)
 		} else if arrows.isEmpty {
 			pushed = 0
-			apply(glide: true)
+			apply(glideBeats: Self.glideBeats)
 		}
 		return true
 	}
@@ -511,7 +530,7 @@ final class Bend {
 		swiped = 0
 		pushed = 0
 		arrows = [:]
-		apply(glide: true)
+		apply(glideBeats: Self.glideBeats)
 		binding = nil
 		isZoom = false
 	}
@@ -541,9 +560,9 @@ final class Bend {
 		return true
 	}
 
-	private func apply(glide: Bool) {
+	private func apply(glideBeats: Double) {
 		guard let b = binding else { return }
-		AppModel.shared.bend(b, by: swiped + pushed, glide: glide)
+		AppModel.shared.bend(b, by: swiped + pushed, glideBeats: glideBeats)
 	}
 }
 

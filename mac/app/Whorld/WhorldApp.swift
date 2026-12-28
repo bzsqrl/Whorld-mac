@@ -1371,11 +1371,11 @@ final class AppModel: ObservableObject {
 	}
 
 	/// bends it, the readout showing where it is (or, let go, its own value)
-	func bend(_ b: KeyBinding, by offset: Double, glide: Bool) {
+	func bend(_ b: KeyBinding, by offset: Double, glideBeats: Double) {
 		guard let t = b.targetIndex else { return }
 		let room = bendRoom(b)
 		let d = min(max(offset, room.lowerBound), room.upperBound)
-		engine.bendTarget(t, prop: b.prop, by: d, glide: glide)
+		engine.bendTarget(t, prop: b.prop, by: d, glideBeats: glideBeats)
 		let shown: String
 		let nParams = WHMappingInfo.paramTargetCount, nMaster = WHMappingInfo.masterTargetCount
 		if d == 0 {

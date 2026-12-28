@@ -283,11 +283,13 @@ private:
 // changes. Several can be on their way back at once.
 class Bender {
 public:
-	static constexpr double	kGlideBeats = 0.25;	// springing back takes this long, at the Tempo
 	static constexpr double	kFollow = 0.02;	// seconds: a swipe's clicks smoothed (time constant)
-	// Where a target's bend goes next: fOffset, 0 for its own value; bGlide:
-	// over kGlideBeats, eased (let go), else at once but for kFollow
-	void	Set(int iTarget, int iProp, double fOffset, bool bGlide);
+	static constexpr double	kKeepGlide = -1;	// for Set's fGlideBeats
+	// Where a target's bend goes next: fOffset, 0 for its own value. Over
+	// fGlideBeats at the Tempo, eased (an arrow pressed, or let go), or 0: at
+	// once but for kFollow. kKeepGlide: a glide under way ends there instead,
+	// when it would have (a swipe while an arrow's glides); with none, as 0
+	void	Set(int iTarget, int iProp, double fOffset, double fGlideBeats);
 	// One frame: dt in seconds, the Tempo in BPM (120 if it isn't known)
 	void	Step(double dt, double fTempo, ModOutput& out);
 	bool	IsBending() const { return !m_aBend.empty(); }
@@ -297,7 +299,7 @@ private:
 		int		iTarget, iProp;
 		double	fPos = 0;		// the offset now
 		double	fTo = 0;		// and where it's going
-		bool	bGlide = false;
+		double	fGlideBeats = 0;	// how long a glide takes; 0: no glide
 		double	fFrom = 0;		// a glide's start
 		double	fGlide = 0;		// and how far along it is, 0 to 1
 	};

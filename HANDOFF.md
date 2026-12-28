@@ -64,8 +64,13 @@ checked). Update the "Where things stand" section when you stop again.
   - Checked in an isolated copy with key and swipe events made in the app;
     then the user tried it and said it works (they didn't say whether that
     included a movie).
-  - Ideas put to the user, not built: Return keeps a bend; a choice of glide
-    and arrow amount; plain ← → for Geometry and Full, or to bend Speed.
+  - Settings > Input > Bend (27 December, the user's request): Arrow amount (`Input_fBendArrow`, percent, 20 at first), Glide
+    forward (`Input_fBendGlideOut`, beats, 0, at once, at first; the arrows
+    only) and Glide back (`Input_fBendGlide`, beats, 0.25 at first). Read at
+    each push and release, so a change acts at once. A swipe while an arrow
+    glides moves where the glide ends (`Bender::kKeepGlide`).
+  - Ideas put to the user, not built: Return keeps a bend; plain ← → for
+    Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the
   user's audit page.
 - **Six Whorld commits on 21 December** (each state built on its own; ctest

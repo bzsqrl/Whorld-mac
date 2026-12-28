@@ -949,15 +949,15 @@ TEST(BendHoldsAndSpringsBack) {
 		}
 		return out;
 	};
-	b.Set(MB::TARGET_Speed, 0, 0, true);	// nothing bent: nothing to bring back
+	b.Set(MB::TARGET_Speed, 0, 0, 0.25);	// nothing bent: nothing to bring back
 	CHECK(!b.IsBending());
 	CHECK(!step(1, 120).bActive);
-	b.Set(MB::TARGET_Speed, 0, 0.4, false);
+	b.Set(MB::TARGET_Speed, 0, 0.4, 0);
 	double	fFirst = step(1, 120).aMaster[MB::MASTER_Speed];
 	CHECK(fFirst > 0 && fFirst < 0.4);	// smoothed, not a jump
 	CHECK_EQ(step(240, 120).aMaster[MB::MASTER_Speed], 0.4);	// and held for as long as it's held
 	// let go: a quarter beat at 120 BPM is 0.125 s, 15 frames, halfway at 7.5
-	b.Set(MB::TARGET_Speed, 0, 0, true);
+	b.Set(MB::TARGET_Speed, 0, 0, 0.25);
 	double	fPrev = 0.4;
 	for (int i = 0; i < 14; i++) {
 		double	f = step(1, 120).aMaster[MB::MASTER_Speed];
@@ -972,12 +972,66 @@ TEST(BendHoldsAndSpringsBack) {
 	CHECK(!b.IsBending());
 	CHECK(!step(1, 120).bActive);
 	// at 60 BPM it takes twice as long
-	b.Set(MB::TARGET_Speed, 0, 0.4, false);
+	b.Set(MB::TARGET_Speed, 0, 0.4, 0);
 	step(240, 60);
-	b.Set(MB::TARGET_Speed, 0, 0, true);
+	b.Set(MB::TARGET_Speed, 0, 0, 0.25);
 	step(28, 60);
 	CHECK(b.IsBending());
 	step(4, 60);
+	CHECK(!b.IsBending());
+	// the glide's length is the caller's (a setting): a whole beat at 120 BPM
+	// is 60 frames
+	b.Set(MB::TARGET_Speed, 0, 0.4, 0);
+	step(240, 120);
+	b.Set(MB::TARGET_Speed, 0, 0, 1);
+	double	fHalf = step(30, 120).aMaster[MB::MASTER_Speed];
+	CHECK(std::fabs(fHalf - 0.2) < 1e-6);	// halfway
+	step(28, 120);
+	CHECK(b.IsBending());
+	step(4, 120);
+	CHECK(!b.IsBending());
+	// none: back at once, but for the smoothing
+	b.Set(MB::TARGET_Speed, 0, 0.4, 0);
+	step(240, 120);
+	b.Set(MB::TARGET_Speed, 0, 0, 0);
+	CHECK(step(12, 120).aMaster[MB::MASTER_Speed] < 0.01);
+	step(48, 120);
+	CHECK(!b.IsBending());
+}
+
+TEST(BendGlidesOutToo) {
+	Bender	b;
+	auto	step = [&](int nFrames) {
+		ModOutput	out;
+		for (int i = 0; i < nFrames; i++) {
+			out.Clear();
+			b.Step(1.0 / 120, 120, out);
+		}
+		return out.aMaster[MB::MASTER_Speed];
+	};
+	b.Set(MB::TARGET_Speed, 0, 0.4, 1);	// over a beat: 60 frames
+	double	f = step(1);
+	CHECK(f > 0 && f < 0.01);
+	CHECK(std::fabs(step(29) - 0.2) < 1e-6);	// halfway
+	// a swipe meanwhile moves where it ends, not when, and no jump
+	b.Set(MB::TARGET_Speed, 0, 0.42, Bender::kKeepGlide);
+	f = step(1);
+	CHECK(f > 0.2 && f < 0.23);
+	CHECK(step(27) < 0.42);
+	CHECK(std::fabs(step(4) - 0.42) < 1e-6);
+	// with no glide under way it's as 0: at once but for the smoothing
+	b.Set(MB::TARGET_Speed, 0, 0.5, Bender::kKeepGlide);
+	CHECK(step(12) > 0.49);
+	// let go partway out: back from where it is
+	b.Set(MB::TARGET_Speed, 0, 0, 0);
+	step(120);
+	CHECK(!b.IsBending());
+	b.Set(MB::TARGET_Speed, 0, 0.4, 1);
+	step(30);
+	b.Set(MB::TARGET_Speed, 0, 0, 0.25);
+	f = step(1);
+	CHECK(f > 0.19 && f < 0.2);
+	step(16);
 	CHECK(!b.IsBending());
 }
 
@@ -987,13 +1041,13 @@ TEST(BendsOverlapAndAddToModulation) {
 	Bender	b;
 	const double	dt = 1.0 / 120;
 	ModOutput	out;
-	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, false);
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, 0);
 	for (int i = 0; i < 240; i++) {
 		out.Clear();
 		b.Step(dt, 120, out);
 	}
-	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0, true);
-	b.Set(MB::TARGET_Hue, 0, -0.25, false);
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0, 0.25);
+	b.Set(MB::TARGET_Hue, 0, -0.25, 0);
 	for (int i = 0; i < 7; i++) {
 		out.Clear();
 		out.Add(MB::TARGET_Hue, 0, 0.1);
@@ -1002,7 +1056,7 @@ TEST(BendsOverlapAndAddToModulation) {
 	double	fMid = out.aParam[MB::PARAM_StarFactor];
 	CHECK(fMid > 0.2 && fMid < 0.35);
 	CHECK(out.fHue < 0);
-	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, false);
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Val, 0.5, 0);
 	out.Clear();
 	b.Step(dt, 120, out);
 	CHECK(out.aParam[MB::PARAM_StarFactor] > fMid);
@@ -1013,8 +1067,8 @@ TEST(BendsOverlapAndAddToModulation) {
 	}
 	CHECK_NEAR(out.fHue, -0.15, 1e-9);
 	// a column no offset can move, and a target that isn't one: ignored
-	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Freq, 0.5, false);
-	b.Set(-1, 0, 0.5, false);
+	b.Set(MB::PARAM_StarFactor, MB::PARAM_PROP_Freq, 0.5, 0);
+	b.Set(-1, 0, 0.5, 0);
 	out.Clear();
 	b.Step(dt, 120, out);
 	CHECK_EQ(out.aParam[MB::PARAM_StarFactor], 0.5);
@@ -1035,14 +1089,14 @@ TEST(BendLeavesThePatchAlone) {
 			RunFrames(*eng, 1);
 		}
 	};
-	b.Set(MB::TARGET_Speed, 0, 0.2, false);
+	b.Set(MB::TARGET_Speed, 0, 0.2, 0);
 	run(60);
 	CHECK(eng->GetEffectiveMaster().fSpeed > fSpeed);
 	CHECK_EQ(eng->GetPatch().m_master.fSpeed, fSpeed);
-	b.Set(MB::TARGET_Speed, 0, 5, false);	// not past the slider's end
+	b.Set(MB::TARGET_Speed, 0, 5, 0);	// not past the slider's end
 	run(60);
 	CHECK_NEAR(eng->GetEffectiveMaster().fSpeed, Controls::MasterDenorm01(MB::MASTER_Speed, 1), 1e-9);
-	b.Set(MB::TARGET_Speed, 0, 0, true);
+	b.Set(MB::TARGET_Speed, 0, 0, 0.25);
 	run(30);
 	CHECK_EQ(eng->GetEffectiveMaster().fSpeed, fSpeed);
 	CHECK(!eng->IsModulationActive());
