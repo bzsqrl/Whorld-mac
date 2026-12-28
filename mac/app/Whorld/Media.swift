@@ -2077,7 +2077,7 @@ struct LaunchTimingMenu: View {
 		.menuStyle(.borderlessButton)
 		.fixedSize()
 		.accessibilityLabel("Go: " + (LaunchTiming(rawValue: timing) ?? .now).title + (model.clearOnPatchChange ? ", Clear" : ""))
-		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear on Patch Change (also in the Playlist menu) starts each patch on an empty screen; an eraser follows the timing while it's on.")
+		.hoverTip("Go: when Return plays the cued patch: now, or on the next beat, bar or 4 bars (at once without a beat). Option-Up and Option-Down move the cue; Command-Return plays it now. Clear on Patch Change (also in the Playlist menu, ⌘K, and the Perform Bar) starts each patch on an empty screen; an eraser follows the timing while it's on.")
 	}
 }
 

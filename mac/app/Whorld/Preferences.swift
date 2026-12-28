@@ -629,7 +629,7 @@ struct PreferencesView: View {
 			} header: {
 				Text("Playing patches")
 			} footer: {
-				Text("Launch timing and Clear are also in the Playlist menu and the Playlist panel's Go menu.").font(.caption).foregroundStyle(.secondary)
+				Text("Launch timing and Clear (⌘K) are also in the Playlist menu and the Playlist panel's Go menu, and Clear in the Perform Bar.").font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 	}

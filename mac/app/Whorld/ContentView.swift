@@ -1861,6 +1861,31 @@ struct GeometryToggle: View {
 	}
 }
 
+/// Playlist > Clear on Patch Change, a chip on the Perform Bar's Properties
+/// row (the user's request, 2026-12-28): the Clear chip's eraser with a play
+/// triangle, to tell the two apart
+struct ClearOnChangeToggle: View {
+	@EnvironmentObject private var model: AppModel
+
+	var body: some View {
+		let on = model.clearOnPatchChange
+		Button { model.clearOnPatchChange.toggle() } label: {
+			HStack(spacing: 1.5) {
+				Image(systemName: "eraser").font(.system(size: 10.5, weight: .medium))
+				Image(systemName: "play.fill").font(.system(size: 6.5))
+			}
+		}
+		.buttonStyle(ChipStyle(on: on, action: false, height: 22, label: .icon))
+		.focusable(false)
+		.fixedSize()
+		.accessibilityLabel("Clear on Patch Change")
+		.accessibilityValue(on ? "On" : "Off")
+		.hoverTip((on ? "Clear on Patch Change, on: every patch starts on an empty screen, as if Clear were pressed as it plays. Click to let the rings already there turn into the new patch."
+			: "Clear on Patch Change, off: the rings already there turn into the new patch. Click to start every patch on an empty screen, as if Clear were pressed as it plays.")
+			+ " (Playlist > Clear on Patch Change, ⌘K)")
+	}
+}
+
 /// The playlist in the stats strip (the user's request, 2026-11-20): the
 /// previous patch, Play / Stop (auto-advance, the Playlist panel's button,
 /// its line filling toward the next patch) and the next patch. Reads the

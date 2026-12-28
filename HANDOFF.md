@@ -90,6 +90,9 @@ checked). Update the "Where things stand" section when you stop again.
     (`SetSquareIcon`), and the Playlist's bottom bar has the Perform Bar's own
     chip (`GeometryToggle(chip: true)`); its icon was violet in both modes, as
     a borderless button tints `.primary`.
+  - 28 December: Clear on Patch Change is a chip left of
+    Geometry Only on the Properties row (`ClearOnChangeToggle`; not on the
+    second row while that row is hidden) and has ⌘K. No MIDI or OSC target.
   - Ideas put to the user, not built: Return keeps a bend; plain ← → for
     Geometry and Full, or to bend Speed.
 - Everything below is pushed, each Whorld commit with an entry on the

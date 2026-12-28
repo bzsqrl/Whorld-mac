@@ -360,9 +360,11 @@ struct WhorldCommands: Commands {
 			toggle("Geometry Only", e.geometryMode) { model.setGeometryMode(!e.geometryMode) }
 				.keyboardShortcut("g")	// was Option-Command-G (the user's request, 2026-11-24; Whorld has no Find to need Find Next's ⌘G)
 			// each patch played starts on an empty screen (the user's
-			// request, 2026-12-18; also in the Playlist's Go menu)
+			// request, 2026-12-18; also in the Playlist's Go menu, and a
+			// chip in the Perform Bar since 2026-12-28)
 			Toggle("Clear on Patch Change", isOn: Binding(get: { model.clearOnPatchChange },
 				set: { model.clearOnPatchChange = $0 }))
+				.keyboardShortcut("k")	// clears the screen in Terminal; beside Geometry Only's ⌘G (2026-12-28)
 			Divider()
 			// in File from 2026-11-18 to 2026-12-22; same keys
 			Button("New Playlist") { model.newPlaylist() }

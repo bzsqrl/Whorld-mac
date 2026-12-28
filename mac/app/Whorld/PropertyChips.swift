@@ -737,7 +737,9 @@ private struct PropertiesStripContent: View {
 			chip(.clear)
 			// Image > Blackout, right of Clear (the user's request, 2026-12-17)
 			// with Geometry Only, left of it (the user's request, 2026-12-27)
+			// and Clear on Patch Change, left of both (2026-12-28)
 			divider
+			ClearOnChangeToggle()
 			GeometryToggle(chip: true)
 			BlackoutButton(chip: true)
 				.midiLearnable("Blackout")	// MIDI Learn mode
