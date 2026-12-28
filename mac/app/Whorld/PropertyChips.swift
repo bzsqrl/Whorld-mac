@@ -78,7 +78,7 @@ enum PropItem: CaseIterable {
 		case .loopHue: "⌘9"
 		case .randomPhase: "⌘0"
 		case .pause: "⇧Space"	// plain Space over the picture (the user's choice, 2026-12-10)
-		case .clear: "⇧⌫"	// Shift-Delete (the user's choice, 2026-11-25)
+		case .clear: "⌥⌫"	// Option-Delete (the user's choice, 2026-12-28; Shift-Delete before)
 		case .zoomCenter: "⇧⌘C"
 		case .antialiasing: "⇧⌘A"
 		}

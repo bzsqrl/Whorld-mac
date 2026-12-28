@@ -225,7 +225,7 @@ final class OutputKeys {
 			return true
 		}
 		// Shift-Space: Pause, anywhere, and plain Space with the pointer over
-		// the picture (under the action keys' switch), as Shift-Delete and
+		// the picture (under the action keys' switch), as Option-Delete and
 		// Delete clear (the user's choice, 2026-12-10; plain Space anywhere
 		// before); Option-Space: Step (Shift-Space before). Taken before the
 		// focused control, which could otherwise swallow them (a number box,
@@ -279,7 +279,7 @@ final class OutputKeys {
 		}
 		// keys of their own over the picture (the user's choices,
 		// 2026-12-10), with the action keys' conditions and switch: Delete
-		// (or Forward Delete) clears, as Shift-Delete does anywhere; Down and
+		// (or Forward Delete) clears, as Option-Delete does anywhere; Down and
 		// Up are Next and Previous Patch (Command-Down, -Up), unless a Key
 		// Map key is held (its control's steps, below); Tab is Random Patch
 		// (Command-/); Right and Left move the cue (Option-Down, -Up), with
@@ -299,17 +299,21 @@ final class OutputKeys {
 			if !isRepeat { remove() }
 			return true
 		}
-		// Shift-Delete: Image > Clear (the user's choice, 2026-11-25; plain
-		// Delete from 11-21 was too easily pressed working in the panels).
-		// Held, it clears once. While text is being edited it keeps its
-		// usual job, deleting backward, which the menu would otherwise take.
-		if !up, code == 51, modifiers == NSEvent.ModifierFlags.shift.rawValue {
+		// Shift-Delete: File > Revert to Saved, and Option-Delete: Image >
+		// Clear (the user's choices, 2026-12-28; Shift-Delete was Clear from
+		// 2026-11-25, plain Delete before, too easily pressed working in the
+		// panels). Held, once. While text is being edited they keep their
+		// usual jobs, deleting backward a character and a word, which the
+		// menu would otherwise take.
+		if !up, code == 51, modifiers == shiftFlag || modifiers == optFlag {
 			if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
-				text.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+				text.doCommand(by: modifiers == optFlag ? #selector(NSResponder.deleteWordBackward(_:)) : #selector(NSResponder.deleteBackward(_:)))
 				return true
 			}
 			guard NSApp.modalWindow == nil, KeyMap.shared.capturing == nil else { return false }
-			if !isRepeat { AppModel.shared.clear() }
+			if !isRepeat {
+				if modifiers == optFlag { AppModel.shared.clear() } else { AppModel.shared.revertToSaved() }
+			}
 			return true
 		}
 		// ` (the key left of 1, since 2026-12-19, the user's request: it
@@ -902,7 +906,7 @@ enum SecondKeys {
 		switch (code, modifiers) {
 		case (103, none): m.toggleFullScreen()	// F11, Windows' full screen
 		case (3, ctrlCmd): m.toggleFullScreen()	// Ctrl-Cmd-F, macOS's (Cmd-F in the menu)
-		case (117, cmd): m.clear()	// Cmd-Forward Delete, Windows' Ctrl+Delete (Shift-Delete in the menu)
+		case (117, cmd): m.clear()	// Cmd-Forward Delete, Windows' Ctrl+Delete (Option-Delete in the menu)
 		case (97, none): m.toggleFill()	// F6 (Cmd-1)
 		case (98, none): m.toggleOutline()	// F7 (Cmd-2)
 		case (96, none): m.toggle(.mirror)	// F5 (Cmd-4)

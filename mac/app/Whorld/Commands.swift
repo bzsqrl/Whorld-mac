@@ -97,7 +97,10 @@ struct WhorldCommands: Commands {
 				.keyboardShortcut("s")
 			Button("Save As…") { model.saveAs() }
 				.keyboardShortcut("s", modifiers: [.command, .shift])
+			// Shift-Delete (the user's choice, 2026-12-28; Clear's before):
+			// OutputKeys takes it first, as Clear's
 			Button("Revert to Saved") { model.revertToSaved() }
+				.keyboardShortcut(.delete, modifiers: .shift)
 				.disabled(!model.canRevert)
 			// Patch Author… is gone: the Save As dialog has the Author field
 			// (the user's request, 2026-11-19)
@@ -233,18 +236,19 @@ struct WhorldCommands: Commands {
 			// the live controls first (the user's menu audit, 2026-11-18):
 			// Pause, Step and Clear were in the Window menu, as on Windows
 			// Shift-Space anywhere, plain Space over the picture (OutputKeys),
-			// as Clear's Shift-Delete and Delete; Step Option-Space (the
+			// as Clear's Option-Delete and Delete; Step Option-Space (the
 			// user's choice, 2026-12-10; Space and Shift-Space before)
 			toggle("Pause", e.paused) { e.togglePause() }
 				.keyboardShortcut(.space, modifiers: .shift)
 			Button("Step") { e.singleStep() }
 				.keyboardShortcut(.space, modifiers: .option)
-			// Shift-Delete (the user's choice, 2026-11-25; plain Delete
-			// from 11-21, Cmd-K before): OutputKeys takes it first, leaving
+			// Option-Delete (the user's choice, 2026-12-28; Shift-Delete
+			// from 11-25, now Revert to Saved's; plain Delete from 11-21,
+			// Cmd-K before): OutputKeys takes it first, leaving
 			// it to text being edited. Cmd-Forward Delete (Windows'
 			// Ctrl+Delete) works too.
 			Button("Clear") { model.clear() }
-				.keyboardShortcut(.delete, modifiers: .shift)
+				.keyboardShortcut(.delete, modifiers: .option)
 			// the picture faded to black and back (the Perform Bar; the
 			// user's request, 2026-11-20)
 			toggle("Blackout", e.blackout) { model.setBlackout(!e.blackout) }

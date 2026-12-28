@@ -51,6 +51,11 @@ checked). Update the "Where things stand" section when you stop again.
   it. Checked in an isolated copy with a kick on BlackHole (30 resets, all
   within .01 of a beat), then tried by the user in their own copy. The
   isolated checks left Link out (it would have joined the user's real session).
+- **Shift-Delete is Revert to Saved, Option-Delete Clear** (28 December, the
+  user's choice; Shift-Delete was Clear since 25 November,
+  as the older notes below say). `OutputKeys` takes both before the menus and
+  leaves text being edited its own. `KeyAction.revertToSaved`, no key at
+  first. The Perform Bar says when there's nothing to revert.
 - **Show in Finder in the Playlist's right-click menu** (28 December, the
   user's request), as in the Patches panel.
 - **Right-clicks on six Perform Bar buttons** (28 December, the user's

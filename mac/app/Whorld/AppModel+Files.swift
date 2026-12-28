@@ -164,7 +164,10 @@ extension AppModel {
 	}
 
 	func revertToSaved() {
-		guard canRevert else { return }
+		guard canRevert else {	// said, so a key press isn't a mystery
+			StripFeed.shared.setReadout("Revert to Saved  " + (engine.modified ? "no saved patch" : "no changes"))
+			return
+		}
 		let before = engine.documentState()
 		engine.revertPatch()
 		originFromPatch()
@@ -172,6 +175,7 @@ extension AppModel {
 			self?.unrevert(before)
 		}
 		changed()
+		StripFeed.shared.setReadout("Revert to Saved")
 	}
 
 	/// Undo Revert to Saved: the edits back (and Redo reverts again)
