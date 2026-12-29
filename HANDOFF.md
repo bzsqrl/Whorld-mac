@@ -59,11 +59,17 @@ checked). Update the "Where things stand" section when you stop again.
   sent the patch's old Tempo since the one Tempo (17 December, not in rc.2),
   and `/w/tempo/bpm` was never sent. (`/w/m/tp 100` giving 300 is right: it
   takes 0 to 1.) The user checked the TouchOSC layout's fader: it follows.
+- **Dialogs no longer open behind a full-screen picture** (28 December, the
+  user's report in rc.3): on a second display the picture
+  sits at the status bar's level, so Quit's save question opened behind it
+  and Whorld seemed frozen. `DialogPlacement` (`FullScreen.swift`) moves any
+  modal dialog to the main display. Not in rc.3: goes in the next release.
 - **1.0.0-rc.3 is released** (28 December, build 13, tag on 2276042, GitHub
   pre-release, signed, notarized and stapled DMG with its SHA-256; notes
   approved by the user, kept in `build/release-notes/`, git-ignored). GitHub's
-  app build passed on a second try (no Mac was free at first). Still to do:
-  a run of several hours (only 29 minutes were logged: memory flat).
+  app build passed on a second try (no Mac was free at first). The user ran
+  the released app for 2 h 15 min, patches changing: memory settled at about
+  373-392 MB from the first half hour to the last.
 - **Delete with a Key Map key held puts its control back** to its saved
   value (28 December, the user's idea), as a right-click
   then: `OutputKeys` calls `resetHeldKeyControl`, whatever the modifiers, so

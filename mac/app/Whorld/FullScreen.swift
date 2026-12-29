@@ -163,6 +163,41 @@ final class FullScreenController {
 	}
 }
 
+/// Keeps questions, messages and file dialogs off a display whose picture
+/// would hide them (Full Screen on Other Display sits above ordinary
+/// windows). They opened on it, behind the picture, and as Whorld waits for
+/// an answer it seemed frozen (the user's report, 2026-12-28: Quit's "Do you
+/// want to save the changes"). They move to the display with the menu bar,
+/// where Whorld's other windows are, so the audience doesn't see them. On
+/// that display the picture is an ordinary window, and they open above it.
+///
+/// It watches the run loop's modal mode, so every dialog that holds up
+/// Whorld is covered, whether or not Whorld is the active app.
+@MainActor
+enum DialogPlacement {
+	private static var observer: CFRunLoopObserver?
+
+	static func install() {
+		guard observer == nil else { return }
+		let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+			MainActor.assumeIsolated { uncover() }
+		}
+		CFRunLoopAddObserver(CFRunLoopGetMain(), o, CFRunLoopMode(RunLoop.Mode.modalPanel.rawValue as CFString))
+		observer = o
+	}
+
+	private static func uncover() {
+		guard let covered = FullScreenController.coveredScreen, let main = NSScreen.screens.first,
+			covered != main, let w = NSApp.modalWindow, w.isVisible, w.screen == covered,
+			NSEvent.pressedMouseButtons == 0 else { return }	// not while it's dragged
+		let area = main.visibleFrame, size = w.frame.size
+		// centered, a little high, as macOS places a dialog
+		w.setFrameOrigin(NSPoint(x: max(area.minX, area.midX - size.width / 2),
+			y: max(area.minY, area.minY + (area.height - size.height) * 2 / 3)))
+		w.orderFrontRegardless()
+	}
+}
+
 /// A borderless window that can take the keyboard (borderless windows can't
 /// by default), so menu shortcuts and Esc reach the app.
 final class FullScreenWindow: NSWindow {
