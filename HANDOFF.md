@@ -59,8 +59,11 @@ checked). Update the "Where things stand" section when you stop again.
   sent the patch's old Tempo since the one Tempo (17 December, not in rc.2),
   and `/w/tempo/bpm` was never sent. (`/w/m/tp 100` giving 300 is right: it
   takes 0 to 1.) The user checked the TouchOSC layout's fader: it follows.
-- **rc.3's release notes** are drafted in `build/release-notes/` (git-ignored),
-  for the user's approval.
+- **1.0.0-rc.3 is released** (28 December, build 13, tag on 2276042, GitHub
+  pre-release, signed, notarized and stapled DMG with its SHA-256; notes
+  approved by the user, kept in `build/release-notes/`, git-ignored). GitHub's
+  app build passed on a second try (no Mac was free at first). Still to do:
+  a run of several hours (only 29 minutes were logged: memory flat).
 - **Delete with a Key Map key held puts its control back** to its saved
   value (28 December, the user's idea), as a right-click
   then: `OutputKeys` calls `resetHeldKeyControl`, whatever the modifiers, so
@@ -429,26 +432,16 @@ checked). Update the "Where things stand" section when you stop again.
   only when the user says so). **Live from `v1.0.0-rc.2`** (website
   585e20a, deployed 2026-12-10 at the user's go-ahead; checked on
   https://whorld.sqrl.biz/tour).
-- **On `main` but not yet released** (since `v1.0.0-rc.2`): the shared
-  themes (Settings > Appearance: 7656db2, ccd000a, ae6fa8c), and docs
-  (the `dist/Whorld.app` link c3f6663, SQRL_NAMES.md d14312d). They go
-  in rc.3, before 1.0 (the user's choice). The next release needs the steps in `CLAUDE.md` ("Making a release"):
+- **The next release** needs the steps in `CLAUDE.md` ("Making a release"):
   `WhorldReleaseVersion` and `CFBundleVersion` in `Info.plist` (edit the
   text: PlistBuddy rewrites the whole file's indentation),
   `CURRENT_PROJECT_VERSION` in the Xcode project and
   `mac/app/generate_project.py`; test; DMG; tag; GitHub release with the
   DMG and its SHA-256 (draft the notes for the user's approval first);
   then the website's tour from the new tag.
-  **Website for rc.3:** whorld.sqrl.biz doesn't mention the themes yet,
-  on purpose (the user's choice, 2026-12-15): its Download gives rc.2,
-  which lacks them. With rc.3, add a Themes card to the features in the
-  website repository's `content/home.json` (Settings > Appearance: Night,
-  Day, Graphite, Graphite Light, Midnight Blue, Ember, Neon, High
-  Contrast, System; accent and background; shared with GLim, both
-  following a change at once; wording from Help), on a `claude/...`
-  branch, built and shown to the user; its `main` deploys, pushed only
-  when the user says so. The features have 8 cards, so a 9th changes the
-  grid: check the built page.
+  **Website for rc.3:** a Themes card and the tour rebuilt from
+  `v1.0.0-rc.3` went live on 28 December (website 603cc8e);
+  its `main` deploys, pushed only when the user says so.
   rc.2 brought (since rc.1): Help's "A First Tour of Whorld"; Phase 10,
   recording and video export (10.1 to 10.7, HAP included); bar.beat in the
   Perform Bar; Automatic Quality on at first launch, with ring trimming,
