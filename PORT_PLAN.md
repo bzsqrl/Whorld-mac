@@ -37,7 +37,7 @@ Confirm each file when reading it; some UI files (especially `MainFrm.cpp`, 1,57
 - `.whs` snapshot — binary: a draw-state header plus a variable-length array of ring structs. Has a V1 legacy variant.
 - `.whm` movie — binary sequence of snapshots with a frame index; written with Windows overlapped (async) I/O.
 
-The binary formats are raw MSVC struct dumps, so they must be decoded field by field (see `CLAUDE.md`).
+The binary formats are raw MSVC struct dumps, so they must be decoded field by field (see `AGENTS.md`).
 
 ## Target architecture
 
