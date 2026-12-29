@@ -59,11 +59,16 @@ checked). Update the "Where things stand" section when you stop again.
   sent the patch's old Tempo since the one Tempo (17 December, not in rc.2),
   and `/w/tempo/bpm` was never sent. (`/w/m/tp 100` giving 300 is right: it
   takes 0 to 1.) The user checked the TouchOSC layout's fader: it follows.
+- **1.0.0-rc.4 is released** (28 December, build 14, tag on b0c916d, GitHub
+  pre-release, signed, notarized and stapled DMG with its SHA-256; notes
+  approved by the user): rc.3 with one fix, the dialogs below. The plan is
+  1.0.0 next, if nothing serious turns up. The website's app screenshot is
+  still the one of 28 November, with the old Perform Bar.
 - **Dialogs no longer open behind a full-screen picture** (28 December, the
   user's report in rc.3): on a second display the picture
   sits at the status bar's level, so Quit's save question opened behind it
   and Whorld seemed frozen. `DialogPlacement` (`FullScreen.swift`) moves any
-  modal dialog to the main display. Not in rc.3: goes in the next release.
+  modal dialog to the main display. Released in rc.4.
 - **1.0.0-rc.3 is released** (28 December, build 13, tag on 2276042, GitHub
   pre-release, signed, notarized and stapled DMG with its SHA-256; notes
   approved by the user, kept in `build/release-notes/`, git-ignored). GitHub's
@@ -446,7 +451,8 @@ checked). Update the "Where things stand" section when you stop again.
   DMG and its SHA-256 (draft the notes for the user's approval first);
   then the website's tour from the new tag.
   **Website for rc.3:** a Themes card and the tour rebuilt from
-  `v1.0.0-rc.3` went live on 28 December (website 603cc8e);
+  `v1.0.0-rc.3` went live on 28 December (website 603cc8e), the tour again
+  from `v1.0.0-rc.4` (website c12b238);
   its `main` deploys, pushed only when the user says so.
   rc.2 brought (since rc.1): Help's "A First Tour of Whorld"; Phase 10,
   recording and video export (10.1 to 10.7, HAP included); bar.beat in the
