@@ -18,7 +18,7 @@ and what was checked). `HANDOFF_HISTORY.md` has what was built, measured and
 decided before: search it for the part you're changing. When you stop, update
 "Where things stand" here, and move what's finished to the top of the history.
 
-## Where things stand (2026-12-29)
+## Where things stand (2026-12-31)
 
 - **1.0.0-rc.4 is released** (28 December 2026, build 14, tag on b0c916d): a
   GitHub pre-release, signed and notarized. It is rc.3 with one fix, dialogs
@@ -29,7 +29,19 @@ decided before: search it for the part you're changing. When you stop, update
   as text: PlistBuddy rewrites the whole file's indentation. Draft the release
   notes for the user's approval first; earlier ones are in
   `build/release-notes/` (git-ignored).
-- **On `main` but not released:** documentation only.
+- **On `main` but not released:** a fix for a crash about 2 seconds after
+  launch (a0425b7, 31 December), seen now and then at first launches; the
+  user tested recording, playing and pausing a movie with it. rc.3 and rc.4
+  have the same code, so an rc.5 before 1.0.0 was suggested: the user's
+  call, not decided yet.
+- **C structs that SwiftUI sees must not end in padding.** SwiftUI compares
+  what a view or its closures hold, and misplaces whatever follows a C
+  struct with tail padding, so it can read the padding as a pointer and
+  crash (`swift_retain` under `AGGraphSetOutputValue`). It has happened
+  twice: `WHMappingData` (26 November) and `WHMovieState`, captured by the
+  Record button's right-click (31 December). In a struct in `WHEngine.h` or
+  `WHAudioInput.h`, put a `BOOL`, `int` or `float` before the 8-byte
+  fields, not last.
 - **The website** (its own repository) matches rc.4. After a release, rebuild
   its tour from the new tag, never from `main`; its `main` deploys, pushed
   only when the user says so.
