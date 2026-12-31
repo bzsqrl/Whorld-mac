@@ -1917,7 +1917,7 @@ static uint64_t SecondsToHost(double fSeconds)
 	std::lock_guard<std::mutex>	lock(_mutex);
 	const auto&	m = _liveMovie;
 	return WHMovieState{(WHMovieIO)m.nIOState, m.nFrameCount, m.iFrame, m.fFrameRate,
-		CGSizeMake(m.szFrame.width, m.szFrame.height), m.bPaused};
+		m.bPaused, CGSizeMake(m.szFrame.width, m.szFrame.height)};
 }
 
 // ported from WhorldThread.cpp CWhorldThread::OnMovieExport and MakeImageSequenceFileName

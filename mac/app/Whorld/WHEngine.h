@@ -109,8 +109,11 @@ typedef struct {
 	int64_t		frameCount;	// frames in the movie being played
 	int64_t		frame;		// next frame to read, or frames written
 	float		frameRate;
-	CGSize		frameSize;	// the movie's frame size, in DIPs
 	BOOL		paused;		// playback paused
+						// Here, not last: as in WHMappingData below, tail padding made
+						// SwiftUI crash, comparing the Record button's closure at launch
+						// (fixed by this order, 2026-12-31)
+	CGSize		frameSize;	// the movie's frame size, in DIPs
 } WHMovieState;
 
 // Image export flags (WhorldBase EF_*)
